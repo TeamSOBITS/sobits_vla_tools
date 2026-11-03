@@ -26,7 +26,7 @@
         # published -- faster, but arm reaction torque can shove the base off
         # its target pose.
         wait: true
-        wait_s: 4.0
+        wait_s: 6.0
         groups: ["head", "body", "arm_left", "arm_right", "hand_left", "hand_right"]
         head:
           topic: "/sobit_home/head_position_controller/joint_trajectory"

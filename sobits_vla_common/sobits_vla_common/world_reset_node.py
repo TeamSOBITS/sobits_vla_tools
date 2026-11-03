@@ -26,6 +26,8 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+# refactor-exempt: file over 600 lines, one node owns the reset service (robot pose + scene)
+
 """
 World reset node: the single owner of scene-reset logic for both deploy and collection.
 
@@ -119,6 +121,8 @@ _SCHEMA = {
         'joint_states_topic': P('/sobit_home/joint_states'),
         'still_eps_rad': P(0.002),
         'still_hold_s': P(0.4),
+        # Max joint error to the reset pose before teleporting [rad / m].
+        'target_tol': P(0.05),
     },
 }
 
@@ -140,6 +144,7 @@ class WorldResetNode(Node):
         self._joint_states_topic = str(params.joint_states_topic)
         self._still_eps = float(params.still_eps_rad)
         self._still_hold_s = float(params.still_hold_s)
+        self._target_tol = float(params.target_tol)
         self._max_placement_tries = int(params.max_placement_tries)
         self._joint_lock = Lock()
         self._reset_lock = Lock()
@@ -197,6 +202,9 @@ class WorldResetNode(Node):
         """Read the reset_pose block: one trajectory publisher per joint group."""
         groups = []
         for name in params.reset_pose.groups:
+            # '' is the schema default: no robot to pose.
+            if not name:
+                continue
             base = 'world_reset.reset_pose.{}'.format(name)
             self.declare_parameter(base + '.topic', '')
             self._declare_array(base + '.joints')
@@ -236,6 +244,14 @@ class WorldResetNode(Node):
         if not self._pose_groups:
             return True
 
+        # One re-send: a stray controller command can preempt the first trajectory.
+        for attempt in range(2):
+            self._publish_reset_pose()
+            if self._wait_until_still():
+                return True
+        return False
+
+    def _publish_reset_pose(self) -> None:
         stamp = rclpy.time.Time().to_msg()
         for group in self._pose_groups:
             traj = JointTrajectory()
@@ -257,7 +273,6 @@ class WorldResetNode(Node):
                 len(self._pose_groups), self._pose_time_from_start
             )
         )
-        return self._wait_until_still()
 
     def _on_joint_states(self, msg: JointState) -> None:
         # Keyed by name: several controllers publish this topic with the same
@@ -279,6 +294,7 @@ class WorldResetNode(Node):
         if not self._pose_wait or self._pose_wait_s <= 0.0:
             return True
         deadline = time.monotonic() + self._pose_wait_s
+        target = {j: p for g in self._pose_groups for j, p in zip(g['joints'], g['positions'])}
         prev = None
         still_since = None
         while time.monotonic() < deadline:
@@ -288,7 +304,12 @@ class WorldResetNode(Node):
             if not cur:
                 continue
             shared = cur.keys() & prev.keys() if prev else set()
-            if shared:
+            # Still alone passes before the trajectory starts, or after a stray
+            # command preempts it: also require the pose to be reached.
+            at_target = all(
+                abs(cur[j] - p) < self._target_tol for j, p in target.items() if j in cur
+            )
+            if shared and at_target:
                 moved = max(abs(cur[j] - prev[j]) for j in shared)
                 if moved < self._still_eps:
                     if still_since is None:
@@ -299,11 +320,9 @@ class WorldResetNode(Node):
                     still_since = None
             prev = cur
         self.get_logger().warning(
-            'Robot still moving after {:.1f}s -- teleporting anyway.'.format(
-                self._pose_wait_s
-            )
+            'Robot not at the reset pose after {:.1f}s.'.format(self._pose_wait_s)
         )
-        return True
+        return False
 
     def _declare_array(self, name: str) -> None:
         """Declare an array param that may be absent; [] alone carries no type."""
