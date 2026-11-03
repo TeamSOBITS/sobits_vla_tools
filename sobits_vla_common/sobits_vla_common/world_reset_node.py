@@ -42,6 +42,9 @@ the executor.
 Parameters are flat because ROS cannot express a list of dicts:
 
   world_reset.world_name       str
+  world_reset.backend          str     'gz' (default) or 'isaac' (simulation_interfaces)
+  world_reset.asset_root       str     isaac: dir holding usd/ ('' = SOBITS_SIM_ASSET_ROOT
+                                       or sobits_gazebo_worlds export/)
   world_reset.settle_s         float
   world_reset.presets          str[]   preset names
   world_reset.active_preset    str     preset used when a call sends ""
@@ -98,6 +101,8 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 _SCHEMA = {
     'world_reset': {
         'world_name': P(''),
+        'backend': P('gz'),
+        'asset_root': P(''),
         'settle_s': P(0.5),
         'presets': P(['default']),
         # Preset applied when a caller sends preset:"" -- which every caller
@@ -166,6 +171,16 @@ class WorldResetNode(Node):
         self._spawn_client = None
         self._remove_client = None
         self._scene = self._load_scene(params)
+        self._backend = str(params.backend)
+        self._isaac = None
+        if self._backend == 'isaac':
+            from sobits_vla_common.isaac_scene import default_asset_root, IsaacScene
+            self._isaac = IsaacScene(
+                self, self._cb_group, str(params.asset_root) or default_asset_root(),
+                self._uris, self._wait_future)
+        elif self._backend != 'gz':
+            raise RuntimeError("world_reset.backend must be 'gz' or 'isaac', got {!r}".format(
+                self._backend))
         if not self._scene['presets']:
             raise RuntimeError(
                 'No world_reset presets resolved -- pass a scene config to this '
@@ -201,9 +216,9 @@ class WorldResetNode(Node):
         )
 
         self.get_logger().info(
-            'World reset node ready: world={!r}, sim_enabled={}, presets={}, '
+            'World reset node ready: backend={}, world={!r}, sim_enabled={}, presets={}, '
             'reset_pose_groups={}.'.format(
-                self._world_name, self._sim_enabled,
+                self._backend, self._world_name, self._sim_enabled,
                 sorted(self._scene['presets']),
                 [g['name'] for g in self._pose_groups] or '<none>',
             )
@@ -483,6 +498,13 @@ class WorldResetNode(Node):
     ) -> bool:
         """Spawn a model with a uri the first time, teleport it afterwards."""
         uri = self._uris.get(name)
+        if self._isaac is not None:
+            if uri and name not in self._spawned:
+                ok = self._isaac.spawn(name, uri, x, y, z, qx, qy, qz, qw)
+                if ok:
+                    self._spawned.add(name)
+                return ok
+            return self._isaac.set_pose(name, x, y, z, qx, qy, qz, qw)
         if uri and name not in self._spawned:
             # create replies true even for a taken name (queued async), so ask
             # the sim once which models exist: a restarted node must not respawn.
@@ -500,6 +522,9 @@ class WorldResetNode(Node):
 
     def _remove_entity(self, name: str) -> bool:
         """Delete a spawned model; a no-op for one this sim does not hold."""
+        if self._isaac is not None:
+            # Parked, not deleted (see isaac_scene); the next draw teleports it back.
+            return self._isaac.park(name)
         if self._existing is None:
             self._existing = set(gz_utils.gz_list_models() or [])
         if name not in self._spawned and name not in self._existing:
