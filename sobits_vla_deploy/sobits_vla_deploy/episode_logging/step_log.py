@@ -359,7 +359,7 @@ class StepLog:
         return {
             'type': 'summary',
             'outcome': outcome,
-            'success': outcome == 'success_lift',
+            'success': outcome in ('success_lift', 'success_place'),
             'end_time_iso': datetime.now(timezone.utc).isoformat(),
             'duration_s': round(duration, 3),
             'total_steps': self.step_idx,

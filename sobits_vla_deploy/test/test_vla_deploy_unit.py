@@ -629,6 +629,15 @@ class TestEvaluateTerminationPlace:
         for t in (3.0, 4.5, 6.0, 7.5):
             assert logger.evaluate_termination(elapsed_sim_s=t) is None
 
+    def test_summary_success_flag_covers_place(self, tmp_path, monkeypatch):
+        import json
+        logger = self._place_logger(tmp_path, monkeypatch)
+        logger.end_episode('success_place')
+        text = next(tmp_path.glob('episode_*.jsonl')).read_text()
+        lines = [json.loads(ln) for ln in text.splitlines()]
+        summary = [d for d in lines if d.get('type') == 'summary'][0]
+        assert summary['outcome'] == 'success_place' and summary['success'] is True
+
     def test_leaving_goal_resets_settle_timer(self, tmp_path, monkeypatch):
         logger = self._place_logger(tmp_path, monkeypatch)
         _set_poses(logger, block=_pose(x=5.0, y=5.0, z=0.5 + 0.10))
