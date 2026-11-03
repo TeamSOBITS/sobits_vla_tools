@@ -147,6 +147,37 @@ def _make_engine(
     )
 
 
+class TestRtcDelayForecast:
+
+    def test_slow_call_leaves_forecast_after_window(self, monkeypatch):
+        import torch
+        import sobits_vla_deploy.inference_engine as ie
+
+        class _Stub(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.w = torch.nn.Parameter(torch.zeros(1))
+                self.delays = []
+
+            def predict_action_chunk(self, obs, inference_delay, prev_chunk_left_over):
+                self.delays.append(inference_delay)
+                return torch.zeros(1, 50, 4)
+
+        engine = _make_engine()
+        engine.policy, engine.rtc_enabled = _Stub(), True
+        engine.chunk_buffer = ActionChunkBuffer('newest')
+        engine.latency_tracker = ie.deque(maxlen=ie.LATENCY_WINDOW)
+        monkeypatch.setattr(ie, 'prepare_observation_for_inference', lambda o, d, task=None: o)
+        # One 625 ms warm-up call, then steady 330 ms (fake clock: start, end per call).
+        latencies = [0.625] + [0.33] * (ie.LATENCY_WINDOW + 1)
+        ticks = iter([v for i, lat in enumerate(latencies) for v in (10.0 * i, 10.0 * i + lat)])
+        monkeypatch.setattr(ie, 'monotonic', lambda: next(ticks))
+        for _ in latencies:
+            engine._predict_actions({'observation.state': torch.zeros(4)}, {})
+        assert engine.policy.delays[1] == 7      # ceil(0.625 / 0.1)
+        assert engine.policy.delays[-1] == 4     # 625 ms aged out: ceil(0.33 / 0.1)
+
+
 class TestToActionSteps:
 
     def test_1d_numpy(self):

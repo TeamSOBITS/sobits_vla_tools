@@ -25,6 +25,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from collections import deque
 import math
 from threading import Condition, Lock, Thread
 from time import monotonic
@@ -44,13 +45,8 @@ try:
 except ImportError:
     _LEROBOT_AVAILABLE = False
 
-try:
-    from sobits_vla_common.lerobot_adapter import LatencyTracker
-
-    _RTC_AVAILABLE = True
-except ImportError:
-    LatencyTracker = None
-    _RTC_AVAILABLE = False
+# Recent RTC latencies kept for the delay forecast (paper Alg. 1: max over a bounded buffer).
+LATENCY_WINDOW = 20
 
 _TENSOR_TYPES = (torch.Tensor,) if torch is not None else ()
 
@@ -115,11 +111,10 @@ class InferenceEngine:
         # in-flight predict (e.g. raced by a STOP+reset) get discarded.
         self.session_gen = 0
 
-        self.latency_tracker = None
-        if self.rtc_enabled and _RTC_AVAILABLE and LatencyTracker is not None:
-            self.latency_tracker = LatencyTracker(maxlen=20)
-            seed_latency = self.rtc_inference_delay / max(self.control_hz, 1.0)
-            self.latency_tracker.add(seed_latency)
+        # Own deque: LeRobot's LatencyTracker.max() is all-time, so one warm-up call pinned it.
+        self.latency_tracker = deque(
+            [self.rtc_inference_delay / max(self.control_hz, 1.0)], maxlen=LATENCY_WINDOW,
+        ) if self.rtc_enabled else None
 
         self._BASE_KEY_ALIASES: Dict[str, str] = dict(BASE_KEY_ALIASES)
 
@@ -340,12 +335,9 @@ class InferenceEngine:
                     obs_numpy[k] = v
             try:
                 time_per_step = 1.0 / max(self.control_hz, 1.0)
-                if self.latency_tracker is not None:
-                    max_latency = self.latency_tracker.max() or 0.0
-                    dynamic_delay = math.ceil(max_latency / time_per_step)
-                    inference_delay = max(self.rtc_inference_delay, dynamic_delay)
-                else:
-                    inference_delay = self.rtc_inference_delay
+                max_latency = max(self.latency_tracker or [0.0])
+                dynamic_delay = math.ceil(max_latency / time_per_step)
+                inference_delay = max(self.rtc_inference_delay, dynamic_delay)
 
                 prev_left_over = self.chunk_buffer.left_over(inference_delay)
                 if prev_left_over is not None:
@@ -374,7 +366,7 @@ class InferenceEngine:
                 elapsed = monotonic() - t0
 
                 if self.latency_tracker is not None:
-                    self.latency_tracker.add(elapsed)
+                    self.latency_tracker.append(elapsed)
 
                 if elapsed > 0.2:
                     self.log_warn(
