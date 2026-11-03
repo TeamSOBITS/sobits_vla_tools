@@ -19,6 +19,14 @@
       # Absolute: this node runs un-namespaced, so a relative name resolves to
       # /joint_states, where the robot publishes nothing.
       joint_states_topic: "/sobit_home/joint_states"
+      # Swerve steering is not in reset_pose and keeps the previous episode's angle
+      # (0 to -2.9 rad seen in smolvla_90k_run3); straighten it before the teleport.
+      straighten_wheels:
+        cmd_vel_topic: "/sobit_home/cmd_vel"
+        joints: ["wheel_steer_f_l_joint", "wheel_steer_f_r_joint",
+                 "wheel_steer_b_l_joint", "wheel_steer_b_r_joint"]
+        wait_s: 4.0
+        tol_rad: 0.05
       reset_pose:
         time_from_start: 3.0
         # true: block until the arm stops moving (or wait_s elapses) before

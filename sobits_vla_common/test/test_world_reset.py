@@ -342,3 +342,16 @@ class TestPool:
         rec = _RecordingSetPose()
         WorldResetter(_pool_scene([3, 3]), rec).reset('sort')
         assert len(rec.calls) == 4
+
+
+class TestWheelsStraight:
+    """Swerve wheels count as straight at 0 or +-pi, the controller may flip them."""
+
+    def test_zero_and_flipped(self):
+        from sobits_vla_common.world_reset_node import wheels_straight
+        assert wheels_straight([0.0, 0.01, math.pi - 0.01, -math.pi + 0.02], 0.05)
+
+    def test_offsets_seen_in_run3(self):
+        from sobits_vla_common.world_reset_node import wheels_straight
+        assert not wheels_straight([-2.87, -2.87, -2.87, -2.87], 0.05)  # 0.27 rad off the axis
+        assert not wheels_straight([0.0, 0.0, -1.57, 0.0], 0.05)  # one wheel sideways

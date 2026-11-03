@@ -71,11 +71,13 @@ Parameters are flat because ROS cannot express a list of dicts:
 
 from __future__ import annotations
 
+import math
 from threading import Event, Lock
 import time
 from typing import Any, Dict, Optional
 
 from builtin_interfaces.msg import Duration
+from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -115,6 +117,14 @@ _SCHEMA = {
             # False skips waiting for the arm to settle before teleporting --
             # faster, but a still-moving base gets shoved by arm reaction torque.
             'wait': P(True),
+        },
+        # Swerve steering is not part of the reset pose and keeps the last episode's
+        # angle; a tiny forward cmd_vel turns the wheels straight. Empty topic disables.
+        'straighten_wheels': {
+            'cmd_vel_topic': P(''),
+            'joints': P(['']),
+            'wait_s': P(4.0),
+            'tol_rad': P(0.05),
         },
         # Absolute: this node runs un-namespaced, so a relative name would
         # resolve to /joint_states where the robot publishes nothing.
@@ -172,6 +182,7 @@ class WorldResetNode(Node):
         )
 
         self._pose_groups = self._load_reset_pose(params)
+        self._init_straighten_wheels(params.straighten_wheels)
         if self._pose_groups:
             self.create_subscription(
                 JointState,
@@ -273,6 +284,48 @@ class WorldResetNode(Node):
                 len(self._pose_groups), self._pose_time_from_start
             )
         )
+
+    def _init_straighten_wheels(self, sw) -> None:
+        self._wheel_joints = [j for j in sw.joints if j]
+        self._wheel_wait_s = float(sw.wait_s)
+        self._wheel_tol = float(sw.tol_rad)
+        self._cmd_vel_pub = (
+            self.create_publisher(Twist, sw.cmd_vel_topic, 10)
+            if sw.cmd_vel_topic and self._wheel_joints else None
+        )
+
+    def _straighten_wheels(self) -> bool:
+        """
+        Turn the swerve wheels straight before the teleport.
+
+        The swerve controller re-publishes its own steering goal every cycle,
+        so a direct steer command is overwritten; a 1e-4 m/s forward cmd_vel
+        (translational mode) sets that goal to straight instead. Straight
+        means 0 or pi: the controller may flip a wheel and drive it reversed.
+        """
+        if self._cmd_vel_pub is None:
+            return True
+        creep, stop = Twist(), Twist()
+        creep.linear.x = 1e-4
+        deadline = time.monotonic() + self._wheel_wait_s
+        ok = False
+        while time.monotonic() < deadline:
+            self._cmd_vel_pub.publish(creep)
+            time.sleep(0.1)
+            with self._joint_lock:
+                cur = dict(self._last_joint_positions or {})
+            angles = [cur[j] for j in self._wheel_joints if j in cur]
+            if len(angles) == len(self._wheel_joints) and wheels_straight(angles, self._wheel_tol):
+                ok = True
+                break
+        for _ in range(3):
+            self._cmd_vel_pub.publish(stop)
+            time.sleep(0.05)
+        if not ok:
+            self.get_logger().warning(
+                'Wheels not straight after {:.1f}s.'.format(self._wheel_wait_s)
+            )
+        return ok
 
     def _on_joint_states(self, msg: JointState) -> None:
         # Keyed by name: several controllers publish this topic with the same
@@ -569,6 +622,7 @@ class WorldResetNode(Node):
         # Pose BEFORE the teleports: arm reaction torque shoves the brake-less
         # mobile base, so posing afterwards would push it off the target.
         pose_ok = self._send_reset_pose()
+        pose_ok = self._straighten_wheels() and pose_ok
 
         if self._sim_enabled:
             result = self._resetter.reset(preset=request.preset)
@@ -590,6 +644,11 @@ class WorldResetNode(Node):
         if not pose_ok:
             response.message += ' Reset pose failed.'
         return response
+
+
+def wheels_straight(angles, tol: float) -> bool:
+    """Return True when every steer angle is within tol of 0 or +-pi (flipped = straight)."""
+    return all(abs((a + math.pi / 2) % math.pi - math.pi / 2) < tol for a in angles)
 
 
 def main(args: Optional[Any] = None) -> None:
