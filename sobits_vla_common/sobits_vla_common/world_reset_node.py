@@ -51,6 +51,12 @@ Parameters are flat because ROS cannot express a list of dicts:
                                                             offset bounds
   world_reset.<preset>.<model>.radius             float     clearance for
                                                             overlap rejection
+  world_reset.<preset>.<model>.uri                str       optional; spawned
+                                                            from it if absent,
+                                                            removed when unused
+  world_reset.<preset>.pool                       str[]     candidate models,
+                                                            same blocks as models
+  world_reset.<preset>.pool_count                 int[2]    [lo, hi] drawn per reset
   world_reset.reset_pose.wait                     bool      wait for the arm to
                                                             settle before the
                                                             teleports
@@ -138,6 +144,12 @@ class WorldResetNode(Node):
         self._joint_lock = Lock()
         self._reset_lock = Lock()
         self._last_joint_positions: Optional[Dict[str, float]] = None
+        # Model name -> SDF uri; spawned on first reset, then only teleported.
+        self._uris: Dict[str, str] = {}
+        self._spawned: set = set()
+        self._existing: Optional[set] = None
+        self._spawn_client = None
+        self._remove_client = None
         self._scene = self._load_scene(params)
         if not self._scene['presets']:
             raise RuntimeError(
@@ -149,8 +161,9 @@ class WorldResetNode(Node):
         self._sim_enabled = bool(self.get_parameter('use_sim_time').value)
 
         self._resetter = WorldResetter(
-            self._scene, self._set_entity_pose, logger=self.get_logger(),
+            self._scene, self._place_entity, logger=self.get_logger(),
             max_placement_tries=self._max_placement_tries,
+            remove_fn=self._remove_entity,
         )
 
         self._pose_groups = self._load_reset_pose(params)
@@ -307,22 +320,44 @@ class WorldResetNode(Node):
         }
         for preset in params.presets:
             base = 'world_reset.{}'.format(preset)
-            self._declare_array(base + '.models')
-            models = []
-            for model in self.get_parameter(base + '.models').value or []:
-                pose = self._load_pose(base + '.' + model)
-                if pose is None:
-                    continue
-                entry = {'name': model, 'pose': pose}
-                randomize = self._load_randomize(base + '.' + model)
-                if randomize:
-                    entry['randomize'] = randomize
-                radius_name = '{}.{}.radius'.format(base, model)
-                self.declare_parameter(radius_name, 0.0)
-                entry['radius'] = float(self.get_parameter(radius_name).value)
-                models.append(entry)
-            scene['presets'][preset] = {'models': models}
+            data = {
+                'models': self._load_models(base, 'models'),
+                'pool': self._load_models(base, 'pool'),
+            }
+            self._declare_array(base + '.pool_count')
+            count = list(self.get_parameter(base + '.pool_count').value or [])
+            if count:
+                data['pool_count'] = count
+            scene['presets'][preset] = data
         return scene
+
+    def _load_models(self, base: str, key: str) -> list:
+        """Read the model blocks named by <base>.<key> (models or pool)."""
+        self._declare_array('{}.{}'.format(base, key))
+        models = []
+        for model in self.get_parameter('{}.{}'.format(base, key)).value or []:
+            pose = self._load_pose(base + '.' + model)
+            if pose is None:
+                continue
+            entry = {'name': model, 'pose': pose}
+            randomize = self._load_randomize(base + '.' + model)
+            if randomize:
+                entry['randomize'] = randomize
+            radius_name = '{}.{}.radius'.format(base, model)
+            self.declare_parameter(radius_name, 0.0)
+            entry['radius'] = float(self.get_parameter(radius_name).value)
+            uri_name = '{}.{}.uri'.format(base, model)
+            self.declare_parameter(uri_name, '')
+            uri = str(self.get_parameter(uri_name).value)
+            if uri:
+                entry['uri'] = uri
+                if self._uris.get(model, uri) != uri:
+                    self.get_logger().warning(
+                        'Model {!r} has two uris; keeping {!r}.'.format(
+                            model, self._uris[model]))
+                self._uris.setdefault(model, uri)
+            models.append(entry)
+        return models
 
     def _load_pose(self, base: str) -> Optional[Dict[str, float]]:
         """Read the pose block: x/y/z required, roll/pitch/yaw default to 0."""
@@ -368,6 +403,92 @@ class WorldResetNode(Node):
         done = Event()
         future.add_done_callback(lambda _f: done.set())
         return done.wait(timeout=timeout_s)
+
+    def _place_entity(
+        self, name: str,
+        x: float, y: float, z: float,
+        qx: float, qy: float, qz: float, qw: float,
+    ) -> bool:
+        """Spawn a model with a uri the first time, teleport it afterwards."""
+        uri = self._uris.get(name)
+        if uri and name not in self._spawned:
+            # create replies true even for a taken name (queued async), so ask
+            # the sim once which models exist: a restarted node must not respawn.
+            if self._existing is None:
+                self._existing = set(gz_utils.gz_list_models() or [])
+            if name in self._existing:
+                self._spawned.add(name)
+            elif self._spawn_entity(name, uri, x, y, z, qx, qy, qz, qw):
+                self._spawned.add(name)
+                return True
+        ok = self._set_entity_pose(name, x, y, z, qx, qy, qz, qw)
+        if ok and uri:
+            self._spawned.add(name)
+        return ok
+
+    def _remove_entity(self, name: str) -> bool:
+        """Delete a spawned model; a no-op for one this sim does not hold."""
+        if self._existing is None:
+            self._existing = set(gz_utils.gz_list_models() or [])
+        if name not in self._spawned and name not in self._existing:
+            return True
+        self._spawned.discard(name)
+        self._existing.discard(name)
+        try:
+            from ros_gz_interfaces.msg import Entity
+            from ros_gz_interfaces.srv import DeleteEntity
+
+            if self._remove_client is None:
+                self._remove_client = self.create_client(
+                    DeleteEntity,
+                    '/world/{}/remove'.format(self._world_name),
+                    callback_group=self._cb_group,
+                )
+            if self._remove_client.wait_for_service(timeout_sec=1.0):
+                req = DeleteEntity.Request()
+                req.entity = Entity(name=name, type=Entity.MODEL)
+                fut = self._remove_client.call_async(req)
+                if self._wait_future(fut, timeout_s=3.0) and fut.result() is not None:
+                    return bool(fut.result().success)
+        except ImportError:
+            pass
+        return gz_utils.gz_remove_model(self._world_name, name)
+
+    def _spawn_entity(
+        self, name: str, uri: str,
+        x: float, y: float, z: float,
+        qx: float, qy: float, qz: float, qw: float,
+    ) -> bool:
+        """Spawn via the bridged /world/<world>/create, else the gz CLI."""
+        try:
+            from ros_gz_interfaces.srv import SpawnEntity
+
+            if self._spawn_client is None:
+                self._spawn_client = self.create_client(
+                    SpawnEntity,
+                    '/world/{}/create'.format(self._world_name),
+                    callback_group=self._cb_group,
+                )
+            if self._spawn_client.wait_for_service(timeout_sec=1.0):
+                req = SpawnEntity.Request()
+                req.entity_factory.name = name
+                req.entity_factory.sdf_filename = uri
+                req.entity_factory.allow_renaming = False
+                p = req.entity_factory.pose
+                p.position.x, p.position.y, p.position.z = float(x), float(y), float(z)
+                o = p.orientation
+                o.x, o.y, o.z, o.w = float(qx), float(qy), float(qz), float(qw)
+                fut = self._spawn_client.call_async(req)
+                if self._wait_future(fut, timeout_s=10.0) and fut.result() is not None:
+                    return bool(fut.result().success)
+                self.get_logger().warning(
+                    'SpawnEntity call timed out — falling back to gz CLI.'
+                )
+        except ImportError:
+            pass
+        return gz_utils.gz_spawn_model(
+            self._world_name, name, uri, x, y, z, qx, qy, qz, qw
+        )
 
     def _set_entity_pose(
         self, name: str,

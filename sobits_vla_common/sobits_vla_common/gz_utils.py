@@ -89,6 +89,70 @@ def gz_set_pose(
         return False
 
 
+def gz_list_models(timeout: float = 5.0) -> Optional[List[str]]:
+    """Names of the models in the running world; None when gz is unreachable."""
+    try:
+        result = subprocess.run(
+            ['gz', 'model', '--list'], capture_output=True, text=True, timeout=timeout
+        )
+    except Exception:
+        return None
+    if result.returncode != 0 or 'Available models' not in result.stdout:
+        return None
+    return [ln.strip()[2:] for ln in result.stdout.splitlines()
+            if ln.strip().startswith('- ')]
+
+
+def gz_remove_model(world_name: str, model_name: str, timeout: float = 3.0) -> bool:
+    """Delete a model via /world/.../remove."""
+    cmd = [
+        'gz', 'service',
+        '-s', '/world/{}/remove'.format(world_name),
+        '--reqtype', 'gz.msgs.Entity',
+        '--reptype', 'gz.msgs.Boolean',
+        '--timeout', str(int(timeout * 1000)),
+        '--req', 'name: "{}" type: MODEL'.format(model_name),
+    ]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout + 1.0
+        )
+        return result.returncode == 0 and 'data: true' in result.stdout
+    except Exception:
+        return False
+
+
+def gz_spawn_model(
+    world_name: str,
+    model_name: str,
+    uri: str,
+    x: float, y: float, z: float,
+    qx: float, qy: float, qz: float, qw: float,
+    timeout: float = 10.0,
+) -> bool:
+    """Spawn a model from an SDF uri (model://...) via /world/.../create."""
+    req = (
+        'sdf_filename: "{uri}" name: "{name}" allow_renaming: false '
+        'pose: {{position: {{x: {x} y: {y} z: {z}}} '
+        'orientation: {{x: {qx} y: {qy} z: {qz} w: {qw}}}}}'
+    ).format(uri=uri, name=model_name, x=x, y=y, z=z, qx=qx, qy=qy, qz=qz, qw=qw)
+    cmd = [
+        'gz', 'service',
+        '-s', '/world/{}/create'.format(world_name),
+        '--reqtype', 'gz.msgs.EntityFactory',
+        '--reptype', 'gz.msgs.Boolean',
+        '--timeout', str(int(timeout * 1000)),
+        '--req', req,
+    ]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout + 1.0
+        )
+        return result.returncode == 0 and 'data: true' in result.stdout
+    except Exception:
+        return False
+
+
 def gz_get_pose_dynamic(
     world_name: str,
     model_name: str,

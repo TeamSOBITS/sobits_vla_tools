@@ -144,6 +144,8 @@
         # about 3 cm clear of every edge; verified upright with no drift over
         # the full range at random yaw.
         tomato_soup_can:
+          # Not part of the rcw2026 worlds: spawned on first reset.
+          uri: "model://ycb_010_tomato_soup_can"
           radius: 0.034
           pose:
             x: -3.717
