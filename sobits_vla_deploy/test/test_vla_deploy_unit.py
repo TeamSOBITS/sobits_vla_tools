@@ -502,6 +502,8 @@ class TestEvaluateTerminationPlace:
                 'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0,
             },
         )
+        # sim_enabled=False starts no goal thread: fill the goal cache by hand.
+        logger._scene.refresh_goal()
         return logger
 
     def test_goal_radius_and_z_condition_then_settle(self, tmp_path, monkeypatch):
@@ -519,6 +521,36 @@ class TestEvaluateTerminationPlace:
         # Settle timer elapsed (>= place_settle_s after goal_reached_at).
         outcome = logger.evaluate_termination(elapsed_sim_s=4.5)
         assert outcome == 'success_place'
+
+    def test_goal_pose_is_reread_when_the_bowl_moves(self, tmp_path, monkeypatch):
+        goal = {'xy': (1.0, 1.0)}
+        logger = self._place_logger(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            'sobits_vla_deploy.episode_logger.gz_get_pose',
+            lambda world, name, timeout=None: {
+                'x': goal['xy'][0], 'y': goal['xy'][1], 'z': 0.0,
+                'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0,
+            },
+        )
+        logger._scene.refresh_goal()
+        _set_poses(logger, block=_pose(x=5.0, y=5.0, z=0.5 + 0.10))
+        assert logger.evaluate_termination(elapsed_sim_s=3.0) is None
+        # Bowl shoved to (2, 2); block lands there. Cached (1, 1) would never match.
+        goal['xy'] = (2.0, 2.0)
+        logger._scene.refresh_goal()  # the goal thread's periodic re-read
+        _set_poses(logger, block=_pose(x=2.0, y=2.0, z=0.0))
+        assert logger.evaluate_termination(elapsed_sim_s=4.5) is None
+        assert logger.evaluate_termination(elapsed_sim_s=5.6) == 'success_place'
+
+    def test_goal_lookup_never_runs_in_evaluate(self, tmp_path, monkeypatch):
+        logger = self._place_logger(tmp_path, monkeypatch)
+
+        def _fail(*_a, **_k):
+            raise AssertionError('gz call on the control tick')
+        monkeypatch.setattr('sobits_vla_deploy.episode_logger.gz_get_pose', _fail)
+        _set_poses(logger, block=_pose(x=5.0, y=5.0, z=0.5 + 0.10))
+        for t in (3.0, 4.5, 6.0, 7.5):
+            assert logger.evaluate_termination(elapsed_sim_s=t) is None
 
     def test_leaving_goal_resets_settle_timer(self, tmp_path, monkeypatch):
         logger = self._place_logger(tmp_path, monkeypatch)

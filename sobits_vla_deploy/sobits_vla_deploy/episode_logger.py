@@ -173,9 +173,12 @@ class EpisodeLogger:
         self._sim_enabled = sim_enabled
 
         self._log = StepLog(log_dir, joint_groups)
-        self._scene = ScenePoller(world_name, robot_name, block_name, sim_enabled)
+        self._scene = ScenePoller(
+            world_name, robot_name, block_name, sim_enabled,
+            goal_name=goal_name, goal_lookup_fn=self._goal_lookup,
+        )
         self._term = TerminationLogic(
-            self._scene, self._log, self._goal_lookup,
+            self._scene, self._log,
             tilt_threshold_deg=tilt_threshold_deg,
             episode_timeout_s=episode_timeout_s,
             lift_success_m=lift_success_m,
@@ -195,7 +198,7 @@ class EpisodeLogger:
 
     def _goal_lookup(self, goal_name: str):
         # Own method (not ScenePoller's) so tests can monkeypatch this
-        # module's gz_get_pose and have evaluate_termination see the patch.
+        # module's gz_get_pose and have the goal refresh see the patch.
         return gz_get_pose(self._world_name, goal_name)
 
     # ---- Seams preserved for tests that inject cached poses directly -------

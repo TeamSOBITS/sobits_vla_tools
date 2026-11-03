@@ -44,7 +44,6 @@ class TerminationLogic:
         self,
         scene_probe,
         step_log,
-        goal_lookup_fn,
         tilt_threshold_deg: float,
         episode_timeout_s: float,
         lift_success_m: float,
@@ -59,9 +58,6 @@ class TerminationLogic:
     ) -> None:
         self._scene = scene_probe
         self._log = step_log
-        # Injected so tests can monkeypatch the facade's module-level
-        # gz_get_pose and have this call see the patch.
-        self._goal_lookup_fn = goal_lookup_fn
         self._tilt_rad = math.radians(tilt_threshold_deg)
         self._episode_timeout_s = episode_timeout_s
         self._lift_success_m = lift_success_m
@@ -131,10 +127,11 @@ class TerminationLogic:
         return None
 
     def _evaluate_place(self, elapsed_sim_s, block_pose) -> Optional[str]:
-        if self._goal_xy is None:
-            goal = self._goal_lookup_fn(self._goal_name)
-            if goal is not None:
-                self._goal_xy = (goal['x'], goal['y'])
+        # Goal pose comes from ScenePoller's goal thread: a gz read here stalled the
+        # control tick ~1.3 s per call (post-lift control fell to ~2.3 Hz).
+        goal = self._scene.read_goal()
+        if goal is not None:
+            self._goal_xy = (goal['x'], goal['y'])
         if self._goal_xy is None:
             return None
 
