@@ -55,6 +55,8 @@ class TerminationLogic:
         place_z_max_m: float,
         drop_abort_s: float,
         drop_abort_z_max_m: float,
+        lift_hold_s: float = 0.0,
+        grasp_radius_m: float = 0.0,
     ) -> None:
         self._scene = scene_probe
         self._log = step_log
@@ -69,6 +71,13 @@ class TerminationLogic:
         self._place_z_max_m = place_z_max_m
         self._drop_abort_s = drop_abort_s
         self._drop_abort_z_max_m = drop_abort_z_max_m
+        # Pick mode: the object must stay above lift_success_m this long (sim s); 0 keeps
+        # the single-crossing rule. A bounce off the hand lifted an orange 6.8 cm for a
+        # moment and scored success_lift (2026-10-28).
+        self._lift_hold_s = lift_hold_s
+        # Pick mode: a lift counts only while the object is within this distance of the EE
+        # (0 = no check). An orange riding on the closed fingers scored success_lift.
+        self._grasp_radius_m = grasp_radius_m
         self.reset_episode_state()
 
     def reset_episode_state(self) -> None:
@@ -77,6 +86,7 @@ class TerminationLogic:
         self._goal_reached_at: Optional[float] = None
         self._dropped_since: Optional[float] = None
         self._lifted = False
+        self._lift_above_since: Optional[float] = None
 
     def evaluate(
         self, elapsed_sim_s: float, baseline_block_z: float, baseline_robot_z: float,
@@ -115,7 +125,21 @@ class TerminationLogic:
         settled = elapsed_sim_s >= self._success_settle_s
         # Use the running MAX lift: a shelf -> floor-bin placement ends far
         # below its start height, so instantaneous lift is negative by goal.
-        if self._log.max_block_lift > self._lift_success_m and settled:
+        crossed = self._log.max_block_lift > self._lift_success_m
+        in_hand = True
+        if self._grasp_radius_m > 0.0:
+            d = self._log.last_ee_block_dist
+            in_hand = d is not None and d <= self._grasp_radius_m
+            crossed = crossed and in_hand
+        if self._lift_hold_s > 0.0:
+            if lift > self._lift_success_m and in_hand:
+                if self._lift_above_since is None:
+                    self._lift_above_since = elapsed_sim_s
+                crossed = elapsed_sim_s - self._lift_above_since >= self._lift_hold_s
+            else:
+                self._lift_above_since = None
+                crossed = False
+        if crossed and settled:
             self._lifted = True
             if not self._goal_name:
                 if self._log.time_to_success is None:

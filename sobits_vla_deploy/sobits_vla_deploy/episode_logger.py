@@ -155,6 +155,8 @@ class EpisodeLogger:
         place_z_max_m: float = 0.0,
         drop_abort_s: float = 0.0,
         drop_abort_z_max_m: float = 0.0,
+        lift_hold_s: float = 0.0,
+        grasp_radius_m: float = 0.0,
         enabled: bool = True,
         model_repo_id: str = '',
         sim_enabled: bool = True,
@@ -190,6 +192,8 @@ class EpisodeLogger:
             place_z_max_m=place_z_max_m,
             drop_abort_s=drop_abort_s,
             drop_abort_z_max_m=drop_abort_z_max_m,
+            lift_hold_s=lift_hold_s,
+            grasp_radius_m=grasp_radius_m,
         )
 
         if self.enabled:

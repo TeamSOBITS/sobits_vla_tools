@@ -168,7 +168,11 @@ _SCHEMA = {
         },
         # lift_success_m appears in both: 'place' needs a lift before the
         # object can count as placed.
-        'pick': {'lift_success_m': P(0.05)},
+        # lift_hold_s: the object must stay lifted this long (sim s) before
+        # success_lift; 0 = first crossing counts (a bounce can score).
+        # grasp_radius_m: the lift counts only while the object is within this
+        # distance of the EE (0 = off); an object riding on the hand scored.
+        'pick': {'lift_success_m': P(0.05), 'lift_hold_s': P(0.0), 'grasp_radius_m': P(0.0)},
         'place': {
             'lift_success_m': P(0.05),
             'goal_model_name': P(''),
@@ -568,6 +572,8 @@ class LeRobotDeployNode(Node):
             tilt_threshold_deg=self._log_tilt_deg,
             episode_timeout_s=self._episode_timeout_s,
             lift_success_m=self._lift_success_m,
+            lift_hold_s=self._lift_hold_s,
+            grasp_radius_m=self._grasp_radius_m,
             success_settle_s=self._success_settle_s,
             goal_name=self._log_goal_model,
             place_radius_m=self._log_place_radius_m,
@@ -718,6 +724,12 @@ class LeRobotDeployNode(Node):
             )
         self._lift_success_m = float(
             getattr(params.task, self._task_mode).lift_success_m
+        )
+        self._lift_hold_s = float(
+            getattr(getattr(params.task, self._task_mode), 'lift_hold_s', 0.0)
+        )
+        self._grasp_radius_m = float(
+            getattr(getattr(params.task, self._task_mode), 'grasp_radius_m', 0.0)
         )
         self._log_goal_model = ''
         self._log_place_radius_m = float(params.task.place.place_radius_m)

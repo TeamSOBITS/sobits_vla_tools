@@ -504,6 +504,27 @@ class TestEvaluateTerminationPick:
         # Still tracked for the end-of-episode summary.
         assert logger._max_block_lift > 0.05
 
+    def test_lift_hold_rejects_a_bounce_and_accepts_a_held_lift(self, tmp_path):
+        logger = _make_logger(tmp_path, lift_hold_s=1.0)
+        _set_poses(logger, block=_pose(z=0.5 + 0.07))  # bounce: above for 0.3 s only
+        assert logger.evaluate_termination(elapsed_sim_s=3.0) is None
+        assert logger.evaluate_termination(elapsed_sim_s=3.3) is None
+        _set_poses(logger, block=_pose(z=0.5))
+        assert logger.evaluate_termination(elapsed_sim_s=3.5) is None
+        _set_poses(logger, block=_pose(z=0.5 + 0.07))  # held: the clock restarts here
+        assert logger.evaluate_termination(elapsed_sim_s=4.0) is None
+        assert logger.evaluate_termination(elapsed_sim_s=4.9) is None
+        assert logger.evaluate_termination(elapsed_sim_s=5.0) == 'success_lift'
+        assert logger._max_block_lift > 0.05
+
+    def test_lift_needs_the_object_near_the_ee_when_a_grasp_radius_is_set(self, tmp_path):
+        logger = _make_logger(tmp_path, grasp_radius_m=0.08)
+        _set_poses(logger, block=_pose(z=0.5 + 0.10))
+        logger._log.last_ee_block_dist = 0.15  # lifted, but riding on the hand
+        assert logger.evaluate_termination(elapsed_sim_s=3.0) is None
+        logger._log.last_ee_block_dist = 0.03  # in the pinch
+        assert logger.evaluate_termination(elapsed_sim_s=3.5) == 'success_lift'
+
     def test_lift_below_threshold_no_success(self, tmp_path):
         logger = _make_logger(tmp_path)
         _set_poses(logger, block=_pose(z=0.5 + 0.01))

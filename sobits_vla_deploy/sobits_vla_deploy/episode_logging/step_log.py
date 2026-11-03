@@ -114,6 +114,8 @@ class StepLog:
     def reset_accumulators(self) -> None:
         """Reset per-episode aggregate metrics. Called from begin_episode."""
         self.min_ee_block_dist = float('inf')
+        # EE-to-object distance of the newest step (m); the pick scorer's grasp check.
+        self.last_ee_block_dist: Optional[float] = None
         self.max_block_lift = 0.0
         self.final_block_lift = 0.0
         self.max_robot_tilt = 0.0
@@ -315,6 +317,7 @@ class StepLog:
             dist = math.sqrt(dx * dx + dy * dy + dz * dz)
             if dist < self.min_ee_block_dist:
                 self.min_ee_block_dist = dist
+            self.last_ee_block_dist = dist
             ee_error = {
                 'dx': round(dx, 4), 'dy': round(dy, 4), 'dz': round(dz, 4),
                 'dist': round(dist, 4),
