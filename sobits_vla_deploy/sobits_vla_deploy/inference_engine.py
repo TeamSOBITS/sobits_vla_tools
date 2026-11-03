@@ -49,6 +49,8 @@ except ImportError:
 LATENCY_WINDOW = 20
 
 _TENSOR_TYPES = (torch.Tensor,) if torch is not None else ()
+# _predict_actions default: no caller-captured RTC prefix, read the buffer.
+_UNSET = object()
 
 
 class InferenceEngine:
@@ -265,7 +267,8 @@ class InferenceEngine:
                     self.inference_cond.wait(timeout=0.5)
                     continue
 
-            q_len_at_obs = chunk_buffer.size()
+            # Queue length and RTC prefix from one lock, aligned with the obs below.
+            q_len_at_obs, rtc_prefix = chunk_buffer.left_over_snapshot()
             obs_frame = obs_builder.snapshot_observation(
                 tf_buffer,
                 self.expected_state_dim,
@@ -278,7 +281,7 @@ class InferenceEngine:
 
             try:
                 chunk, raw_model_chunk, used_delay = self._predict_actions(
-                    obs_frame, obs_builder.state_vector
+                    obs_frame, obs_builder.state_vector, rtc_prefix=rtc_prefix
                 )
             except Exception as exc:
                 import traceback as _tb
@@ -301,13 +304,16 @@ class InferenceEngine:
                         )
                         continue
                 if self.rtc_enabled:
-                    chunk_buffer.replace(raw_model_chunk, chunk, used_delay)
+                    # used_delay is only the guidance forecast; drop what actually ran.
+                    executed = chunk_buffer.replace_executed(raw_model_chunk, chunk, q_len_at_obs)
+                    self.log_info(f'RTC swap: executed {executed} steps, forecast {used_delay}')
                 else:
                     chunk_buffer.merge_aligned(chunk, q_len_at_obs)
                 self._notify_chunk()
 
     # refactor-exempt: inference hot path kept linear for latency
-    def _predict_actions(self, obs_frame: Dict[str, Any], state_vector: Dict[str, float]):
+    def _predict_actions(self, obs_frame: Dict[str, Any], state_vector: Dict[str, float],
+                         rtc_prefix: Any = _UNSET):
         if self.predict_fn is not None:
             return self.predict_fn(obs_frame, state_vector)
         device = torch.device(self.model_device)
@@ -339,7 +345,8 @@ class InferenceEngine:
                 dynamic_delay = math.ceil(max_latency / time_per_step)
                 inference_delay = max(self.rtc_inference_delay, dynamic_delay)
 
-                prev_left_over = self.chunk_buffer.left_over(inference_delay)
+                prev_left_over = (self.chunk_buffer.left_over(inference_delay)
+                                  if rtc_prefix is _UNSET else rtc_prefix)
                 if prev_left_over is not None:
                     prev_left_over = prev_left_over.to(device=device)
                 t0 = monotonic()

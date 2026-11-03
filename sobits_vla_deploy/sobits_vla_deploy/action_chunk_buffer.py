@@ -28,7 +28,7 @@
 from collections import deque
 import math
 from threading import Lock
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sobits_vla_deploy.ee_blend import blend_rotvec_groups, is_ee_angle_key as _is_ee_angle_key
 
@@ -70,23 +70,46 @@ class ActionChunkBuffer:
                 return None
             return self._original_queue.clone()
 
+    def left_over_snapshot(self) -> Tuple[int, Optional[Any]]:
+        """Return (queue length, remaining model-space steps or None) under one lock."""
+        with self._lock:
+            prefix = None
+            if self._original_queue is not None and len(self._original_queue) > 0:
+                prefix = self._original_queue.clone()
+            return len(self._queue), prefix
+
     def replace(
         self, original_actions: Any, processed_steps: List[Dict[str, float]], delay: int
     ) -> None:
-        """RTC queue replacement: discard stale entries, start fresh."""
+        """RTC queue replacement: drop the first `delay` steps of the new chunk."""
         if not processed_steps and original_actions is None:
             return
         with self._lock:
-            clamped = 0
-            if original_actions is not None and len(processed_steps) > 0:
-                clamped = max(
-                    0, min(delay, len(original_actions), len(processed_steps))
-                )
-            self._queue = deque(processed_steps[clamped:])
-            if original_actions is not None and len(original_actions) > clamped:
-                self._original_queue = original_actions[clamped:].clone().cpu()
-            else:
-                self._original_queue = None
+            self._replace_locked(original_actions, processed_steps, delay)
+
+    def replace_executed(
+        self, original_actions: Any, processed_steps: List[Dict[str, float]], q_len_at_obs: int
+    ) -> int:
+        """RTC replacement dropping the steps executed since the obs; returns that count."""
+        if not processed_steps and original_actions is None:
+            return 0
+        with self._lock:
+            # Paper Alg. 1 `t = t - s`: index the new chunk by steps actually run.
+            executed = max(0, q_len_at_obs - len(self._queue))
+            self._replace_locked(original_actions, processed_steps, executed)
+            return executed
+
+    def _replace_locked(
+        self, original_actions: Any, processed_steps: List[Dict[str, float]], delay: int
+    ) -> None:
+        clamped = 0
+        if original_actions is not None and len(processed_steps) > 0:
+            clamped = max(0, min(delay, len(original_actions), len(processed_steps)))
+        self._queue = deque(processed_steps[clamped:])
+        if original_actions is not None and len(original_actions) > clamped:
+            self._original_queue = original_actions[clamped:].clone().cpu()
+        else:
+            self._original_queue = None
 
     def merge(self, chunk: List[Dict[str, float]], overlap: int) -> None:
         if not chunk:

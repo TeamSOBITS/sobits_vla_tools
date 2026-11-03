@@ -165,7 +165,6 @@ class TestRtcDelayForecast:
 
         engine = _make_engine()
         engine.policy, engine.rtc_enabled = _Stub(), True
-        engine.chunk_buffer = ActionChunkBuffer('newest')
         engine.latency_tracker = ie.deque(maxlen=ie.LATENCY_WINDOW)
         monkeypatch.setattr(ie, 'prepare_observation_for_inference', lambda o, d, task=None: o)
         # One 625 ms warm-up call, then steady 330 ms (fake clock: start, end per call).
@@ -173,7 +172,7 @@ class TestRtcDelayForecast:
         ticks = iter([v for i, lat in enumerate(latencies) for v in (10.0 * i, 10.0 * i + lat)])
         monkeypatch.setattr(ie, 'monotonic', lambda: next(ticks))
         for _ in latencies:
-            engine._predict_actions({'observation.state': torch.zeros(4)}, {})
+            engine._predict_actions({'observation.state': torch.zeros(4)}, {}, rtc_prefix=None)
         assert engine.policy.delays[1] == 7      # ceil(0.625 / 0.1)
         assert engine.policy.delays[-1] == 4     # 625 ms aged out: ceil(0.33 / 0.1)
 
@@ -376,6 +375,32 @@ class TestActionChunkBufferOrder:
         buf.merge([_make_step(1.0)], overlap=0)
         buf.replace(None, [], delay=0)
         assert buf.size() == 1
+
+    def test_replace_executed_drops_steps_run_since_obs(self):
+        import torch
+        buf = ActionChunkBuffer('newest')
+        old = torch.tensor([[float(i)] for i in range(10)])
+        buf.replace(old, [_make_step(float(i)) for i in range(10)], delay=0)
+        q_len_at_obs, prefix = buf.left_over_snapshot()
+        assert q_len_at_obs == 10 and prefix[0, 0].item() == 0.0
+        for _ in range(3):  # three control ticks while the model runs
+            buf.pop()
+        new = torch.tensor([[100.0 + i] for i in range(10)])
+        executed = buf.replace_executed(new, [_make_step(100.0 + i) for i in range(10)],
+                                        q_len_at_obs)
+        # Forecast delay is irrelevant: the queue resumes at new[3], no skip.
+        assert executed == 3
+        assert buf.size() == 7 and buf.pop()['j0'] == 103.0
+        assert buf.left_over(1)[0, 0].item() == 104.0
+
+    def test_replace_executed_from_empty_queue_keeps_whole_chunk(self):
+        import torch
+        buf = ActionChunkBuffer('newest')
+        q_len_at_obs, prefix = buf.left_over_snapshot()
+        assert q_len_at_obs == 0 and prefix is None
+        new = torch.tensor([[float(i)] for i in range(5)])
+        assert buf.replace_executed(new, [_make_step(float(i)) for i in range(5)], 0) == 0
+        assert buf.size() == 5 and buf.pop()['j0'] == 0.0
 
 
 # --- ActionInterpolator ---
