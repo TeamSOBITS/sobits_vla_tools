@@ -160,6 +160,10 @@ _SCHEMA = {
         'lora_dropout': P(0.05, descriptor=_pd('LoRA dropout probability')),
         'target_modules': P('', descriptor=_pd(
             'LoRA target modules (empty = policy default)')),
+        'rank_pattern': P([''], descriptor=_pd(
+            'Per-module LoRA rank, one "regex=rank" per entry (others use r)')),
+        'alpha_pattern': P([''], descriptor=_pd(
+            'Per-module LoRA alpha, one "regex=alpha" per entry (others use lora_alpha)')),
     },
     'robot': {
         'descriptor_id': P('', descriptor=_pd('Robot descriptor ID')),
@@ -333,13 +337,15 @@ class TrainNode(Node):
         accelerator = build_accelerator(num_gpus=num_gpus, use_amp=use_amp)
 
         if train_cfg.peft is not None and peft_extra:
-            # lora_dropout has no PeftConfig field; inject it dynamically so
-            # asdict(cfg.peft) carries it into wrap_with_peft.
+            # lora_dropout / rank_pattern / alpha_pattern have no PeftConfig field; inject
+            # them so asdict(cfg.peft) carries them into wrap_with_peft (dicts need a factory).
             import dataclasses as _dc
             from sobits_vla_common.lerobot_adapter import PeftConfig as _PeftConfig
             _known = {f.name for f in _dc.fields(train_cfg.peft)}
-            _new_fields = [(k, type(v), _dc.field(default=v))
-                           for k, v in peft_extra.items() if k not in _known]
+            _new_fields = [
+                (k, type(v), _dc.field(default_factory=lambda v=v: dict(v))
+                 if isinstance(v, dict) else _dc.field(default=v))
+                for k, v in peft_extra.items() if k not in _known]
             if _new_fields:
                 _ExtendedPeft = _dc.make_dataclass(
                     'ExtendedPeftConfig',
@@ -359,7 +365,9 @@ class TrainNode(Node):
                 f'LoRA | r={train_cfg.peft.r} '
                 f'alpha={alpha if alpha is not None else "default"} '
                 f'dropout={peft_extra.get("lora_dropout", "default")} '
-                f'targets={targets}'
+                f'targets={targets} '
+                f'rank_pattern={peft_extra.get("rank_pattern", {})} '
+                f'alpha_pattern={peft_extra.get("alpha_pattern", {})}'
             )
 
         self.get_logger().info(

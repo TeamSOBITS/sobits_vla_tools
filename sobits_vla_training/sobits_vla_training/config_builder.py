@@ -401,8 +401,31 @@ def build_peft_config(params: dict[str, Any]):
     lora_dropout = params.get('peft.lora_dropout', None)
     if lora_dropout is not None:
         extra['lora_dropout'] = float(lora_dropout)
+    # Per-module rank/alpha (openpi: VLM r16, expert r32); unmatched modules keep r / lora_alpha.
+    for key in ('rank_pattern', 'alpha_pattern'):
+        pattern = parse_lora_pattern(params.get(f'peft.{key}', None))
+        if pattern:
+            extra[key] = pattern
 
     return peft_cfg, extra
+
+
+def parse_lora_pattern(entries) -> dict[str, int]:
+    r"""
+    Parse ["regex=value", ...] into peft's {regex: value} rank/alpha pattern.
+
+    peft fullmatches each regex against the module name's dotted tail, so
+    'language_model\..*' covers every LoRA layer of the VLM stack.
+    """
+    pattern: dict[str, int] = {}
+    for entry in entries or []:
+        if not entry:
+            continue
+        regex, sep, value = str(entry).rpartition('=')
+        if not sep or not regex:
+            raise ValueError(f'LoRA pattern entry must be "regex=value", got {entry!r}')
+        pattern[regex.strip()] = int(value)
+    return pattern
 
 
 def build_accelerator(num_gpus: int, use_amp: bool = False):
