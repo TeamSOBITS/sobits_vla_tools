@@ -74,7 +74,7 @@
           positions: [1.57, 0.0, 1.57, 1.57, 0.0, -1.57, 0.0]
       # Preset names; each needs a block below listing its models. Clients may
       # override per call via the VlaResetWorld preset field.
-      presets: ["default", "can_on_shelf"]
+      presets: ["default", "can_on_shelf", "sort_seen", "sort_unseen"]
       # Preset used when a caller sends preset:"" (which every caller does
       # unless it sets the field explicitly). Change this to switch scenes
       # without touching any client; `ros2 param set` works at runtime too.
@@ -168,3 +168,132 @@
           #   x: [-0.30, 0.30]
           #   y: [-0.07, 0.07]
           #   yaw: [-3.1416, 3.1416]
+
+      # T-sort on the rcjo2026_arena long_table (top 1.20 x 0.40 m, z 0.40); robot south facing +Y,
+      # so left = -x: fruits left, packaged food right. Objects stay 2 cm inside walls and edges.
+      # Seen (train) objects.
+      sort_seen:
+        models: ["container_left", "container_right"]
+        pool: ["apple", "pear", "orange", "lemon", "tomato_soup_can", "tuna_fish_can", "pudding_box", "potted_meat_can"]
+        # 3-4 objects per scene; undrawn ones and other presets' spawned models are removed
+        # (parked on the floor they cut gz RTF to ~0.25).
+        pool_count: [3, 4]
+        # wrc_container_b 0.18 x 0.26 m, wall 0.11 m, at the table ends.
+        container_left:
+          uri: "model://wrc_container_b"
+          pose: {x: 1.50, y: -0.5, z: 0.40}
+        container_right:
+          uri: "model://wrc_container_b"
+          pose: {x: 2.50, y: -0.5, z: 0.40}
+        apple:
+          uri: "model://ycb_013_apple"
+          radius: 0.0387
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.351, 0.351]
+            y: [-0.141, 0.141]
+            yaw: [-3.1416, 3.1416]
+        pear:
+          uri: "model://ycb_016_pear"
+          radius: 0.0499
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.34, 0.34]
+            y: [-0.13, 0.13]
+            yaw: [-3.1416, 3.1416]
+        orange:
+          uri: "model://ycb_017_orange"
+          radius: 0.037
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.353, 0.353]
+            y: [-0.143, 0.143]
+            yaw: [-3.1416, 3.1416]
+        lemon:
+          uri: "model://ycb_014_lemon"
+          radius: 0.0364
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.354, 0.354]
+            y: [-0.144, 0.144]
+            yaw: [-3.1416, 3.1416]
+        tomato_soup_can:
+          uri: "model://ycb_010_tomato_soup_can"
+          radius: 0.0344
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.356, 0.356]
+            y: [-0.146, 0.146]
+            yaw: [-3.1416, 3.1416]
+        tuna_fish_can:
+          uri: "model://ycb_007_tuna_fish_can"
+          radius: 0.0428
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.347, 0.347]
+            y: [-0.137, 0.137]
+            yaw: [-3.1416, 3.1416]
+        pudding_box:
+          uri: "model://ycb_008_pudding_box"
+          radius: 0.0697
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.32, 0.32]
+            y: [-0.11, 0.11]
+            yaw: [-3.1416, 3.1416]
+        # tmc_wrs_gz numbers potted meat 005 and tomato soup 010 (standard YCB swaps them).
+        potted_meat_can:
+          uri: "model://ycb_005_spam"
+          radius: 0.051
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.339, 0.339]
+            y: [-0.129, 0.129]
+            yaw: [-3.1416, 3.1416]
+
+      # Unseen (OOD) objects: 2 fruits + 2 packaged food.
+      sort_unseen:
+        models: ["container_left", "container_right"]
+        pool: ["peach", "plum", "gelatin_box", "mustard_bottle"]
+        # 3-4 objects per scene; undrawn ones and other presets' spawned models are removed
+        # (parked on the floor they cut gz RTF to ~0.25).
+        pool_count: [3, 4]
+        # wrc_container_b 0.18 x 0.26 m, wall 0.11 m, at the table ends.
+        container_left:
+          uri: "model://wrc_container_b"
+          pose: {x: 1.50, y: -0.5, z: 0.40}
+        container_right:
+          uri: "model://wrc_container_b"
+          pose: {x: 2.50, y: -0.5, z: 0.40}
+        peach:
+          uri: "model://ycb_015_peach"
+          radius: 0.0325
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.357, 0.357]
+            y: [-0.148, 0.148]
+            yaw: [-3.1416, 3.1416]
+        plum:
+          uri: "model://ycb_018_plum"
+          radius: 0.0287
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.361, 0.361]
+            y: [-0.151, 0.151]
+            yaw: [-3.1416, 3.1416]
+        gelatin_box:
+          uri: "model://ycb_009_gelatin_box"
+          radius: 0.056
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.334, 0.334]
+            y: [-0.124, 0.124]
+            yaw: [-3.1416, 3.1416]
+        mustard_bottle:
+          uri: "model://ycb_006_mustard_bottle"
+          radius: 0.0491
+          pose: {x: 2.0, y: -0.5, z: 0.402}
+          randomize:
+            x: [-0.341, 0.341]
+            y: [-0.131, 0.131]
+            yaw: [-3.1416, 3.1416]
