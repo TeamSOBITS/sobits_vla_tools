@@ -32,6 +32,11 @@ WorldResetter walks a scene dict (built from ROS params by the caller) and
 teleports each listed model via an injected set_pose_fn. Poses carry RPY;
 the quaternion Gazebo wants is derived here. Each pose field may be given a
 randomize [lo, hi] range, sampled per reset.
+
+A preset may also carry a `pool`: candidate models of which `pool_count`
+[lo, hi] are drawn per reset and placed like `models`. Undrawn spawned (uri)
+models, and those of other presets, are removed via remove_fn: objects resting
+on the floor cost real-time factor (4 coincident ground planes).
 """
 
 from __future__ import annotations
@@ -45,6 +50,7 @@ from sobits_vla_common.geometry import rpy_to_quat
 
 
 SetPoseFn = Callable[[str, float, float, float, float, float, float, float], bool]
+RemoveFn = Callable[[str], bool]
 
 POSE_FIELDS = ('x', 'y', 'z', 'roll', 'pitch', 'yaw')
 
@@ -54,6 +60,8 @@ class ResetResult:
     success: bool
     message: str
     models_reset: List[str] = field(default_factory=list)
+    # Models placed in the scene this reset (fixed + drawn pool), removed ones excluded.
+    models_placed: List[str] = field(default_factory=list)
 
 
 class WorldResetter:
@@ -70,9 +78,11 @@ class WorldResetter:
         set_pose_fn: SetPoseFn,
         logger: Optional[Any] = None,
         max_placement_tries: int = 100,
+        remove_fn: Optional[RemoveFn] = None,
     ) -> None:
         self._scene = scene
         self._set_pose_fn = set_pose_fn
+        self._remove_fn = remove_fn
         self._logger = logger
         self._max_tries = max(1, int(max_placement_tries))
 
@@ -105,11 +115,13 @@ class WorldResetter:
                 False, 'Preset {!r} has no model list.'.format(preset_name)
             )
 
+        drawn, to_remove = self._draw_pool(preset_name, preset_data)
+
         # Sample every pose first so overlaps can be rejected before anything
         # is teleported -- a mid-list clash would otherwise need a rollback.
         placed: List[tuple] = []
         plan: List[tuple] = []
-        for entry in models:
+        for entry in list(models) + drawn:
             if not isinstance(entry, dict) or 'name' not in entry or 'pose' not in entry:
                 self._warn('Skipping malformed model entry: {!r}'.format(entry))
                 continue
@@ -122,15 +134,14 @@ class WorldResetter:
             sampled = self._sample_clear_pose(name, entry, placed)
             placed.append((sampled['x'], sampled['y'], self._radius_of(entry)))
             plan.append((name, sampled))
+        placed_names = [name for name, _ in plan]
 
         reset_names: List[str] = []
         failed_names: List[str] = []
+        self._remove_models(to_remove)
         for name, sampled in plan:
             x, y, z = sampled['x'], sampled['y'], sampled['z']
-            qx, qy, qz, qw = rpy_to_quat(
-                sampled['roll'], sampled['pitch'], sampled['yaw']
-            )
-
+            qx, qy, qz, qw = rpy_to_quat(sampled['roll'], sampled['pitch'], sampled['yaw'])
             try:
                 ok = self._set_pose_fn(name, x, y, z, qx, qy, qz, qw)
             except Exception as exc:
@@ -146,13 +157,50 @@ class WorldResetter:
             return ResetResult(
                 False,
                 'Failed to reset: {}'.format(', '.join(failed_names)),
-                models_reset=reset_names,
+                models_reset=reset_names, models_placed=placed_names,
             )
+        msg = 'Reset {} model(s) in preset {!r}.'.format(len(reset_names), preset_name)
+        if preset_data.get('pool'):
+            msg += ' Placed: {}.'.format(', '.join(placed_names))
         return ResetResult(
-            True,
-            'Reset {} model(s) in preset {!r}.'.format(len(reset_names), preset_name),
-            models_reset=reset_names,
+            True, msg, models_reset=reset_names, models_placed=placed_names,
         )
+
+    def _remove_models(self, names: List[str]) -> None:
+        """Remove (gz) or park (Isaac) models outside this reset; no-op without remove_fn."""
+        if self._remove_fn is None:
+            return
+        for name in names:
+            try:
+                self._remove_fn(name)
+            except Exception as exc:
+                self._warn('remove_fn raised for {!r}: {}'.format(name, exc))
+
+    def _draw_pool(self, preset_name: str, preset_data: Dict[str, Any]) -> tuple:
+        """
+        Draw pool_count [lo, hi] models from the preset's pool.
+
+        Returns (drawn entries, names to remove): undrawn pool models and other
+        presets' models, both only when spawned from a uri (else not respawnable).
+        """
+        pool = [e for e in preset_data.get('pool') or []
+                if isinstance(e, dict) and 'name' in e and 'pose' in e]
+        drawn = pool
+        if pool and preset_data.get('pool_count'):
+            lo, hi = sorted(int(b) for b in preset_data['pool_count'])
+            count = random.randint(max(0, lo), min(len(pool), hi))
+            drawn = random.sample(pool, count)
+        keep = {e.get('name') for e in list(preset_data.get('models') or []) + drawn
+                if isinstance(e, dict)}
+        to_remove: List[str] = []
+        for other in self._scene['presets'].values():
+            if not isinstance(other, dict):
+                continue
+            for e in list(other.get('models') or []) + list(other.get('pool') or []):
+                if (isinstance(e, dict) and e.get('uri') and e.get('name') not in keep
+                        and e['name'] not in to_remove):
+                    to_remove.append(e['name'])
+        return drawn, to_remove
 
     @staticmethod
     def _radius_of(entry: Dict[str, Any]) -> float:

@@ -288,3 +288,57 @@ class TestMalformedYaml:
         resetter = WorldResetter(scene, set_pose)
         result = resetter.reset()
         assert not result.success
+
+
+def _pool_scene(count):
+    pool = [
+        {'name': 'obj{}'.format(i), 'radius': 0.03, 'uri': 'model://obj',
+         'pose': {'x': 2.0, 'y': -0.5, 'z': 0.4},
+         'randomize': {'x': [-0.3, 0.3], 'y': [-0.1, 0.1]}}
+        for i in range(6)
+    ]
+    return {'presets': {'sort': {
+        'models': [{'name': 'bin', 'pose': {'x': 1.5, 'y': -0.5, 'z': 0.4}}],
+        'pool': pool, 'pool_count': count,
+    }}}
+
+
+class TestPool:
+
+    def test_draw_count_within_bounds_and_rest_removed(self):
+        for _ in range(50):
+            rec, removed = _RecordingSetPose(), []
+            result = WorldResetter(
+                _pool_scene([3, 4]), rec, remove_fn=removed.append).reset('sort')
+            assert result.success
+            assert result.models_placed[0] == 'bin'
+            drawn = result.models_placed[1:]
+            assert 3 <= len(drawn) <= 4
+            assert [c[0] for c in rec.calls] == result.models_placed
+            assert sorted(removed + drawn) == ['obj{}'.format(i) for i in range(6)]
+
+    def test_no_pool_count_places_whole_pool(self):
+        removed = []
+        result = WorldResetter(
+            _pool_scene(None), _RecordingSetPose(), remove_fn=removed.append).reset('sort')
+        assert len(result.models_placed) == 7 and removed == []
+
+    def test_preset_without_pool_unchanged(self):
+        rec = _RecordingSetPose()
+        result = WorldResetter(_scene(), rec).reset('default')
+        assert result.models_placed == ['sobit_home', 'box_to_pick']
+
+    def test_other_presets_spawned_models_are_removed(self):
+        scene = _pool_scene([6, 6])
+        scene['presets']['other'] = {'models': [
+            {'name': 'robot', 'pose': {'x': 0.0, 'y': 0.0, 'z': 0.0}},
+            {'name': 'can', 'uri': 'model://can', 'pose': {'x': 1.0, 'y': 1.0, 'z': 1.0}},
+        ]}
+        removed = []
+        WorldResetter(scene, _RecordingSetPose(), remove_fn=removed.append).reset('sort')
+        assert removed == ['can']
+
+    def test_without_remove_fn_nothing_removed(self):
+        rec = _RecordingSetPose()
+        WorldResetter(_pool_scene([3, 3]), rec).reset('sort')
+        assert len(rec.calls) == 4
