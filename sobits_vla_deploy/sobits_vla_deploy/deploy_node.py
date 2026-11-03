@@ -40,7 +40,9 @@ from builtin_interfaces.msg import Duration  # noqa: E402
 from geometry_msgs.msg import Twist  # noqa: E402
 from nav_msgs.msg import Odometry  # noqa: E402
 import rclpy  # noqa: E402
-from rclpy.callback_groups import ReentrantCallbackGroup  # noqa: E402
+from rclpy.callback_groups import (  # noqa: E402
+    MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup,
+)
 from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.qos import (  # noqa: E402
@@ -481,10 +483,11 @@ class LeRobotDeployNode(Node):
             logger=self.get_logger(),
         )
 
+        # Exclusive: an overlapping tick could act after a stop and preempt the reset pose.
         self._control_timer = self.create_timer(
             1.0 / (self._control_hz * self._action_interpolation_multiplier),
             self._publish_next_action,
-            callback_group=self._cb_group,
+            callback_group=MutuallyExclusiveCallbackGroup(),
         )
 
         self.add_on_set_parameters_callback(self._on_set_parameters)
@@ -1380,6 +1383,8 @@ class LeRobotDeployNode(Node):
                     self._base_pub.publish(cmd)
                 return
 
+        if not self._play_enabled:  # stopped (e.g. via the ~/command service) mid-tick
+            return
         now = self.get_clock().now().to_msg()
         joint_log, base_log = self._action_executor.execute_action(
             step=step,
