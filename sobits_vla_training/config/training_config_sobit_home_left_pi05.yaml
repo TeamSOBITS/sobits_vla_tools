@@ -7,8 +7,8 @@
     # Policy  : PI0.5 (PaliGemma 2B + Gemma 300M action expert, flow matching)
     # Robot   : left arm only, 2 cameras (head + hand_left), mobile base
     # DOF     : 19 (head×2 + body×1 + arm_left×6 + hand_left×7 + base [x,y,θ])
-    # Recipe  : openpi-aligned, same as training_config_sobit_home_left_pi0_vlmlora.yaml;
-    #           replaces the thin recipe behind the RSJ 2026 2 % result.
+    # Recipe  : openpi-aligned LoRA + full SigLIP/projector (openpi never freezes SigLIP);
+    #           same as training_config_sobit_home_left_pi0_vlmlora.yaml.
     # =========================================================================
 
     policy: pi05
@@ -55,7 +55,7 @@
     # =========================================================================
     training:
       steps: 30000
-      # openpi pairs batch 32 with lr 2.5e-5; drop to 24 -> 16 on OOM (32 GB).
+      # openpi pairs batch 32 with lr 2.5e-5; full SigLIP adds ~8 GB (Adam + frozen copy), drop to 24 -> 16 on OOM (32 GB).
       # lerobot has NO gradient accumulation — effective batch = batch_size.
       batch_size: 32
       seed: 1000
@@ -71,10 +71,10 @@
     wandb:
       project: "sobits_vla_training"
       entity: ""
-      run_name: "sobit_home_left_sim-pu_block-abs-332ep-pi05_vlmlora-openpi-recipe"
+      run_name: "sobit_home_left_sim-pu_block-abs-332ep-pi05_vlmlora_vision-openpi-recipe"
       run_id: ""
       mode: "online"
-      notes: "PI0.5 VLM-LoRA, openpi-aligned recipe: attn(q,k,v,o)+MLP adapters on VLM+expert, r=32 alpha=32, preset LR 2.5e-5"
+      notes: "PI0.5 VLM-LoRA, openpi-aligned recipe: attn(q,k,v,o)+MLP adapters on VLM+expert, r=32 alpha=32, full SigLIP+projector, preset LR 2.5e-5"
       disable_artifact: true
 
     # =========================================================================
@@ -82,8 +82,8 @@
     # =========================================================================
     hub:
       push_to_hub: true
-      # _openpi suffix: ...-pi05_vlmlora-steps30k-decay30k already holds the thin-recipe (r16, q/v) weights.
-      repo_id: "team-sobits/sobit_home_left_sim-pu_block-abs-332ep-pi05_vlmlora_openpi-steps30k-decay30k"
+      # _vision: ..._openpi-... holds the frozen-SigLIP weights, ...-pi05_vlmlora-... the thin recipe (r16, q/v).
+      repo_id: "team-sobits/sobit_home_left_sim-pu_block-abs-332ep-pi05_vlmlora_vision-steps30k-decay30k"
       private: false
       save_checkpoints: true
 
@@ -100,7 +100,8 @@
       # Attention (q,k,v,o) + MLP (gate,up,down) in both stacks + action/time projections.
       # pi05 has time_mlp_in/out and no state_proj (state is tokenized), unlike pi0.
       target_modules: "(.*\\.(gemma_expert|language_model)\\..*\\.(self_attn\\.(q|k|v|o)_proj|mlp\\.(gate|up|down)_proj)|model\\.(action_in_proj|action_out_proj|time_mlp_in|time_mlp_out))"
-      full_training_modules: []
+      # SigLIP + projector trained in full (peft modules_to_save), as openpi does; LoRA has no adapters there.
+      full_training_modules: ["vision_tower", "multi_modal_projector"]
 
     # =========================================================================
     # PI0.5 policy overrides — these win over config/policies/pi05.yaml.
@@ -127,7 +128,7 @@
         - 224
       empty_cameras: 0
 
-      # SigLIP has no adapters and stays frozen regardless.
+      # Keep false: true sets requires_grad=False on SigLIP and pins it to eval mode.
       freeze_vision_encoder: false
 
       # Required at this batch on 32 GB (~35% less VRAM, ~25% slower steps).
