@@ -1,0 +1,401 @@
+# Copyright (c) 2026, Team SOBITS
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of the copyright holder nor the names of its
+#   contributors may be used to endorse or promote products derived from this
+#   software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+"""Holonomic base moves through cmd_vel, closed loop on the simulator ground-truth pose."""
+
+from __future__ import annotations
+
+import json
+import math
+import threading
+import time
+from typing import Callable, Dict, Optional, Sequence
+
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+import numpy as np
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from tf2_msgs.msg import TFMessage
+
+from .transforms import angle_diff, inv, pose_to_T, transform_to_T, yaw_of
+
+
+class ChassisPose:
+    """
+    World pose of the base frame from simulator ground truth (source chosen by config).
+
+    tf_pair: the simulator publishes link_frame -> chassis_frame on /tf (the chassis
+    displacement since spawn or the last teleport); world = ref * static(base->link) * live *
+    inv(static(base->chassis)), ref being the world base pose at zero displacement.
+    odometry_topic: a nav_msgs/Odometry topic gives world -> child_frame directly; the child
+    is mapped to the base frame through /tf_static when it differs.
+    ref (needed for teleports in both modes) can persist in ref_file across processes.
+    """
+
+    def __init__(self, sn, cfg: dict) -> None:
+        self.sn = sn
+        self.source = cfg.get('source', 'tf_pair')
+        self.base, self.link = cfg['base_frame'], cfg.get('link_frame', '')
+        self.chassis = cfg.get('chassis_frame', '')
+        self.child = cfg.get('child_frame', self.base)
+        self.ref_file = cfg.get('ref_file', '')
+        self._live: Optional[np.ndarray] = None
+        self._stamp = 0.0
+        self._static: Dict[tuple, np.ndarray] = {}
+        self._lock = threading.Lock()
+        self.ref: Optional[np.ndarray] = None
+        if self.source == 'tf_pair':
+            sn.node.create_subscription(TFMessage, '/tf', self._on_tf, 100, callback_group=sn.cb)
+        elif self.source == 'odometry_topic':
+            sn.node.create_subscription(Odometry, cfg['topic'], self._on_odom, 50,
+                                        callback_group=sn.cb)
+        else:
+            raise ValueError('chassis_pose.source {!r}'.format(self.source))
+        latched = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        sn.node.create_subscription(TFMessage, '/tf_static', self._on_static, latched,
+                                    callback_group=sn.cb)
+
+    def _on_tf(self, msg: TFMessage) -> None:
+        for t in msg.transforms:
+            if t.header.frame_id == self.link and t.child_frame_id == self.chassis:
+                with self._lock:
+                    self._live = transform_to_T(t.transform)
+                    self._stamp = time.monotonic()
+
+    def _on_odom(self, msg: Odometry) -> None:
+        with self._lock:
+            self._live = pose_to_T(msg.pose.pose)
+            self._stamp = time.monotonic()
+
+    def _on_static(self, msg: TFMessage) -> None:
+        for t in msg.transforms:
+            self._static[(t.header.frame_id, t.child_frame_id)] = transform_to_T(t.transform)
+
+    def _static_chain(self, a: str, b: str) -> Optional[np.ndarray]:
+        """Return static a -> b through at most one intermediate frame (identity when equal)."""
+        if a == b:
+            return np.eye(4)
+        if (a, b) in self._static:
+            return self._static[(a, b)]
+        for (p, c), T in self._static.items():
+            if p == a and (c, b) in self._static:
+                return T @ self._static[(c, b)]
+        return None
+
+    def ready(self) -> bool:
+        if self._live is None or self.ref is None:
+            return False
+        if self.source == 'tf_pair':
+            return ((self.base, self.link) in self._static
+                    and (self.link, self.chassis) in self._static)
+        return self._static_chain(self.base, self.child) is not None
+
+    def wait_fresh(self, timeout_s: float = 1.0) -> bool:
+        """Wait for a ground-truth sample newer than now."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout_s:
+            if self._stamp > t0:
+                return True
+            time.sleep(0.005)
+        return False
+
+    def _live_copy(self) -> np.ndarray:
+        with self._lock:
+            return self._live.copy()
+
+    def pose(self) -> np.ndarray:
+        """World 4x4 of the base frame."""
+        if self.source == 'odometry_topic':
+            return self._live_copy() @ inv(self._static_chain(self.base, self.child))
+        return self.ref @ self.rel()
+
+    def rel(self) -> np.ndarray:
+        """Return the base displacement since ref, in the ref base frame."""
+        if self.source == 'odometry_topic':
+            return inv(self.ref) @ self.pose()
+        s_bl = self._static[(self.base, self.link)]
+        s_bc = s_bl @ self._static[(self.link, self.chassis)]
+        return s_bl @ self._live_copy() @ inv(s_bc)
+
+    def chassis_z(self) -> float:
+        """World height of the chassis frame (sag check; base height without a chassis frame)."""
+        if self.source == 'odometry_topic':
+            s = self._static_chain(self.base, self.chassis) if self.chassis else None
+            return float((self.pose() @ (s if s is not None else np.eye(4)))[2, 3])
+        return float((self.ref @ self._static[(self.base, self.link)] @ self._live_copy())[2, 3])
+
+    def set_ref(self, T: np.ndarray) -> None:
+        """Set (and persist, with the sim time) the zero-displacement base pose."""
+        self.ref = T
+        if self.ref_file:
+            with open(self.ref_file, 'w') as f:
+                json.dump({'sim_time': self.sn.now(), 'ref': np.asarray(T).tolist()}, f)
+
+    def load_ref(self, default: np.ndarray) -> str:
+        """Use the persisted ref when written in this simulator session, else default."""
+        try:
+            with open(self.ref_file) as f:
+                d = json.load(f)
+            if float(d['sim_time']) <= self.sn.now():
+                self.ref = np.array(d['ref'])
+                return 'file'
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        self.ref = default
+        return 'default'
+
+
+def wrap_half_pi(a: float) -> float:
+    """Wrap an angle to [-pi/2, pi/2): a wheel steered by a and a + pi drives the same line."""
+    return (a + math.pi / 2) % math.pi - math.pi / 2
+
+
+def wheels_straight(angles: Sequence[float], tol: float) -> bool:
+    """Return True when every steer angle is within tol of 0 or +-pi."""
+    return all(abs((a + math.pi / 2) % math.pi - math.pi / 2) < tol for a in angles)
+
+
+class BaseDriver:
+    """
+    Drive to a world pose with (vx, vy, wz) commands in the base frame.
+
+    The profile is trapezoid-like: speed min(vmax, kp * d, sqrt(2 * acc * d)), and the
+    command changes by at most acc * dt per cycle. Never teleports.
+    """
+
+    def __init__(self, sn, pose_fn: Callable[[], np.ndarray], cfg: dict, moveit) -> None:
+        self.sn, self.pose_fn, self.cfg, self.mc = sn, pose_fn, cfg, moveit
+        self.pub = sn.node.create_publisher(Twist, cfg['cmd_vel'], 10)
+        self._driving = False
+        self._heartbeat = None
+
+    def start_idle_heartbeat(self, rate_hz: float = 10.0) -> None:
+        """
+        Zero twist at rate_hz while no move runs (recording: a continuous command stream as
+        teleop gives it; the converter interpolates cmd_vel between messages).
+        """
+        if self._heartbeat is None:
+            self._heartbeat = self.sn.node.create_timer(
+                1.0 / rate_hz, lambda: None if self._driving else self.publish(0.0, 0.0, 0.0),
+                callback_group=self.sn.cb)
+
+    def publish(self, vx: float, vy: float, wz: float) -> None:
+        t = Twist()
+        t.linear.x, t.linear.y, t.angular.z = float(vx), float(vy), float(wz)
+        self.pub.publish(t)
+
+    def stop(self) -> None:
+        for _ in range(3):
+            self.publish(0.0, 0.0, 0.0)
+            time.sleep(0.03)
+
+    def steer_angles(self) -> list:
+        return list(self.mc.joints(self.cfg['steer_joints']).values())
+
+    def straighten(self) -> dict:
+        """Creep forward at 1e-4 m/s until the steering settles straight (or timeout)."""
+        c = self.cfg['straighten']
+        t0 = time.monotonic()
+        ok = False
+        self._driving = True
+        try:
+            while time.monotonic() - t0 < float(c['wait_s']):
+                self.publish(1e-4, 0.0, 0.0)
+                time.sleep(0.05)
+                if wheels_straight(self.steer_angles(), float(c['tol_rad'])):
+                    ok = True
+                    break
+            self.stop()
+        finally:
+            self._driving = False
+        return {'ok': ok, 'wall_s': round(time.monotonic() - t0, 2),
+                'angles': [round(a, 3) for a in self.steer_angles()]}
+
+    def drive_to(self, goal: np.ndarray, tol: Optional[Sequence[float]] = None,
+                 via: Optional[np.ndarray] = None) -> Dict[str, float]:
+        """
+        Closed-loop move to the world 4x4 goal; tol = (m, deg) overrides the config.
+
+        via = world (x, y): the base follows an arc (quadratic Bezier start -> via -> goal,
+        via is the control point) instead of the straight line.
+
+        Far from the goal translation and rotation are combined. Within approach_radius
+        the motion is staged: translate (wz = 0), rotate in place, translate again; mixed
+        small commands put a swerve base into swivel mode, where it stalls near the goal.
+        """
+        c = dict(self.cfg)
+        if tol is not None:
+            c['tol_xy'], c['tol_yaw_deg'] = tol
+        dt = 1.0 / float(c['rate'])
+        vmax, wmax = float(c['max_lin']), float(c['max_ang'])
+        acc, wacc = float(c['lin_acc']), float(c['ang_acc'])
+        tol_xy, tol_yaw = float(c['tol_xy']), math.radians(float(c['tol_yaw_deg']))
+        radius = float(c.get('approach_radius', 0.0))
+        cmd = np.zeros(3)
+        t0, held, peak = self.sn.now(), 0, 0.0
+        trace, cycle, stage, stages = [], 0, 'coarse', []
+        gyaw = yaw_of(goal)
+        ok = False
+        self._path = None
+        if via is not None:
+            p0, p2 = self.pose_fn()[:2, 3], goal[:2, 3]
+            u = np.linspace(0.0, 1.0, 60)[:, None]
+            self._path = (1 - u) ** 2 * p0 + 2 * u * (1 - u) * np.asarray(via[:2]) + u ** 2 * p2
+            self._path_i = 0
+        self._driving = True
+        try:
+            return self._drive_loop(goal, c, t0, gyaw, ok, dt, vmax, wmax, acc, wacc, tol_xy,
+                                    tol_yaw, radius, cmd, held, peak, trace, cycle, stage,
+                                    stages)
+        finally:
+            self._driving = False
+
+    def _drive_loop(self, goal, c, t0, gyaw, ok, dt, vmax, wmax, acc, wacc, tol_xy, tol_yaw,
+                    radius, cmd, held, peak, trace, cycle, stage, stages) -> Dict[str, float]:
+        """The closed loop of drive_to (split out so the idle heartbeat can pause around it)."""
+        while self.sn.now() - t0 < float(c['timeout']):
+            T = self.pose_fn()
+            yaw = yaw_of(T)
+            dw = goal[:2, 3] - T[:2, 3]
+            ex = math.cos(yaw) * dw[0] + math.sin(yaw) * dw[1]
+            ey = -math.sin(yaw) * dw[0] + math.cos(yaw) * dw[1]
+            eyaw = angle_diff(gyaw, yaw)
+            d = math.hypot(ex, ey)
+            ux, uy, d_path = (ex / d, ey / d, d) if d > 1e-9 else (0.0, 0.0, d)
+            if self._path is not None and d > max(radius, 0.05):
+                # Arc: steer at a point 0.15 m ahead on the path; speed from the length left.
+                pts = self._path
+                i = self._path_i + int(np.argmin(np.linalg.norm(
+                    pts[self._path_i:] - T[:2, 3], axis=1)))
+                self._path_i = i
+                seg = np.linalg.norm(np.diff(pts[i:], axis=0), axis=1)
+                ahead = np.concatenate([[0.0], np.cumsum(seg)])
+                j = i + int(np.searchsorted(ahead, 0.15))
+                if j < len(pts) - 1:
+                    cw = pts[j] - T[:2, 3]
+                    n = float(np.linalg.norm(cw))
+                    if n > 1e-6:
+                        ux = (math.cos(yaw) * cw[0] + math.sin(yaw) * cw[1]) / n
+                        uy = (-math.sin(yaw) * cw[0] + math.cos(yaw) * cw[1]) / n
+                        d_path = max(d, float(ahead[-1]))
+            new = self._stage(stage, d, abs(eyaw), radius, tol_xy, tol_yaw)
+            if new != stage:
+                stage, cmd = new, np.zeros(3)
+                stages.append([round(self.sn.now() - t0, 2), stage])
+            if d < tol_xy and abs(eyaw) < tol_yaw:
+                held += 1
+                want = np.zeros(3)
+                if held >= int(c['hold_cycles']):
+                    ok = True
+                    break
+            else:
+                held = 0
+                # Staged moves need speeds above the wheel drives' low-speed deadband.
+                staged = stage != 'coarse'
+                min_lin = float(c['final_min_lin' if staged else 'min_lin'])
+                min_ang = float(c['final_min_ang' if staged else 'min_ang'])
+                sp = min(vmax, float(c['kp_lin']) * d_path, math.sqrt(2.0 * acc * d_path))
+                sp = max(sp, min_lin) if d >= tol_xy else 0.0
+                w = min(wmax, float(c['kp_ang']) * abs(eyaw), math.sqrt(2.0 * wacc * abs(eyaw)))
+                w = math.copysign(max(w, min_ang) if abs(eyaw) >= tol_yaw else 0.0, eyaw)
+                if stage == 'rotate':
+                    sp = 0.0
+                elif stage in ('translate', 'final'):
+                    w = 0.0
+                want = np.array([ux * sp, uy * sp, w])
+                if float(c.get('steer_lead', 0.0)) > 0.0 and sp > 0.0:
+                    want[:2] = self.steer_limited(want[:2], sp)
+            dv = want[:2] - cmd[:2]
+            n = np.linalg.norm(dv)
+            if n > acc * dt:
+                dv *= acc * dt / n
+            cmd[:2] += dv
+            cmd[2] += float(np.clip(want[2] - cmd[2], -wacc * dt, wacc * dt))
+            peak = max(peak, float(np.linalg.norm(cmd[:2])))
+            self.publish(*cmd)
+            cycle += 1
+            if cycle % 5 == 0:
+                trace.append([round(self.sn.now() - t0, 2), stage[0], round(ex, 4), round(ey, 4),
+                              round(math.degrees(eyaw), 2), *[round(float(v), 3) for v in cmd],
+                              *[round(a, 2) for a in self.steer_angles()],
+                              *[round(a, 2) for a in self.drive_positions()]])
+                trace = trace[-30:]
+            self.sn.sleep(dt)
+        self.stop()
+        t_drive = self.sn.now() - t0
+        self.sn.sleep(float(c.get('settle_s', 0.2)))
+        out = {'ok': ok, 'drive_s': round(t_drive, 3), 'peak_lin': round(peak, 3),
+               'stages': stages}
+        if not ok:
+            out['trace_t_stage_ex_ey_eyaw_cmd_steer_drivepos'] = trace
+        return self.error(goal, out)
+
+    @staticmethod
+    def _stage(stage: str, d: float, eyaw: float, radius: float, tol_xy: float,
+               tol_yaw: float) -> str:
+        """Next approach stage (coarse -> translate -> rotate -> final; back to coarse if far)."""
+        if radius <= 0.0:
+            return 'coarse'
+        if d > 2.0 * radius:
+            return 'coarse'
+        if stage == 'coarse':
+            return 'translate' if d < radius else stage
+        if stage == 'translate' and d < tol_xy:
+            return 'rotate' if eyaw >= tol_yaw else stage
+        if stage == 'rotate' and eyaw < tol_yaw:
+            return 'final'
+        if stage == 'final' and eyaw >= 2.0 * tol_yaw and d < tol_xy:
+            return 'rotate'
+        return stage
+
+    def drive_positions(self) -> list:
+        return list(self.mc.joints(self.cfg.get('drive_joints', [])).values())
+
+    def steer_limited(self, v: np.ndarray, sp: float) -> np.ndarray:
+        """
+        Keep the commanded direction within steer_lead of the measured wheel angle.
+
+        For floors where wheels only steer while rolling (the swerve gate cuts the drives
+        while steering error is large); keeps a minimum rolling speed while turning.
+        """
+        lead = float(self.cfg['steer_lead'])
+        phi = math.atan2(v[1], v[0])
+        angles = [wrap_half_pi(a) for a in self.steer_angles()]
+        wm = sum(angles) / len(angles)
+        dw = wrap_half_pi(wrap_half_pi(phi) - wm)
+        wc = wm + max(-lead, min(lead, dw))
+        phc = min((wc, wc + math.pi, wc - math.pi), key=lambda a: abs(angle_diff(a, phi)))
+        spc = max(sp * math.cos(angle_diff(phc, phi)), float(self.cfg.get('min_roll', 0.0)))
+        return np.array([spc * math.cos(phc), spc * math.sin(phc)])
+
+    def error(self, goal: np.ndarray, out: Optional[dict] = None) -> dict:
+        out = dict(out or {})
+        T = self.pose_fn()
+        out['err_xy'] = round(float(np.linalg.norm(T[:2, 3] - goal[:2, 3])), 4)
+        out['err_yaw_deg'] = round(math.degrees(angle_diff(yaw_of(goal), yaw_of(T))), 2)
+        return out

@@ -1,0 +1,40 @@
+# Collection config for scripted episodes (sobits_vla_scripted run_pick --record).
+# Copy of sobits_vla_rosbag_collection/config/collection_config_sobit_home.yaml; differences:
+# the CommandMirror topics and the ground-truth base pose are recorded as additional topics,
+# the right hand camera is not recorded.
+/**:
+  ros__parameters:
+    robot_descriptor_id: "sobit_home"
+    robot_overrides:
+      cameras:
+        hand_right_camera: {active: false}   # not in the dataset; raw images are ~0.5 GB/episode
+
+    user_info:
+      name: "Keith Valentin"
+      location: "Soka University, Japan"
+      email: "kvalentincardenas@hotmail.com"
+
+    rosbag_config:
+      record_directory: ""
+      min_episode_duration: 5.0
+      max_episode_duration: 0.0
+      timestamp_jump_threshold: 1.0
+      min_disk_space_mb: 2048
+      expected_sensor_fps: 10
+      additional_topics:
+        - /tf
+        - /tf_static
+        - /sobit_home/scripted_cmd/head_position_controller/joint_trajectory
+        - /sobit_home/scripted_cmd/body_position_controller/joint_trajectory
+        - /sobit_home/scripted_cmd/arm_left_position_controller/joint_trajectory
+        - /sobit_home/scripted_cmd/hand_left_position_controller/joint_trajectory
+        - /sobit_home/isaac/ground_truth
+      additional_services:
+        - ""
+      additional_actions:
+        - ""
+      conversion_format: "mcap"
+      compression_mode: "none"
+      compression_format: "zstd"
+      rmw_serialization_format: "cdr"
+      world_reset_service: "world_reset_node/reset_world"

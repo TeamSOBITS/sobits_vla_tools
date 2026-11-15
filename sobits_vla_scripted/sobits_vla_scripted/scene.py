@@ -1,0 +1,230 @@
+# Copyright (c) 2026, Team SOBITS
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of the copyright holder nor the names of its
+#   contributors may be used to endorse or promote products derived from this
+#   software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+"""
+Simulator-agnostic ground-truth scene access, with an Isaac Sim backend.
+
+Entities are addressed by a logical name from the config; each backend maps it to
+its own identifiers. A Gazebo backend only has to implement SimScene.
+
+Isaac: any state/bounds query of a prim inside a robot articulation makes Isaac re-parse
+the robot and kills its ros2_control physics view, so such paths are refused (guard).
+"""
+
+from __future__ import annotations
+
+import abc
+from typing import Dict, Optional, Sequence, Tuple
+
+import numpy as np
+
+from .ros_util import call_service
+from .transforms import make_T, mat_to_quat
+
+# Off-arena parking slots; deleting a physics prim while playing breaks Isaac's views.
+PARK_XYZ, PARK_STEP = (20.0, 20.0, 0.05), 0.3
+
+
+class SimScene(abc.ABC):
+    """Ground-truth poses (4x4 in the simulator world frame) and entity control."""
+
+    @abc.abstractmethod
+    def get_pose(self, name: str) -> Optional[np.ndarray]:
+        """World pose of the entity's moving body."""
+
+    @abc.abstractmethod
+    def get_twist(self, name: str) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        """(linear, angular) velocity of the moving body."""
+
+    @abc.abstractmethod
+    def get_bounds(self, name: str) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        """World axis-aligned (min, max) corners."""
+
+    @abc.abstractmethod
+    def set_pose(self, name: str, T: np.ndarray) -> bool:
+        """Teleport with zero velocity."""
+
+    @abc.abstractmethod
+    def spawn(self, name: str, T: np.ndarray) -> bool:
+        """Spawn from the configured model; teleports when it already exists."""
+
+    @abc.abstractmethod
+    def exists(self, name: str) -> bool:
+        """Return True when the simulator knows the entity."""
+
+    def teleport_paused(self, name: str, T: np.ndarray) -> bool:
+        """Pause, teleport, play (the only safe robot teleport); default: plain set_pose."""
+        return self.set_pose(name, T)
+
+    def park(self, name: str) -> bool:
+        """Move an unused model off the arena, one slot per name."""
+        slot = list(self.entities).index(name)
+        x, y, z = PARK_XYZ
+        return self.set_pose(name, make_T((x + slot * PARK_STEP, y, z)))
+
+
+class IsaacSimScene(SimScene):
+    """
+    Isaac Sim 6.1 over simulation_interfaces (global services).
+
+    Config per entity: path (prim of the model), body (rigid-body prim that moves;
+    defaults to path) and uri (USD file, only needed to spawn).
+    """
+
+    def __init__(self, sn, entities: Dict[str, dict], service_ns: str = '',
+                 guard_prefixes: Sequence[str] = (), teleport_only: Sequence[str] = ()) -> None:
+        from simulation_interfaces.srv import (GetEntities, GetEntityBounds, GetEntityState,
+                                               SetEntityState, SetSimulationState, SpawnEntity)
+        self.node = sn.node
+        self.entities = entities
+        self.guard = tuple(guard_prefixes)
+        self.teleport_only = set(teleport_only)
+        ns = service_ns.rstrip('/')
+        mk = self.node.create_client
+        self._get = mk(GetEntityState, ns + '/get_entity_state', callback_group=sn.cb)
+        self._set = mk(SetEntityState, ns + '/set_entity_state', callback_group=sn.cb)
+        self._bounds = mk(GetEntityBounds, ns + '/get_entity_bounds', callback_group=sn.cb)
+        self._spawn = mk(SpawnEntity, ns + '/spawn_entity', callback_group=sn.cb)
+        self._list = mk(GetEntities, ns + '/get_entities', callback_group=sn.cb)
+        self._sim_state = mk(SetSimulationState, ns + '/set_simulation_state',
+                             callback_group=sn.cb)
+
+    def _check(self, path: str, teleport: bool = False) -> None:
+        """Refuse articulation-internal prims (only the paused teleport paths are allowed)."""
+        if any(path.startswith(g) for g in self.guard):
+            if not (teleport and path in self.teleport_only):
+                raise PermissionError('refusing simulator call on robot-internal prim ' + path)
+
+    def _body(self, name: str) -> str:
+        e = self.entities.get(name, {})
+        return e.get('body', e.get('path', '/' + name))
+
+    def _path(self, name: str) -> str:
+        return self.entities.get(name, {}).get('path', '/' + name)
+
+    def _state(self, name: str):
+        from simulation_interfaces.msg import Result
+        from simulation_interfaces.srv import GetEntityState
+        self._check(self._body(name))
+        res = call_service(self.node, self._get, GetEntityState.Request(entity=self._body(name)),
+                           5.0)
+        if res is None or res.result.result != Result.RESULT_OK:
+            return None
+        return res.state
+
+    def get_pose(self, name: str) -> Optional[np.ndarray]:
+        st = self._state(name)
+        if st is None:
+            return None
+        p, o = st.pose.position, st.pose.orientation
+        return make_T((p.x, p.y, p.z), (o.x, o.y, o.z, o.w))
+
+    def get_twist(self, name: str):
+        st = self._state(name)
+        if st is None:
+            return None
+        lin, ang = st.twist.linear, st.twist.angular
+        return np.array([lin.x, lin.y, lin.z]), np.array([ang.x, ang.y, ang.z])
+
+    def get_bounds(self, name: str):
+        from simulation_interfaces.msg import Bounds, Result
+        from simulation_interfaces.srv import GetEntityBounds
+        self._check(self._path(name))
+        res = call_service(self.node, self._bounds,
+                           GetEntityBounds.Request(entity=self._path(name)), 5.0)
+        if (res is None or res.result.result != Result.RESULT_OK
+                or res.bounds.type != Bounds.TYPE_BOX):
+            return None
+        a, b = res.bounds.points[0], res.bounds.points[1]
+        return np.array([a.x, a.y, a.z]), np.array([b.x, b.y, b.z])
+
+    def set_pose(self, name: str, T: np.ndarray, _teleport: bool = False) -> bool:
+        from simulation_interfaces.msg import Result
+        from simulation_interfaces.srv import SetEntityState
+        self._check(self._body(name), _teleport)
+        req = SetEntityState.Request(entity=self._body(name))
+        req.state.header.frame_id = 'world'
+        p, o = req.state.pose.position, req.state.pose.orientation
+        p.x, p.y, p.z = (float(v) for v in T[:3, 3])
+        o.x, o.y, o.z, o.w = mat_to_quat(T[:3, :3])
+        res = call_service(self.node, self._set, req, 5.0)
+        if res is None or res.result.result != Result.RESULT_OK:
+            msg = 'no response' if res is None else res.result.error_message
+            self.node.get_logger().error('set_entity_state {}: {}'.format(req.entity, msg))
+            return False
+        return True
+
+    def set_playing(self, playing: bool) -> bool:
+        from simulation_interfaces.msg import Result, SimulationState
+        from simulation_interfaces.srv import SetSimulationState
+        st = SimulationState.STATE_PLAYING if playing else SimulationState.STATE_PAUSED
+        res = call_service(self.node, self._sim_state,
+                           SetSimulationState.Request(state=SimulationState(state=st)), 10.0)
+        return res is not None and res.result.result == Result.RESULT_OK
+
+    def teleport_paused(self, name: str, T: np.ndarray) -> bool:
+        """Pause, set the pose, play; the only teleport that keeps a robot articulation intact."""
+        if not self.set_playing(False):
+            return False
+        try:
+            return self.set_pose(name, T, _teleport=True)
+        finally:
+            self.set_playing(True)
+
+    def exists(self, name: str) -> bool:
+        from simulation_interfaces.srv import GetEntities
+        res = call_service(self.node, self._list, GetEntities.Request(), 5.0)
+        return res is not None and self._path(name) in res.entities
+
+    def spawn(self, name: str, T: np.ndarray) -> bool:
+        from simulation_interfaces.msg import Result, SpawnResult
+        from simulation_interfaces.srv import SpawnEntity
+        uri = self.entities[name]['uri']
+        req = SpawnEntity.Request(name=self._path(name).lstrip('/'), allow_renaming=False,
+                                  uri=uri)
+        req.initial_pose.header.frame_id = 'world'
+        p, o = req.initial_pose.pose.position, req.initial_pose.pose.orientation
+        p.x, p.y, p.z = (float(v) for v in T[:3, 3])
+        o.x, o.y, o.z, o.w = mat_to_quat(T[:3, :3])
+        res = call_service(self.node, self._spawn, req, 20.0)
+        if res is None:
+            return False
+        if res.result.result == SpawnResult.NAME_NOT_UNIQUE:
+            return self.set_pose(name, T)
+        if res.result.result != Result.RESULT_OK:
+            self.node.get_logger().error('spawn {}: {}'.format(name, res.result.error_message))
+            return False
+        return True
+
+
+def make_scene(sn, cfg: dict) -> SimScene:
+    """Build the backend named by cfg['backend']; only 'isaac' exists so far."""
+    backend = cfg.get('backend', 'isaac')
+    if backend == 'isaac':
+        return IsaacSimScene(sn, cfg['entities'], cfg.get('service_namespace', ''),
+                             cfg.get('guard_prefixes', ()), cfg.get('teleport_only', ()))
+    raise ValueError('unknown sim backend {!r}'.format(backend))

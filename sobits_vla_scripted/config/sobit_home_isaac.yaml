@@ -1,0 +1,193 @@
+# SOBIT HOME in Isaac Sim 6.1: robot, MoveIt and controller names, presets, scaling defaults.
+moveit:
+  namespace: /sobit_home
+  planning_frame: odom
+  base_frame: base_footprint
+  base_joint: virtual_base_joint    # planar virtual joint (odom -> base_footprint)
+  limit_margin: 1.0e-5          # [rad] start-state clamp inside URDF limits
+  pipeline: ompl
+  planner: RRTConnectkConfigDefault
+  planning_time: 2.0            # [s]
+  planning_attempts: 2
+  planning_retries: 3            # new plan when the returned path fails validation
+  joint_tries: 3                 # carry joint-space plans: up to this many, fastest valid used
+  velocity_scaling: 0.6
+  acceleration_scaling: 0.6
+  cartesian:
+    max_step: 0.005             # [m]
+    min_fraction: 0.98
+    velocity_scaling: 0.6
+    acceleration_scaling: 0.6
+    retime_mode: service        # service: request scaling fields; manual: retime client-side
+    tries: 3                    # plans per Cartesian request; the fastest valid one is used
+    search_tries: 1             # ... during the base-goal search (selection checks)
+  ik_timeout: 0.05              # [s] per compute_ik call
+  search_ik_timeout: 0.02       # [s] per call during base-goal searches (final IK uses ik_timeout)
+  retry_ik_timeout: 0.2         # [s] pregrasp IK retry, reseeded from the variant found at the goal
+
+arm:
+  groups:                       # tried in order; joints come from the listed controllers
+    - {name: arm_left, controllers: [arm_left]}
+    - {name: arm_left_body, controllers: [body, arm_left]}
+  lift:                         # how the lift joint is chosen for a target TCP height z_tcp
+    joint: body_lift_joint
+    # preset: the first group (plain arm) at fixed lifts: current, then ref + preset_deltas,
+    # ref = clamp(z_tcp - z_offset); seeded: groups with the lift solve it, seeded at ref.
+    mode: preset
+    z_offset: 0.81              # [m]
+    preset_deltas: [0.0, -0.10, 0.10, -0.20, 0.20]   # [m] around ref, tried in this order
+    arrive_tol: 0.01            # [m] lift reached before the pregrasp
+    dedupe_tol: 0.01            # [m] candidates closer than this count as one lift
+    recheck_tol: 0.002          # [m] measured lift this far off the checked one: re-check
+    body_fallback: false        # preset: also try groups with the lift joint after all lifts
+  tcp_link: hand_left_end_effector_link
+  shake:                        # slip test: TCP oscillation through the arm controller
+    group: arm_left
+    controller: arm_left
+    axis: [0.0, 0.0, 1.0]       # world axis
+    amplitude: 0.05             # [m]
+    frequency: 1.0              # [Hz]
+    duration: 3.0               # [s]
+  hand_root_link: arm_left_wrist_roll_link  # it and all links below may touch the object
+  link_padding: 0.010           # [m] planning margin on arm links from padding_root_link down
+  padding_root_link: arm_left_elbow_link   # (hand excluded); the monitor counts deeper overlaps only
+
+controllers:
+  arm_left:
+    action: /sobit_home/arm_left_position_controller/follow_joint_trajectory
+    joints: [arm_left_shoulder_tilt_joint, arm_left_upper_roll_joint, arm_left_upper_flex_joint,
+             arm_left_elbow_joint, arm_left_lower_flex_joint, arm_left_wrist_tilt_joint,
+             arm_left_wrist_roll_joint]
+    speed: 1.5                  # [rad/s] reset moves: duration = max joint distance / speed
+    min_duration: 0.5
+  arm_right:
+    action: /sobit_home/arm_right_position_controller/follow_joint_trajectory
+    joints: [arm_right_shoulder_tilt_joint, arm_right_upper_roll_joint, arm_right_upper_flex_joint,
+             arm_right_elbow_joint, arm_right_lower_flex_joint, arm_right_wrist_tilt_joint,
+             arm_right_wrist_roll_joint]
+    speed: 1.5
+    min_duration: 0.5
+  hand_left:
+    action: /sobit_home/hand_left_position_controller/follow_joint_trajectory
+    joints: [hand_left_finger_c_mcp_joint, hand_left_finger_c_ip_joint,
+             hand_left_finger_l_mcp_joint, hand_left_finger_l_pip_joint,
+             hand_left_finger_l_dip_joint, hand_left_finger_r_pip_joint,
+             hand_left_finger_r_dip_joint]
+    speed: 6.0
+    min_duration: 0.3
+  hand_right:
+    action: /sobit_home/hand_right_position_controller/follow_joint_trajectory
+    joints: [hand_right_finger_l_mcp_joint, hand_right_finger_l_pip_joint,
+             hand_right_finger_l_dip_joint, hand_right_finger_c_mcp_joint,
+             hand_right_finger_c_ip_joint, hand_right_finger_r_pip_joint,
+             hand_right_finger_r_dip_joint]
+    speed: 6.0
+    min_duration: 0.3
+  body:
+    action: /sobit_home/body_position_controller/follow_joint_trajectory
+    joints: [body_lift_joint]
+    speed: 0.3                  # [m/s]
+    min_duration: 0.3
+  head:
+    action: /sobit_home/head_position_controller/follow_joint_trajectory
+    joints: [head_pan_joint, head_tilt_joint]
+    speed: 2.0
+    min_duration: 0.3
+
+hand:
+  controller: hand_left
+  limit_margin: 1.0e-4          # targets exactly on a limit are ignored by the controller
+  open:   {hand_left_finger_l_mcp_joint: -1.5707, hand_left_finger_l_pip_joint: 1.5707,
+           hand_left_finger_l_dip_joint: -1.55, hand_left_finger_c_mcp_joint: -1.5707,
+           hand_left_finger_c_ip_joint: 1.55, hand_left_finger_r_pip_joint: -1.5707,
+           hand_left_finger_r_dip_joint: 1.55}
+  closed: {hand_left_finger_l_mcp_joint: -1.5707, hand_left_finger_l_pip_joint: -0.5,
+           hand_left_finger_l_dip_joint: 0.52, hand_left_finger_c_mcp_joint: 0.5,
+           hand_left_finger_c_ip_joint: -0.52, hand_left_finger_r_pip_joint: 0.5,
+           hand_left_finger_r_dip_joint: -0.52}
+  presets:
+    start: {hand_left_finger_c_mcp_joint: -1.57, hand_left_finger_c_ip_joint: 0.0,
+            hand_left_finger_l_mcp_joint: -1.5707, hand_left_finger_l_pip_joint: 1.57,
+            hand_left_finger_l_dip_joint: 0.0, hand_left_finger_r_pip_joint: -1.57,
+            hand_left_finger_r_dip_joint: 0.0}
+
+# Symmetric start posture (S6/S7: start_posture_block: start_posture_sym), joint order as in
+# controllers.*.joints. Mirror mapping (scripts/mirror_map.py, FK, link origins mirrored about
+# the base x-z plane): arm_right = arm_left joint by joint (all 7 signs +1, error 0.0 m). The
+# hands are not mirror images (right = left turned 180 deg about the arm axis); open right hand:
+# the left open values with c_mcp and c_ip negated (their limits are mirrored, others equal).
+start_posture_sym:
+  head: [0.0, -0.4]                   # pan, tilt [rad]
+  body: [0.3]                         # lift [m] (measures 0.296-0.298)
+  arm_left: [-0.75, -1.22, -0.2, 2.5, 0.0, 0.0, 0.0]
+  arm_right: [-0.75, -1.22, -0.2, 2.5, 0.0, 0.0, 0.0]   # mirror(arm_left)
+  # hand_left in its controller order (c_mcp, c_ip, l_mcp, l_pip, l_dip, r_pip, r_dip) = hand.open
+  hand_left: [-1.5707, 1.55, -1.5707, 1.5707, -1.55, -1.5707, 1.55]
+  # hand_right (l_mcp, l_pip, l_dip, c_mcp, c_ip, r_pip, r_dip): mirror of the open left hand
+  # by FK (fingertips within 0.03 m): l_mcp, c_mcp and c_ip negated.
+  hand_right: [1.5707, 1.5707, -1.55, 1.5707, -1.55, -1.5707, 1.55]
+start_posture_tol:                    # reset must reach the posture within these (max |error|)
+  head: 0.03
+  body: 0.01
+  arm_left: 0.03
+  arm_right: 0.03
+  hand_left: 0.06
+  hand_right: 0.06
+
+# Start / reset posture, per controller (joint order as in controllers.*.joints).
+start_posture:
+  head: [0.0, 0.0]
+  body: [0.3]
+  arm_left: [-0.75, -1.22, -0.2, 2.5, 0.0, 0.0, 0.0]
+  arm_right: [-0.75, -1.22, -0.2, 2.5, 0.0, 0.0, 0.0]
+
+base:                           # holonomic swerve base via cmd_vel, closed loop on sim pose
+  cmd_vel: /sobit_home/cmd_vel    # the controller stops after 0.5 s without a command
+  steer_joints: [wheel_steer_f_l_joint, wheel_steer_f_r_joint, wheel_steer_b_l_joint,
+                 wheel_steer_b_r_joint]
+  drive_joints: [wheel_drive_f_l_joint, wheel_drive_f_r_joint, wheel_drive_b_l_joint,
+                 wheel_drive_b_r_joint]                # logged in drive traces
+  rate: 25.0                      # [Hz] control loop (sim time)
+  max_lin: 0.5                    # [m/s]
+  min_lin: 0.01                   # [m/s] floor of the commanded speed outside tolerance
+  lin_acc: 0.8                    # [m/s^2]
+  kp_lin: 2.0                     # [1/s]
+  max_ang: 0.8                    # [rad/s]
+  min_ang: 0.02                   # [rad/s]
+  ang_acc: 1.5                    # [rad/s^2]
+  kp_ang: 2.0                     # [1/s]
+  tol_xy: 0.01                    # [m]
+  steer_lead: 0.0                 # [rad] >0: direction kept this close to the measured steer angle
+  min_roll: 0.04                  # [m/s] speed kept while steer_lead turns the wheels
+  tol_yaw_deg: 1.0
+  approach_radius: 0.10           # [m] inside it: translate (wz 0), rotate in place, translate
+  final_min_lin: 0.05             # [m/s] staged moves: drives stall below ~0.03 m/s (deadband)
+  final_min_ang: 0.10             # [rad/s]
+  hold_cycles: 3                  # consecutive in-tolerance cycles to finish
+  timeout: 12.0                   # [s]
+  settle_s: 0.2                   # [s] after the stop command, before measuring
+  straighten: {wait_s: 4.0, tol_rad: 0.05}   # creep at 1e-4 m/s until the wheels are straight
+  chassis_pose:                   # ground truth for the base pose
+    source: odometry_topic        # tf_pair: /tf link -> chassis (old USD); odometry_topic: nav_msgs/Odometry
+    topic: /sobit_home/isaac/ground_truth   # odometry_topic only: world -> base_footprint, sim time
+    child_frame: base_footprint   # odometry_topic only: child frame of the odometry
+    ref_file: /tmp/sobits_vla_scripted_chassis_ref.json   # teleport reference across processes
+    base_frame: base_footprint
+    link_frame: base_link         # USD xform, does not follow physics
+    chassis_frame: plate_middle_link   # articulation root body, follows physics
+
+cameras:
+  hand: /sobit_home/hand_left_camera/color/image_raw
+  head: /sobit_home/head_camera/color/image_raw
+
+sim:
+  backend: isaac
+  service_namespace: ''
+  robot_entity: robot
+  # Querying a prim inside the robot articulation kills its ros2_control view: refused,
+  # except the paused base_footprint teleport.
+  guard_prefixes: [/sobit_home/Geometry/]
+  teleport_only: [/sobit_home/Geometry/base_footprint]
+  entities:
+    robot: {path: /sobit_home}            # root xform: spawn pose only, not physics
+    robot_body: {path: /sobit_home/Geometry/base_footprint}
