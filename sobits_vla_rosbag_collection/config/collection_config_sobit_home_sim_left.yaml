@@ -1,0 +1,28 @@
+/**:
+  ros__parameters:
+    # Gazebo cup-pick task: SOBIT HOME left arm, compressed cameras only.
+    robot_descriptor_id: "sobit_home_sim_left"
+
+    user_info:
+      name: "sim"
+      location: "Gazebo"
+      email: ""
+
+    rosbag_config:
+      record_directory: ""
+      min_episode_duration: 5.0
+      max_episode_duration: 0.0
+      timestamp_jump_threshold: 1.0
+      min_disk_space_mb: 2048
+      expected_sensor_fps: 10
+      additional_topics:
+        - /tf_static
+      additional_services:
+        - ""
+      additional_actions:
+        - ""
+      conversion_format: "mcap"
+      compression_mode: "none"
+      compression_format: "zstd"
+      rmw_serialization_format: "cdr"
+      world_reset_service: "world_reset_node/reset_world"
