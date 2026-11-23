@@ -44,7 +44,7 @@ Parameters are flat because ROS cannot express a list of dicts:
   world_reset.world_name       str
   world_reset.backend          str     'gz' (default) or 'isaac' (simulation_interfaces)
   world_reset.asset_root       str     isaac: dir holding usd/ ('' = SOBITS_SIM_ASSET_ROOT
-                                       or sobits_gazebo_worlds export/)
+                                       or sobits_sim_worlds export/)
   world_reset.settle_s         float
   world_reset.presets          str[]   preset names
   world_reset.active_preset    str     preset used when a call sends ""

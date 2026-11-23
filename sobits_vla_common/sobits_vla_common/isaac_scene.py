@@ -52,13 +52,13 @@ PARK_X, PARK_Y, PARK_Z, PARK_STEP = 20.0, 20.0, 0.05, 0.3
 
 
 def default_asset_root() -> str:
-    """$SOBITS_SIM_ASSET_ROOT, else sobits_gazebo_worlds' source export/ (not installed)."""
+    """$SOBITS_SIM_ASSET_ROOT, else sobits_sim_worlds' source export/ (not installed)."""
     root = os.environ.get('SOBITS_SIM_ASSET_ROOT', '')
     if root:
         return os.path.abspath(os.path.expanduser(root))
     from ament_index_python.packages import get_package_share_directory
     # symlink-install links package.xml back to the source package
-    pkg_xml = os.path.join(get_package_share_directory('sobits_gazebo_worlds'), 'package.xml')
+    pkg_xml = os.path.join(get_package_share_directory('sobits_sim_worlds'), 'package.xml')
     return os.path.join(os.path.dirname(os.path.realpath(pkg_xml)), 'export')
 
 
