@@ -73,8 +73,9 @@ ros2 launch sobits_vla_rosbag_collection rosbag_collection.launch.py enable_worl
 ```
 
 Verified args (`ros2 launch sobits_vla_rosbag_collection rosbag_collection.launch.py --show-args`):
-`record_directory`, `robot_name` (default `sobit_home`), `use_sim_time`,
-`enable_world_reset` (default `false`).
+`record_directory`, `robot_name` (default `sobit_home`), `config_name`
+(selects `config/collection_config_<config_name>.yaml`; empty = `robot_name`),
+`use_sim_time`, `enable_world_reset` (default `false`).
 
 ## How to test
 

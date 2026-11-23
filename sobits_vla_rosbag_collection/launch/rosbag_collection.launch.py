@@ -46,10 +46,12 @@ def generate_launch_description_impl(context, *args, **kwargs):
     )
     pkg_share = get_package_share_directory('sobits_vla_rosbag_collection')
 
+    # config_name selects collection_config_<config_name>.yaml (default: robot_name).
+    config_name = LaunchConfiguration('config_name').perform(context) or robot_name
     rosbag_config = os.path.join(
         pkg_share,
         'config',
-        'collection_config_' + robot_name + '.yaml',
+        'collection_config_' + config_name + '.yaml',
     )
 
     gamepad_config = os.path.join(
@@ -167,6 +169,11 @@ def generate_launch_description():
             'robot_name',
             default_value='sobit_home',
             description='Name of the robot to record rosbags for.',
+        ),
+        DeclareLaunchArgument(
+            'config_name',
+            default_value='',
+            description='Selects config/collection_config_<config_name>.yaml (empty = robot_name).',
         ),
         DeclareLaunchArgument(
             'use_sim_time',
