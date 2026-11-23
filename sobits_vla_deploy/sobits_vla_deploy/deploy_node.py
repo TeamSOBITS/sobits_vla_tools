@@ -65,11 +65,12 @@ from sobits_vla_deploy.deploy_status_feed import DeployStatusFeed  # noqa: E402
 from sobits_vla_deploy.ee_control import resolve_ee_control  # noqa: E402
 from sobits_vla_deploy.episode_logger import EpisodeLogger  # noqa: E402
 from sobits_vla_deploy.fake_policy import fake_bundle  # noqa: E402
+from sobits_vla_deploy.feature_tap import FeatureTap  # noqa: E402
 from sobits_vla_deploy.inference_engine import InferenceEngine  # noqa: E402
 from sobits_vla_deploy.model_checks import check_action_space_matches_model  # noqa: E402
 from sobits_vla_deploy.obs_builder import ObsBuilder  # noqa: E402
 from sobits_vla_deploy.servo_target_publisher import ServoTargetPublisher  # noqa: E402
-from std_msgs.msg import Bool, String  # noqa: E402
+from std_msgs.msg import Bool, Float32MultiArray, String  # noqa: E402
 import tf2_ros  # noqa: E402
 from trajectory_msgs.msg import JointTrajectory  # noqa: E402
 
@@ -100,6 +101,12 @@ _SCHEMA = {
     },
     'status': {
         'rate_hz': P(1.0),
+    },
+    'safe': {
+        # Publish ~/policy_features (mean hidden state of feature_module per
+        # chunk inference) for the SAFE failure monitor.
+        'publish_features': P(False),
+        'feature_module': P('action_out_proj'),
     },
     'ee_servo': {
         # 0.3 m/s at the default 10 Hz control_hz -- caps how far one control
@@ -365,7 +372,7 @@ class LeRobotDeployNode(Node):
             ee_features=self._ee_features,
             logger=self.get_logger(),
             predict_fn=self._policy.predict if self._model_fake_policy else None,
-            on_chunk=self._status.chunk,
+            on_chunk=self._on_chunk,
         )
         self._inference_engine.update_task_label(self._task_label)
 
@@ -613,6 +620,22 @@ class LeRobotDeployNode(Node):
             String, '~/episode_done', QoSProfile(depth=10)
         )
 
+        if self._safe_publish_features and not self._model_fake_policy:
+            self._feature_tap = FeatureTap(self._policy, self._safe_feature_module)
+            self._features_pub = self.create_publisher(
+                Float32MultiArray, '~/policy_features', QoSProfile(depth=10))
+            self.get_logger().info(
+                'SAFE features: publishing {} input on ~/policy_features'.format(
+                    self._feature_tap.module_path))
+
+    def _on_chunk(self) -> None:
+        self._status.chunk()
+        if self._feature_tap is None:
+            return
+        feat = self._feature_tap.pop()
+        if feat is not None:
+            self._features_pub.publish(Float32MultiArray(data=feat.tolist()))
+
     def destroy_node(self) -> None:
         if self._servo_targets is not None:
             self._servo_targets.disable_tracking()
@@ -636,6 +659,10 @@ class LeRobotDeployNode(Node):
         self._model_dataset_repo_id = str(params.model.dataset_repo_id)
         self._model_fake_policy = bool(params.model.fake_policy)
         self._status_rate_hz = float(params.status.rate_hz)
+        self._safe_publish_features = bool(params.safe.publish_features)
+        self._safe_feature_module = str(params.safe.feature_module)
+        self._feature_tap = None
+        self._features_pub = None
         self._model_use_relative_actions_param = bool(params.model.use_relative_actions)
         # Only enforce when the config explicitly set this key -- otherwise
         # it's just the declared default, not an operator claim to check.
