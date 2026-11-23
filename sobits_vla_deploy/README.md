@@ -13,6 +13,7 @@ topics, runs inference, and executes actions on the real/sim robot; the
 | Executable | Class / module | Role |
 |---|---|---|
 | `sobits_vla_deploy` | `deploy_node.py`, class `LeRobotDeployNode` (node name `sobits_vla_deploy`) | Loads the policy, runs the control loop, exposes PLAY/STOP/RESET. |
+| `vla_safe_monitor` | `safe_monitor_node.py` (node name `vla_safe_monitor`) | SAFE failure monitor on the deploy node's policy features (see "SAFE failure detection"). |
 | `vla_experiment_runner` | `experiment_runner.py` (node name `vla_experiment_runner`) | Drives N episodes unattended against a running deploy node. |
 | `vla_eval` | `eval/cli.py:main` | Offline analysis of episode logs — tables + figures, no ROS. |
 
@@ -35,6 +36,7 @@ Schema-driven (`_SCHEMA` in `deploy_node.py`; see
 | `ee_servo.*` | `max_lin_step_m`, `max_ang_step_rad` -- per-step clamp on EE servo targets in `action_space: ee` mode. |
 | `runtime.*` | `control_hz`, `actions_per_chunk`, `async_enabled`, `action_interpolation_multiplier`. |
 | `rtc.*` | Real-Time Chunking guidance knobs. |
+| `safe.*` | `publish_features` (default `false`) publishes `~/policy_features`; `feature_module` (default `action_out_proj`) names the policy submodule whose input is tapped. |
 | `status.*` | `rate_hz` (default `1.0`) -- heartbeat rate of `~/status`. |
 | `gamepad.*` | `command_service` (this node advertises `~/command`), `controller`, per-controller `button_mapping`, deadman safety trigger. |
 | `logging.*` | Episode-log directory + scene-config YAML for termination baselines. |
@@ -54,6 +56,7 @@ Owner-private naming: node name `sobits_vla_deploy`.
 | `~/update_task` (`VlaUpdateTask`), `~/command` (`VlaCommand`) | `world_reset_node/reset_world` (consumer form) |
 | `~/episode_done` (String) | — |
 | `~/status` (`sobits_interfaces/VlaStatus`, reliable + transient-local, depth 1) | — |
+| `~/policy_features` (`Float32MultiArray`, only with `safe.publish_features`) | — |
 
 `vla_experiment_runner` is a consumer: `command_service` defaults to
 `sobits_vla_deploy/command`, `episode_done_topic` to
@@ -96,6 +99,44 @@ ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py deploy_config:=deploy_
 The `fake_policy` launch arg runs the node on the system python
 (`PYTHONNOUSERSITE=1`, no pixi prefix). `deploy_config_sobit_home_fake.yaml`
 excludes the right arm and the hand cameras, so only `head_camera` must stream.
+
+## SAFE failure detection
+
+SAFE (Gu et al., arXiv 2506.09937) flags a failing rollout from the policy's
+own hidden state. With `safe.publish_features: true` the deploy node hooks
+the input of `safe.feature_module` (`feature_tap.py`) and publishes its mean
+over batch and tokens once per chunk inference on `~/policy_features`.
+
+Offline, `safe/train.py` fits the SAFE-MLP probe on rollouts saved as
+`rollout_*.npz` (`feats [T, D]`, `t [T]` seconds since PLAY, `success`):
+
+```
+pixi run -e gpu python -m sobits_vla_deploy.safe.train <rollout_dir> \
+  --secs 22 --alpha 0.2 --folds 5 --export <rollout_dir>/safe_monitor.npz
+```
+
+It writes cross-validation results (AUC at 25/50/75/100 % of `--secs`,
+alarm TPR/FPR, detection time) to `<rollout_dir>/safe_cv.json` and, with
+`--export`, a numpy-only monitor whose failure band is a functional conformal
+band over held-out successes (`safe/probe.py` holds the numpy math).
+
+`vla_safe_monitor` runs that monitor online (`safe/monitor.py`):
+
+```
+ros2 run sobits_vla_deploy vla_safe_monitor --ros-args -r __ns:=/sobit_home \
+  -p monitor.file:=<rollout_dir>/safe_monitor.npz
+```
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `monitor.file` | `""` (required) | `safe/train.py --export` output. |
+| `monitor.publish_hz` | `10.0` | Publish rate of the outputs below. |
+| `deploy.features_topic` | `sobits_vla_deploy/policy_features` | Consumer form of the deploy node's feature topic. |
+| `deploy.status_topic` | `sobits_vla_deploy/status` | Episode start/stop from `VlaStatus`. |
+
+It publishes `~/score`, `~/threshold` (Float32), `~/failure` (Bool, latched
+until the next episode) and `~/judgment` (`success` / `failure`, `idle`
+while not playing). The threshold is infinite for the first 2 s.
 
 ## Outputs
 
@@ -175,7 +216,9 @@ pixi run -e gpu python -m pytest sobits_vla_deploy/test/ -q --ignore-glob='*test
 
 Without torch/pandas (the colcon container) `conftest.py` skips the modules
 that need them; the pixi run covers those. `test_deploy_status.py`,
-`test_deadman.py` and `test_fake_policy.py` are pure; `test_deploy_status_wire.py`
+`test_deadman.py`, `test_fake_policy.py`, `test_safe_monitor.py` and
+`test_safe_probe.py` are pure; `test_safe_train.py` (torch) covers SAFE
+cross-validation, export and `FeatureTap`; `test_deploy_status_wire.py`
 checks the `VlaStatus` constants and `to_msg` mapping against the built message.
 
 `test_vla_deploy_unit.py` covers `ActionChunkBuffer`, `ActionInterpolator`,
