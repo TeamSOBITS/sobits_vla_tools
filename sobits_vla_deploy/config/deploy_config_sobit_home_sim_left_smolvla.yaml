@@ -1,0 +1,51 @@
+# Gazebo cup pick (SOBIT HOME left arm), SmolVLA from sobits_vla_training.
+# ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py \
+#   deploy_config:=deploy_config_sobit_home_sim_left_smolvla use_sim_time:=true \
+#   enable_world_reset:=false model_repo_id:=<checkpoint>/pretrained_model
+/**:
+  ros__parameters:
+    model:
+      repo_id: ""
+      policy_class: "lerobot.policies.smolvla.modeling_smolvla.SmolVLAPolicy"
+      device: "cuda"
+      use_amp: false
+      use_relative_actions: false
+      default_task_label: "pick up the cup and return"
+      dataset_repo_id: ""
+
+    runtime:
+      control_hz: 10.0
+      actions_per_chunk: 50
+      chunk_size_threshold: 0.8
+      aggregate_fn_name: newest
+      async_enabled: true
+      single_step_mode: false
+
+    rtc:
+      enabled: false
+
+    # Mean action-expert hidden state per chunk -> ~/policy_features (SAFE).
+    safe:
+      publish_features: true
+      feature_module: "action_out_proj"
+
+    logging:
+      enabled: false
+      log_dir: ""
+
+    task:
+      mode: pick
+      common:
+        robot_model_name: sobit_home
+        tracked_model_name: cup
+        episode_timeout_s: 60.0
+      pick:
+        lift_success_m: 0.08
+
+    robot:
+      descriptor_id: sobit_home_sim_left
+      exclude:
+        groups: []
+        cameras: []
+        ee: ["left"]
+        mobile_base: false
