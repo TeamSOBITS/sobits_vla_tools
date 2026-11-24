@@ -99,3 +99,53 @@ def test_stop_goes_idle(tmp_path):
     ep.on_status(started=True, playing=True, now=0.0)
     ep.on_status(started=False, playing=False, now=1.0)
     assert not ep.playing and ep.predict(1.0).prediction == 'idle'
+
+
+def _calibrated(tmp_path, n=4):
+    """Monitor with n calibration residuals 1..n on a flat 5 s grid."""
+    path = str(tmp_path / 'c.npz')
+    np.savez(path, mu=np.zeros(2), sd=np.ones(2), grid=np.arange(5.0),
+             band=np.full(5, 7.0), sensitivity=0.2, cal_mu=np.ones(5),
+             cal_sd=np.ones(5), cal_r=np.arange(1.0, n + 1), w1=np.zeros((2, 3)),
+             b1=np.zeros(3), w2=np.zeros((3, 1)), b2=np.zeros(1))
+    return SafeMonitor(path)
+
+
+def test_sensitivity_recomputes_band(tmp_path):
+    mon = _calibrated(tmp_path)
+    assert mon.set_sensitivity(0.2) and mon.threshold(3.0) == pytest.approx(1.0 + 4.0)
+    assert mon.set_sensitivity(0.6) and mon.threshold(3.0) == pytest.approx(1.0 + 2.5)
+    assert np.isinf(mon.threshold(0.0)) and mon.sensitivity == 0.6
+
+
+def test_sensitivity_monotonic(tmp_path):
+    mon = _calibrated(tmp_path)
+    thr = []
+    for s in np.linspace(0.0, 1.0, 21):
+        mon.set_sensitivity(s)
+        thr.append(mon.threshold(4.0))
+    assert np.all(np.diff(thr) <= 0) and thr[-1] == -np.inf
+
+
+def test_small_calibration_clamps_to_max(tmp_path):
+    mon = _calibrated(tmp_path, n=3)
+    assert not mon.set_sensitivity(0.2)
+    assert mon.threshold(2.0) == pytest.approx(1.0 + 3.0)
+    assert mon.set_sensitivity(0.25)
+
+
+def test_sensitivity_out_of_range_rejected(tmp_path):
+    mon = _calibrated(tmp_path)
+    mon.set_sensitivity(0.3)
+    band = mon.band.copy()
+    for bad in (-0.1, 1.5):
+        with pytest.raises(ValueError):
+            mon.set_sensitivity(bad)
+    assert np.array_equal(mon.band, band) and mon.sensitivity == 0.3
+
+
+def test_old_file_keeps_band_and_refuses_change(tmp_path):
+    mon = _monitor(tmp_path)
+    assert mon.cal is None and mon.sensitivity == 0.2
+    with pytest.raises(ValueError, match='re-export'):
+        mon.set_sensitivity(0.1)

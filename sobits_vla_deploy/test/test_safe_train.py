@@ -68,7 +68,10 @@ def test_export_matches_torch_scores(tmp_path):
     mon = SafeMonitor(path)
     seq = [mon.step(f) for f in X[1]]
     assert seq[-1] > 0 and np.all(np.diff(seq) > 0)
-    assert np.isinf(mon.threshold(0.0)) and mon.alpha == 0.2
+    assert np.isinf(mon.threshold(0.0)) and mon.sensitivity == 0.2
+    before = mon.threshold(5.0)
+    mon.set_sensitivity(0.0)
+    assert mon.threshold(5.0) >= before
 
 
 def test_feature_tap_means_module_input():

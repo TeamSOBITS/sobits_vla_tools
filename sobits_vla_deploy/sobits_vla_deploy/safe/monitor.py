@@ -30,12 +30,14 @@ Numpy-only SAFE-MLP monitor: the online half of safe/train.py.
 
 score_t = sum_{k<=t} sigmoid(MLP((f_k - mu) / sd)) over the feature vectors
 f_k of one rollout; the failure threshold at elapsed time t is a functional
-conformal band calibrated on held-out successful rollouts.
+conformal band calibrated on held-out successful rollouts, recomputed from
+the stored calibration whenever the sensitivity changes.
 """
 
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
+from sobits_vla_deploy.safe.probe import band_at
 
 
 class SafeMonitor:
@@ -46,8 +48,19 @@ class SafeMonitor:
         self.mu, self.sd = d['mu'], d['sd']
         self.w1, self.b1, self.w2, self.b2 = d['w1'], d['b1'], d['w2'], d['b2']
         self.grid, self.band = d['grid'], d['band']
-        self.alpha = float(d['alpha'])
+        self.sensitivity = float(d['sensitivity'] if 'sensitivity' in d else d['alpha'])
+        # Pre-sensitivity exports only hold the band for their training alpha.
+        self.cal = (d['cal_mu'], d['cal_sd'], d['cal_r']) if 'cal_r' in d else None
         self.reset()
+
+    def set_sensitivity(self, sensitivity: float) -> bool:
+        """Recompute the band; False when clamped to the max calibration residual."""
+        if self.cal is None:
+            raise ValueError('monitor file has no calibration data; re-export it '
+                             'with safe/train.py --export to change sensitivity')
+        self.band, exact = band_at(*self.cal, float(sensitivity))
+        self.sensitivity = float(sensitivity)
+        return exact
 
     def reset(self) -> None:
         """Zero the cumulative score for a new rollout."""

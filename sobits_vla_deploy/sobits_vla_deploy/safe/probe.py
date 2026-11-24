@@ -89,16 +89,35 @@ def on_grid(scores, times, grid):
     return out
 
 
-def conformal_band(cal, alpha):
-    """Functional conformal upper band over success scores [N, grid]; inf in warm-up."""
+def band_calibration(cal):
+    """Per-time mean, std and sorted max residuals of success scores [N, grid]."""
     w = int(WARMUP_S)
     mu, sd = cal.mean(0), cal.std(0)
     sd = np.maximum(sd, 0.1 * np.median(sd[w:]) + 1e-6)
-    r = ((cal[:, w:] - mu[w:]) / sd[w:]).max(1)
-    q = min(1.0, np.ceil((len(r) + 1) * (1 - alpha)) / len(r))
-    band = mu + np.quantile(r, q) * sd
-    band[:w] = np.inf
-    return band
+    r = np.sort(((cal[:, w:] - mu[w:]) / sd[w:]).max(1))
+    return mu, sd, r
+
+
+def band_at(mu, sd, r, sensitivity):
+    """
+    Conformal band for sensitivity (alpha) in [0, 1]; inf in warm-up.
+
+    Returns (band, exact); exact is False when sensitivity < 1 / (n + 1)
+    cannot be honoured with n calibration runs and the max residual is used.
+    """
+    if not 0.0 <= sensitivity <= 1.0:
+        raise ValueError(f'sensitivity must be in [0, 1], got {sensitivity}')
+    n = len(r)
+    k = int(np.ceil((n + 1) * (1 - sensitivity) - 1e-9))
+    level = -np.inf if k <= 0 else np.quantile(r, min(1.0, k / n))
+    band = mu + level * sd
+    band[:int(WARMUP_S)] = np.inf
+    return band, k <= n
+
+
+def conformal_band(cal, sensitivity):
+    """Functional conformal upper band over success scores [N, grid]; inf in warm-up."""
+    return band_at(*band_calibration(cal), sensitivity)[0]
 
 
 def norm_stats(X, idx):

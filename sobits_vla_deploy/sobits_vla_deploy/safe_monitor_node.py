@@ -31,9 +31,13 @@ SAFE failure monitor node (wiring only; logic in safe/monitor.py).
 Subscribes the deploy node's policy_features and status, runs the exported
 SAFE-MLP probe (safe/train.py --export) and publishes, at monitor.publish_hz,
 ~/score and ~/threshold (Float32), ~/failure (Bool) and ~/prediction (String
-"success" | "failure"; "idle" while not playing).
+"success" | "failure"; "idle" while not playing). monitor.sensitivity can
+be changed at runtime; the band is recomputed without retraining.
 """
 
+from rcl_interfaces.msg import (
+    FloatingPointRange, ParameterDescriptor, SetParametersResult,
+)
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -46,6 +50,11 @@ _SCHEMA = {
     'monitor': {
         'file': P(''),
         'publish_hz': P(10.0),
+        'sensitivity': P(0.2, descriptor=ParameterDescriptor(
+            description='Fraction of successful runs that may false-alarm '
+                        '(conformal alpha): 0 = almost never, 1 = always',
+            floating_point_range=[FloatingPointRange(
+                from_value=0.0, to_value=1.0, step=0.0)])),
     },
     'deploy': {
         'features_topic': P('sobits_vla_deploy/policy_features'),
@@ -65,6 +74,9 @@ class SafeMonitorNode(Node):
         if not path:
             raise RuntimeError('monitor.file is required (safe/train.py --export output)')
         self._episode = SafeEpisode(SafeMonitor(path))
+        self._clamp_logged = False
+        self._apply_sensitivity(float(params.monitor.sensitivity))
+        self.add_on_set_parameters_callback(self._on_set_parameters)
         self._pub_score = self.create_publisher(Float32, '~/score', 10)
         self._pub_thr = self.create_publisher(Float32, '~/threshold', 10)
         self._pub_fail = self.create_publisher(Bool, '~/failure', 10)
@@ -76,8 +88,32 @@ class SafeMonitorNode(Node):
         self.create_subscription(
             VlaStatus, str(params.deploy.status_topic), self._on_status, status_qos)
         self.create_timer(1.0 / float(params.monitor.publish_hz), self._publish)
-        self.get_logger().info('SAFE monitor loaded {} (alpha {})'.format(
-            path, self._episode.monitor.alpha))
+        self.get_logger().info('SAFE monitor loaded {} (sensitivity {})'.format(
+            path, self._episode.monitor.sensitivity))
+
+    def _apply_sensitivity(self, value: float) -> None:
+        mon = self._episode.monitor
+        if mon.cal is None:
+            self.get_logger().warn('old monitor file: fixed band at sensitivity '
+                                   '{}; re-export to tune it'.format(mon.sensitivity))
+            return
+        if not mon.set_sensitivity(value) and not self._clamp_logged:
+            self._clamp_logged = True
+            self.get_logger().warn(
+                'sensitivity {} is below 1/(n+1) for {} calibration runs; '
+                'using the max calibration residual'.format(value, len(mon.cal[2])))
+
+    def _on_set_parameters(self, params) -> SetParametersResult:
+        for p in params:
+            if p.name != 'monitor.sensitivity':
+                continue
+            try:
+                if self._episode.monitor.cal is None:
+                    raise ValueError('old monitor file has a fixed band; re-export it')
+                self._apply_sensitivity(float(p.value))
+            except (TypeError, ValueError) as e:
+                return SetParametersResult(successful=False, reason=str(e))
+        return SetParametersResult(successful=True)
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9

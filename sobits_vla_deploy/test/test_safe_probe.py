@@ -93,3 +93,13 @@ def test_load_rollouts_skips_short(tmp_path):
     X, T, y, names = probe.load_rollouts(str(tmp_path))
     assert names == ['rollout_000.npz', 'rollout_002.npz'] and y.tolist() == [0, 1]
     assert X[0].dtype == np.float32
+
+
+def test_band_at_matches_conformal_band_and_is_monotonic():
+    rng = np.random.default_rng(1)
+    cal = np.cumsum(rng.random((15, 8)), 1)
+    calib = probe.band_calibration(cal)
+    assert np.array_equal(probe.band_at(*calib, 0.2)[0], probe.conformal_band(cal, 0.2))
+    bands = [probe.band_at(*calib, s)[0][3] for s in (0.0, 0.05, 0.2, 0.3, 0.9)]
+    assert all(a >= b for a, b in zip(bands, bands[1:]))
+    assert probe.band_at(*calib, 0.1)[1] and not probe.band_at(*calib, 0.01)[1]
