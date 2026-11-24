@@ -29,6 +29,14 @@
       publish_features: true
       feature_module: "action_out_proj"
 
+    # Hands-off sim runs: no deadman.
+    gamepad:
+      quest:
+        button_mapping:
+          deploy:
+            safety:
+              enabled: false
+
     logging:
       enabled: false
       log_dir: ""
@@ -45,7 +53,7 @@
     robot:
       descriptor_id: sobit_home_sim_left
       exclude:
-        groups: []
-        cameras: []
+        groups: [""]
+        cameras: [""]
         ee: ["left"]
         mobile_base: false
