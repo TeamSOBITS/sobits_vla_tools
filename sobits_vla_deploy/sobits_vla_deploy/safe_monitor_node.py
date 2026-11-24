@@ -30,7 +30,7 @@ SAFE failure monitor node (wiring only; logic in safe/monitor.py).
 
 Subscribes the deploy node's policy_features and status, runs the exported
 SAFE-MLP probe (safe/train.py --export) and publishes, at monitor.publish_hz,
-~/score and ~/threshold (Float32), ~/failure (Bool) and ~/judgment (String
+~/score and ~/threshold (Float32), ~/failure (Bool) and ~/prediction (String
 "success" | "failure"; "idle" while not playing).
 """
 
@@ -68,7 +68,7 @@ class SafeMonitorNode(Node):
         self._pub_score = self.create_publisher(Float32, '~/score', 10)
         self._pub_thr = self.create_publisher(Float32, '~/threshold', 10)
         self._pub_fail = self.create_publisher(Bool, '~/failure', 10)
-        self._pub_judge = self.create_publisher(String, '~/judgment', 10)
+        self._pub_pred = self.create_publisher(String, '~/prediction', 10)
         self.create_subscription(
             Float32MultiArray, str(params.deploy.features_topic), self._on_feat, 10)
         status_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -90,11 +90,11 @@ class SafeMonitorNode(Node):
         self._episode.on_feature(msg.data, self._now())
 
     def _publish(self) -> None:
-        j = self._episode.judge(self._now())
-        self._pub_score.publish(Float32(data=j.score))
-        self._pub_thr.publish(Float32(data=j.threshold))
-        self._pub_fail.publish(Bool(data=j.failure))
-        self._pub_judge.publish(String(data=j.judgment))
+        p = self._episode.predict(self._now())
+        self._pub_score.publish(Float32(data=p.score))
+        self._pub_thr.publish(Float32(data=p.threshold))
+        self._pub_fail.publish(Bool(data=p.failure))
+        self._pub_pred.publish(String(data=p.prediction))
 
 
 def main(args=None):

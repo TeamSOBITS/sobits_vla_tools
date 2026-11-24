@@ -68,13 +68,13 @@ class SafeMonitor:
         return float(self.band[i])
 
 
-class Judgment(NamedTuple):
+class Prediction(NamedTuple):
     """One publish tick of the monitor node."""
 
     score: float
     threshold: float
     failure: bool
-    judgment: str
+    prediction: str
 
 
 class SafeEpisode:
@@ -112,11 +112,11 @@ class SafeEpisode:
         if s > self.monitor.threshold(now - self._t0):
             self._alarm = True
 
-    def judge(self, now: float) -> Judgment:
+    def predict(self, now: float) -> Prediction:
         """Return score, threshold, alarm and 'success'/'failure'/'idle'."""
         if self.playing:
             thr = self.monitor.threshold(now - self._t0)
-            verdict = 'failure' if self._alarm else 'success'
+            label = 'failure' if self._alarm else 'success'
         else:
-            thr, verdict = float('inf'), 'idle'
-        return Judgment(float(self.monitor.score), thr, self._alarm, verdict)
+            thr, label = float('inf'), 'idle'
+        return Prediction(float(self.monitor.score), thr, self._alarm, label)

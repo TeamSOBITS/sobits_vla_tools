@@ -135,7 +135,7 @@ ros2 run sobits_vla_deploy vla_safe_monitor --ros-args -r __ns:=/sobit_home \
 | `deploy.status_topic` | `sobits_vla_deploy/status` | Episode start/stop from `VlaStatus`. |
 
 It publishes `~/score`, `~/threshold` (Float32), `~/failure` (Bool, latched
-until the next episode) and `~/judgment` (`success` / `failure`, `idle`
+until the next episode) and `~/prediction` (`success` / `failure`, `idle`
 while not playing). The threshold is infinite for the first 2 s.
 
 ## Outputs

@@ -62,8 +62,8 @@ def test_threshold_clamps_to_grid(tmp_path):
 
 def test_idle_until_started(tmp_path):
     ep = SafeEpisode(_monitor(tmp_path))
-    j = ep.judge(5.0)
-    assert (j.judgment, j.failure, j.threshold) == ('idle', False, np.inf)
+    j = ep.predict(5.0)
+    assert (j.prediction, j.failure, j.threshold) == ('idle', False, np.inf)
 
 
 def test_alarm_latches_until_next_start(tmp_path):
@@ -71,13 +71,13 @@ def test_alarm_latches_until_next_start(tmp_path):
     ep.on_status(started=True, playing=True, now=0.0)
     for t in (0.5, 1.0, 2.5):
         ep.on_feature([0.0, 0.0], t)
-    j = ep.judge(2.5)
-    assert j.failure and j.judgment == 'failure' and j.threshold == 1.0
+    j = ep.predict(2.5)
+    assert j.failure and j.prediction == 'failure' and j.threshold == 1.0
     ep.on_status(started=False, playing=True, now=3.0)
-    assert ep.judge(3.0).failure
+    assert ep.predict(3.0).failure
     ep.on_status(started=True, playing=True, now=10.0)
-    j = ep.judge(10.0)
-    assert (j.score, j.failure, j.judgment) == (0.0, False, 'success')
+    j = ep.predict(10.0)
+    assert (j.score, j.failure, j.prediction) == (0.0, False, 'success')
 
 
 def test_warmup_never_alarms(tmp_path):
@@ -85,17 +85,17 @@ def test_warmup_never_alarms(tmp_path):
     ep.on_status(started=True, playing=True, now=0.0)
     for t in (0.1, 0.5, 1.9):
         ep.on_feature([0.0, 0.0], t)
-    assert not ep.judge(1.9).failure
+    assert not ep.predict(1.9).failure
 
 
 def test_feature_before_status_starts_clock(tmp_path):
     ep = SafeEpisode(_monitor(tmp_path))
     ep.on_feature([0.0, 0.0], 4.0)
-    assert ep.playing and ep.judge(4.0).judgment == 'success'
+    assert ep.playing and ep.predict(4.0).prediction == 'success'
 
 
 def test_stop_goes_idle(tmp_path):
     ep = SafeEpisode(_monitor(tmp_path))
     ep.on_status(started=True, playing=True, now=0.0)
     ep.on_status(started=False, playing=False, now=1.0)
-    assert not ep.playing and ep.judge(1.0).judgment == 'idle'
+    assert not ep.playing and ep.predict(1.0).prediction == 'idle'
