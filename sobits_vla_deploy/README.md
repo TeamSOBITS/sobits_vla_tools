@@ -112,15 +112,20 @@ Offline, `safe/train.py` fits the SAFE-MLP probe on rollouts saved as
 
 ```
 pixi run -e gpu python -m sobits_vla_deploy.safe.train <rollout_dir> \
-  --secs 22 --sensitivity 0.2 --folds 5 --export <rollout_dir>/safe_monitor.npz
+  --secs 22 --sensitivity 0.2 --folds 5 --calibration cv --export <rollout_dir>/safe_monitor.npz
 ```
 
 It writes cross-validation results (AUC at 25/50/75/100 % of `--secs`,
 alarm TPR/FPR, detection time) to `<rollout_dir>/safe_cv.json` and, with
 `--export`, a numpy-only monitor whose failure band is a functional conformal
-band over held-out successes (`safe/probe.py` holds the numpy math). The
-export stores that calibration (per-time mean/std and the held-out successes'
-max residuals), so the band is recomputed for any `monitor.sensitivity`
+band over successes (`safe/probe.py` holds the numpy math). With
+`--calibration cv` (default) the exported probe is fit on all rollouts and the
+band is calibrated on every success's out-of-fold CV score curve (CV+ /
+cross-conformal style: the guarantee is slightly conservative, since the
+fold models saw less data than the exported one). `--calibration split` keeps
+the old 75/25 split, calibrating on only the held-out 25 % of successes. The
+export stores that calibration (per-time mean/std and the calibration
+successes' max residuals), so the band is recomputed for any `monitor.sensitivity`
 without retraining; `--sensitivity` only sets the CV report and the default
 band stored in the file.
 
@@ -144,8 +149,9 @@ until the next episode) and `~/prediction` (`success` / `failure`, `idle`
 while not playing). The threshold is infinite for the first 2 s.
 
 `ros2 param set /sobit_home/vla_safe_monitor monitor.sensitivity 0.1` takes
-effect immediately; values outside [0, 1] are rejected. With n held-out
-successes, sensitivities below 1/(n+1) cannot be honoured exactly (e.g. below
+effect immediately; values outside [0, 1] are rejected. Sensitivity has a
+resolution of about 1/(n+1) for n calibration successes (all successes with
+`--calibration cv`); with n successes, sensitivities below 1/(n+1) cannot be honoured exactly (e.g. below
 0.25 with 3 successes): the threshold then stays at the largest calibration
 success and the node logs a warning once. Monitor files exported before
 `monitor.sensitivity` existed keep their fixed band and reject changes;

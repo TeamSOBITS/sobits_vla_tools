@@ -54,10 +54,25 @@ def test_cross_validate_separates_classes():
     X, T, y = _rollouts()
     grid = np.arange(0, 6 + 1e-6, 1.0)
     names = ['r{}'.format(i) for i in range(len(y))]
-    summ, oof = train.cross_validate(X, T, y, names, grid, 6.0, 0.2, 2)
+    summ, oof, ok_rows = train.cross_validate(X, T, y, names, grid, 6.0, 0.2, 2)
     assert summ['n'] == 12 and summ['n_fail'] == 6
     assert summ['auc']['1.0'][0] > 0.9
-    assert set(oof) == set(names)
+    assert set(oof) == set(names) and ok_rows.shape == (6, len(grid))
+
+
+def test_cv_export_calibrates_on_all_successes(tmp_path):
+    X, T, y = _rollouts()
+    grid = np.arange(0, 6 + 1e-6, 1.0)
+    names = ['r{}'.format(i) for i in range(len(y))]
+    ok_rows = train.cross_validate(X, T, y, names, grid, 6.0, 0.2, 2)[2]
+    path = str(tmp_path / 'm.npz')
+    assert train.export(X, T, y, grid, 0.2, path, ok_rows) == (12, 6)
+    mon = SafeMonitor(path)
+    th = []
+    for s in np.arange(1, 7) / 7:
+        mon.set_sensitivity(s)
+        th.append(mon.threshold(5.0))
+    assert np.all(np.diff(th) <= 0) and len(set(th)) == 6
 
 
 def test_export_matches_torch_scores(tmp_path):

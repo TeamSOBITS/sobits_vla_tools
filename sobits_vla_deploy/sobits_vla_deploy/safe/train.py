@@ -29,13 +29,18 @@
 Train the SAFE-MLP failure probe on eval rollouts and export a monitor.
 
 usage: python -m sobits_vla_deploy.safe.train <rollout dir> [--secs 30]
-       [--sensitivity 0.2] [--folds 5] [--export safe_monitor.npz]
+       [--sensitivity 0.2] [--folds 5] [--calibration cv|split]
+       [--export safe_monitor.npz]
 
 Each rollout_*.npz holds feats [T, D], t [T] (s since PLAY) and success.
 Cross-validation results go to <rollout dir>/safe_cv.json beside the input.
 --sensitivity (the conformal alpha) only sets the CV report and the band
 stored as default; the export keeps the calibration so the monitor can
 recompute the band for any sensitivity at runtime.
+--calibration cv (default) fits the exported probe on all rollouts and
+calibrates the band on every success's out-of-fold CV score (CV+ /
+cross-conformal style, slightly conservative), so sensitivity resolution is
+1/(n_successes+1); split fits on 75% and calibrates on the held-out 25%.
 Ported from the airoa safe-vla probe (SAFE-MLP + functional conformal band).
 """
 
@@ -104,14 +109,15 @@ def score(model, X):
     return [o[:len(s)] for o, s in zip(out, X)]
 
 
-def _fit_with_band(X, T, y, fit_idx, cal_idx, grid, sensitivity, seed=0):
-    """Normalize on fit_idx, train, calibrate on successes in cal_idx."""
+def _fit_with_band(X, T, y, fit_idx, cal_idx, grid, sensitivity, seed=0, oof_ok=None):
+    """Normalize on fit_idx, train, calibrate on successes in cal_idx (or oof_ok)."""
     mu, sd = norm_stats(X, fit_idx)
     Z = [(x - mu) / sd for x in X]
     model = fit([Z[i] for i in fit_idx], y[fit_idx], seed=seed)
     ok = [i for i in cal_idx if y[i] == 0]
-    cal = band_calibration(
-        on_grid(score(model, [Z[i] for i in ok]), [T[i] for i in ok], grid))
+    if oof_ok is None:
+        oof_ok = on_grid(score(model, [Z[i] for i in ok]), [T[i] for i in ok], grid)
+    cal = band_calibration(oof_ok)
     return model, Z, mu, sd, cal, band_at(*cal, sensitivity)[0]
 
 
@@ -131,7 +137,7 @@ def cross_validate(X, T, y, names, grid, secs, sensitivity, folds):
     """Out-of-fold AUC at AUC_FRACTIONS of secs, alarm rates and per-rollout traces."""
     res = {'auc': {f: [] for f in AUC_FRACTIONS},
            'tp': 0, 'fn': 0, 'fp': 0, 'tn': 0, 't_det': []}
-    oof = {}
+    oof, ok_rows = {}, []
     for k, (tr, te) in enumerate(stratified_folds(y, folds)):
         ft, cal = train_test_split(tr, test_size=0.25, stratify=y[tr], random_state=k)
         model, Z, _, _, _, band = _fit_with_band(
@@ -145,20 +151,30 @@ def cross_validate(X, T, y, names, grid, secs, sensitivity, folds):
         for i, row, sc in zip(te, g, s_te):
             hit = first_alarm(row, band)
             res[confusion_key(y[i], len(hit))] += 1
+            if y[i] == 0:
+                ok_rows.append(row)
             if y[i] and len(hit):
                 res['t_det'].append(float(grid[hit[0]]))
             oof[names[i]] = {'success': bool(y[i] == 0), 't': T[i].tolist(),
                              'score': sc.tolist(), 'band': band.tolist(),
                              'alarm': bool(len(hit))}
-    return _summary(y, res, sensitivity), oof
+    return _summary(y, res, sensitivity), oof, np.array(ok_rows)
 
 
-def export(X, T, y, grid, sensitivity, path):
-    """Fit on all rollouts, calibrate on held-out successes and save the npz."""
+def export(X, T, y, grid, sensitivity, path, oof_ok=None):
+    """
+    Fit the probe and save the npz.
+
+    With oof_ok (out-of-fold success curves on grid) the probe is fit on all
+    rollouts and the band calibrated on oof_ok; otherwise a 75/25 split.
+    """
     idx = np.arange(len(y))
-    ft, cal = train_test_split(idx, test_size=0.25, stratify=y, random_state=0)
+    if oof_ok is None:
+        ft, cal = train_test_split(idx, test_size=0.25, stratify=y, random_state=0)
+    else:
+        ft, cal = idx, []
     model, _, mu, sd, (cal_mu, cal_sd, cal_r), band = _fit_with_band(
-        X, T, y, ft, cal, grid, sensitivity)
+        X, T, y, ft, cal, grid, sensitivity, oof_ok=oof_ok)
     l1, l2 = model.net[0], model.net[2]
     np.savez(path, mu=mu, sd=sd, grid=grid, band=band, sensitivity=sensitivity,
              cal_mu=cal_mu, cal_sd=cal_sd, cal_r=cal_r,
@@ -174,6 +190,7 @@ def main():
     ap.add_argument('--secs', type=float, default=30.0)
     ap.add_argument('--sensitivity', type=float, default=0.2)
     ap.add_argument('--folds', type=int, default=5)
+    ap.add_argument('--calibration', choices=('cv', 'split'), default='cv')
     ap.add_argument('--export', default='')
     a = ap.parse_args()
     X, T, y, names = load_rollouts(a.rollout_dir)
@@ -181,14 +198,18 @@ def main():
     print(f'{len(y)} rollouts: {(y == 0).sum()} success, {y.sum()} failure, '
           f'dim {X[0].shape[1]}')
     folds = min(a.folds, int(min((y == 0).sum(), y.sum())))
+    oof_ok = None
     if folds >= 2:
-        summ, oof = cross_validate(X, T, y, names, grid, a.secs, a.sensitivity, folds)
+        summ, oof, ok_rows = cross_validate(X, T, y, names, grid, a.secs, a.sensitivity, folds)
         print(json.dumps(summ, indent=1))
         with open(os.path.join(a.rollout_dir, 'safe_cv.json'), 'w') as f:
             json.dump({'summary': summ, 'grid': grid.tolist(), 'rollouts': oof}, f)
+        if a.calibration == 'cv':
+            oof_ok = ok_rows
     if a.export:
-        n_fit, n_ok = export(X, T, y, grid, a.sensitivity, a.export)
-        print(f'wrote {a.export}: fit {n_fit}, band from {n_ok} held-out successes')
+        n_fit, n_ok = export(X, T, y, grid, a.sensitivity, a.export, oof_ok)
+        src = 'held-out' if oof_ok is None else 'out-of-fold'
+        print(f'wrote {a.export}: fit {n_fit}, band from {n_ok} {src} successes')
 
 
 if __name__ == '__main__':
