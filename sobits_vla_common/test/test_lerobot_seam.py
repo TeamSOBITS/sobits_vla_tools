@@ -250,6 +250,22 @@ def test_policy_config_builds():
             assert cfg is not None
 
 
+def test_policy_config_normalization_override():
+    from sobits_vla_common.policy_registry import make_policy_config
+
+    try:
+        cfg = make_policy_config('pi05', overrides={
+            'normalization_mapping.STATE': 'MEAN_STD',
+            'normalization_mapping.action': 'mean_std',
+        }, device='cpu')
+    except ModuleNotFoundError as exc:
+        pytest.skip(f'pi05: lerobot module not present in this install ({exc})')
+    modes = {k: v.value for k, v in cfg.normalization_mapping.items()}
+    assert modes['STATE'] == 'MEAN_STD'
+    assert modes['ACTION'] == 'MEAN_STD'
+    assert modes['VISUAL'] == 'IDENTITY'
+
+
 # --- 7. Dataset create -> add_frame -> save_episode -> finalize -> reload ---
 
 
