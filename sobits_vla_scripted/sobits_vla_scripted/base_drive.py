@@ -419,7 +419,10 @@ class DiffDriveDriver(BaseDriver):
     Drive a differential base (vx, wz only): face the point, drive straight, turn to the yaw.
 
     A via point (the holonomic arc's control point) becomes one intermediate waypoint at the
-    arc's midpoint. base: kind diff_drive, reverse_max, face_tol_deg, via_tol.
+    arc's midpoint. A goal farther than approach_line + 0.1 m is entered along its heading: the
+    base turns approach_line behind it, not next to the obstacle it stops at. A base that does not
+    move for stall_s while commanded ends the move (pushing on stalled made PhysX blow up).
+    base: kind diff_drive, reverse_max, face_tol_deg, via_tol, approach_line, stall_s.
     """
 
     def straighten(self) -> dict:
@@ -439,6 +442,11 @@ class DiffDriveDriver(BaseDriver):
             p0, p2 = self.pose_fn()[:2, 3], goal[:2, 3]
             mid = 0.25 * p0 + 0.5 * np.asarray(via[:2]) + 0.25 * p2
             legs.append((mid, None, float(c.get('via_tol', 0.05))))
+        line = float(c.get('approach_line', 0.0))
+        start = legs[-1][0] if legs else self.pose_fn()[:2, 3]
+        if line > 0.0 and np.linalg.norm(goal[:2, 3] - start) > line + 0.1:
+            pre = (goal @ np.array([-line, 0.0, 0.0, 1.0]))[:2]
+            legs.append((pre, yaw_of(goal), float(c.get('via_tol', 0.05))))
         legs.append((goal[:2, 3], yaw_of(goal), float(c['tol_xy'])))
         self._driving = True
         try:
@@ -449,6 +457,8 @@ class DiffDriveDriver(BaseDriver):
                 if not res['ok']:
                     out['ok'] = False
                     out['trace_t_stage_ex_ey_eyaw_cmd'] = res['trace']
+                    if res.get('stalled'):
+                        out['stalled'] = res['stalled']
                     break
         finally:
             self._driving = False
@@ -470,9 +480,19 @@ class DiffDriveDriver(BaseDriver):
         heading, sgn = 0.0, 1.0
         v = w = 0.0
         stages, trace = [], []
+        stall_s, hist = float(c.get('stall_s', 2.0)), []
         while self.sn.now() - t0 < float(c['timeout']):
             T = self.pose_fn()
             yaw = yaw_of(T)
+            now = self.sn.now()
+            hist = [h for h in hist if now - h[0] <= stall_s] + [(now, T[0, 3], T[1, 3], yaw,
+                                                                 abs(v) > 0.05 or abs(w) > 0.2)]
+            if now - hist[0][0] >= 0.9 * stall_s and all(h[4] for h in hist) and math.hypot(
+                    T[0, 3] - hist[0][1], T[1, 3] - hist[0][2]) < 0.005 and abs(
+                    angle_diff(yaw, hist[0][3])) < math.radians(1.0):
+                self.stop()
+                return {'ok': False, 'stages': stages, 'peak': peak, 'trace': trace,
+                        'stalled': [round(now - t0, 2), stage]}
             dw = xy - T[:2, 3]
             d = float(np.hypot(*dw))
             eyaw = angle_diff(gyaw, yaw) if gyaw is not None else 0.0
