@@ -234,6 +234,24 @@ def servo_backend_actions(context, robot_name: str, use_sim_time: bool,
     )]
 
 
+def node_prefix(context, fake_policy: bool, dream_env: str) -> str:
+    """
+    Pick the interpreter the deploy node runs on.
+
+    The fake dry run needs no ML stack (system python, no pixi); the Dream-1
+    backend runs on the dream library's venv, rclpy reaching it via the ROS
+    PYTHONPATH; everything else runs in the pixi env.
+    """
+    from sobits_vla_common.launch.utils import pixi_prefix, resolve_pixi_env
+
+    if fake_policy:
+        return ''
+    if dream_env:
+        return os.path.join(os.path.expanduser(dream_env), 'bin', 'python')
+    manifest = LaunchConfiguration('pixi_manifest').perform(context)
+    return pixi_prefix(resolve_pixi_env(context), manifest)
+
+
 def str_to_bool(value: str) -> bool:
     """Parse a launch-argument boolean string."""
     return value.strip().lower() in {'1', 'true', 'yes', 'on'}

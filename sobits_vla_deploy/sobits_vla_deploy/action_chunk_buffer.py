@@ -41,6 +41,8 @@ class ActionChunkBuffer:
         self._original_queue: Optional[Any] = None  # torch.Tensor | None
         self._lock = Lock()
         self._aggregate_fn_name = aggregate_fn_name
+        # Rows popped since the newest chunk took over (DreamClient.refill_due's `executed`).
+        self._executed = 0
 
     def size(self) -> int:
         with self._lock:
@@ -54,12 +56,18 @@ class ActionChunkBuffer:
                     self._original_queue = None
             if not self._queue:
                 return None
+            self._executed += 1
             return self._queue.popleft()
+
+    def executed(self) -> int:
+        with self._lock:
+            return self._executed
 
     def clear(self) -> None:
         with self._lock:
             self._queue.clear()
             self._original_queue = None
+            self._executed = 0
 
     def left_over(self, count: int) -> Optional[Any]:
         """Return all remaining model-space steps as a Tensor (T, A), or None."""
@@ -106,6 +114,7 @@ class ActionChunkBuffer:
         if original_actions is not None and len(processed_steps) > 0:
             clamped = max(0, min(delay, len(original_actions), len(processed_steps)))
         self._queue = deque(processed_steps[clamped:])
+        self._executed = 0
         if original_actions is not None and len(original_actions) > clamped:
             self._original_queue = original_actions[clamped:].clone().cpu()
         else:
@@ -120,6 +129,7 @@ class ActionChunkBuffer:
                 self._queue[idx] = self._aggregate(self._queue[idx], chunk[idx])
             for step in chunk[overlap_steps:]:
                 self._queue.append(step)
+            self._executed = 0
 
     def merge_aligned(self, chunk: List[Dict[str, float]], q_len_at_obs: int) -> None:
         if not chunk:
@@ -134,6 +144,7 @@ class ActionChunkBuffer:
                 )
             for step in chunk[overlap_steps + steps_executed:]:
                 self._queue.append(step)
+            self._executed = 0
 
     def _aggregate(
         self,

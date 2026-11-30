@@ -414,6 +414,18 @@ class TestActionChunkBufferOrder:
         assert buf.size() == 7 and buf.pop()['j0'] == 103.0
         assert buf.left_over(1)[0, 0].item() == 104.0
 
+    def test_executed_counts_pops_since_the_chunk_took_over(self):
+        buf = ActionChunkBuffer('newest')
+        buf.merge_aligned([_make_step(float(i)) for i in range(10)], 0)
+        for _ in range(3):
+            buf.pop()
+        assert buf.executed() == 3
+        buf.merge_aligned([_make_step(100.0 + i) for i in range(10)], 7)
+        assert buf.executed() == 0 and buf.pop()['j0'] == 100.0
+        assert buf.executed() == 1
+        buf.clear()
+        assert buf.executed() == 0 and buf.pop() is None and buf.executed() == 0
+
     def test_replace_executed_from_empty_queue_keeps_whole_chunk(self):
         import torch
         buf = ActionChunkBuffer('newest')

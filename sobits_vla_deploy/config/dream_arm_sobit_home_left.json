@@ -1,0 +1,9 @@
+{
+  "urdf": "../../../sobit_home/sobit_home_description/robots/sobit_home_robot.urdf",
+  "base": "arm_left_base_link",
+  "flange": "arm_left_wrist_roll_link",
+  "tcp": [],
+  "approach": [],
+  "jaw": [],
+  "rest": [-0.52, -1.22, -0.035, 1.571, 0.0, 0.52, 0.0]
+}

@@ -97,6 +97,72 @@ The `fake_policy` launch arg runs the node on the system python
 (`PYTHONNOUSERSITE=1`, no pixi prefix). `deploy_config_sobit_home_fake.yaml`
 excludes the right arm and the hand cameras, so only `head_camera` must stream.
 
+## Dream-1 backend (`model.dream`)
+
+`model.dream.enabled: true` runs [Dream Labs](https://platform.dreamlabs.ai/api-documentation/control-loop/)'
+Dream-1 through `dream.DreamClient` instead of a lerobot checkpoint, as the
+dreamlabs-docs pages "Your own control loop" / "On another arm" describe.
+`dream_policy.py` sits behind the same seam as the fake policy (`predict_fn`):
+
+- A `model.dream.tick_hz` timer hands the client every camera tick
+  (`DreamPolicy.observe`: 16:9 center crop, 320x176 JPEG, RGB->BGR); the
+  client keeps the last 9 frames 0.2 s apart itself.
+- `InferenceEngine` calls `DreamPolicy.predict` when the chunk buffer runs
+  low; it calls `get_action()` and maps `q_r_chunk` (joints, then grip) onto
+  the `arm_group` / `hand_group` features. Every other active feature holds
+  its measured value (`*.vel` -> 0), like the fake policy.
+- `model.dream.ik` picks the route of the docs' "Two ways to run your arm":
+  - `client` (route A, `deploy_config_sobit_home_dream.yaml`): the client's IK
+    solves the model's hand poses to joints from `arm_file`. One arm only, run
+    as the model's **right** arm (`arm_group`, default `arm_left`); the model's
+    left is reported parked (`parked_joints`, grip 1, black `video.wrist_l`).
+    Name only the right arm in the prompt. SOBIT's right arm is a mirror of the
+    left, and one arm file is one chain on both sides, so this route cannot
+    drive both.
+  - `own` (route B, `deploy_config_sobit_home_dream_ee.yaml`, `dream_pose.py`):
+    no `ik`, `robot: other_embodiment`. The node sends each hand's TCP pose
+    (the `ee.<name>.*` TF state, moved into the arm's `base_frame` and to the
+    TCP by `tcp_xyz/approach/jaw`) and grip, six zeros as the joints, and
+    reads `per_key`'s `action.<side>_eef_xyz/rot6/grip` back into `ee.<name>.*`
+    targets for the sobits_teleop servo bridge (`model.action_space: ee`,
+    `enable_servo_backend:=true`) and hand joints. Both arms, each as its own
+    chain; a side with `ee: ''` is parked at `parked_pose`.
+- The grip is 0 closed .. 1 open, projected onto / interpolated between
+  `hand_closed` and `hand_open` (sobits_teleop quest.yaml open/close poses).
+- The prompt is the task label; a new label or STOP starts a new Dream episode
+  (`reset_episode()`), the client's seam smoothing is kept (`aggregate_fn_name:
+  newest`), retryable refusals (`pool_warming`, `rate_limited`, timeouts) hold
+  the arm and ask again, a key/billing/observation error stops inference.
+
+**Before it moves anything, the tool center point is yours to measure.**
+`model.dream.arm_file` is the JSON arm file (`urdf`, `base`, `flange`, `tcp`,
+`approach`, `jaw`, `rest`) the client solves the model's hand poses with.
+`config/dream_arm_sobit_home_left.json` is the template for the left arm
+(`arm_left_base_link` -> `arm_left_wrist_roll_link`, 7 joints) with `tcp`,
+`approach` and `jaw` **left empty on purpose**: the node refuses it until they
+are set. Run `dreamcli tcp` (in `~/dream-env`), give it the SOBIT HOME URDF
+with its meshes, mark where the fingertips close, and point `arm_file` at the
+file it writes (or copy its three vectors into the template). A link in the
+URDF is not the tool center point. On route B the same three vectors go per
+side under `model.dream.<side>.tcp_*`, in the descriptor's `ee_link` frame
+(`hand_<side>_end_effector_link`); the node refuses to start while they are
+missing.
+
+The node needs the dream library, which lives in its own venv, not pixi:
+
+```
+ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py \
+  deploy_config:=deploy_config_sobit_home_dream dream_env:=~/dream-env robot_name:=sobit_home
+```
+
+`dream_env` runs the node on that venv's interpreter (rclpy comes from the ROS
+`PYTHONPATH`); `~/.dreamlabs/credentials` supplies the key. The config plays
+rows at 20 Hz (`control_hz`), 48 per chunk, refilling with 18 left, and clamps
+each row to 0.025 rad per arm joint / 0.08 rad per finger joint via
+`robot_overrides` (the docs' 0.5 rad/s ramp and 0.05-a-row gripper limit).
+Keep a hand on the e-stop: nothing else limits the model's targets.
+`test/test_dream_policy.py` covers the backend with a stand-in client.
+
 ## Outputs
 
 Episode logs land under `<pkg_src>/logs/<model_label>/` by default,

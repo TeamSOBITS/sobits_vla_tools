@@ -1,0 +1,122 @@
+# Dream-1 (Dream Labs) on both SOBIT HOME arms: route B ("your own IK") of the
+# dreamlabs-docs page "Your own control loop" / "Two ways to run your arm".
+# The node sends each hand's TCP pose (from TF) and grip, reads the model's
+# poses from per_key and streams them to the sobits_teleop servo bridge
+# (model.action_space: ee), so the mirrored arms need no shared arm file.
+# ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py \
+#   deploy_config:=deploy_config_sobit_home_dream_ee dream_env:=~/dream-env \
+#   robot_name:=sobit_home enable_servo_backend:=true
+/**:
+  ros__parameters:
+    model:
+      repo_id: "dreamlabs/dream-1-beta"
+      device: "cpu"
+      use_amp: false
+      action_space: ee
+      ee_rotation: rotvec
+      # Short imperative, as the Dream Labs demo tasks ("put apple into the bowl").
+      default_task_label: "put pear into the bowl"
+      dream:
+        enabled: true
+        checkpoint: "dreamlabs/dream-1-beta"
+        ik: own
+        scene_camera: head_camera
+        tick_hz: 10.0
+        # tcp_* per side, in hand_*_end_effector_link (operator-declared TCP, 2026-10-27):
+        # fingers along +x; jaw = thumb-vs-pair closing line = ee y, pointing at the thumb.
+        right:
+          ee: right
+          hand_group: hand_right
+          wrist_camera: hand_right_camera
+          base_frame: arm_right_base_link
+          # hand_right joints in descriptor order (l_mcp, l_pip, l_dip, c_mcp,
+          # c_ip, r_pip, r_dip): sobits_teleop quest.yaml hand_right_open /
+          # _close, l_mcp at its initial 1.57.
+          hand_open:   [1.57, 1.571, 0.0, 1.571, 0.0, -1.571, 0.0]
+          hand_closed: [1.57, -0.5, -1.571, -0.5, -1.571, 0.5, 1.571]
+          tcp_xyz: [0.0, 0.0, 0.0]
+          tcp_approach: [1.0, 0.0, 0.0]
+          tcp_jaw: [0.0, 1.0, 0.0]
+        left:
+          ee: left
+          hand_group: hand_left
+          wrist_camera: hand_left_camera
+          base_frame: arm_left_base_link
+          # quest.yaml hand_left_open / _close, l_mcp at its initial -1.5707.
+          hand_open:   [-1.5707, 1.571, 0.0, -1.571, 0.0, -1.571, 0.0]
+          hand_closed: [-1.5707, -0.5, -1.571, 0.5, 1.571, 0.5, 1.571]
+          tcp_xyz: [0.0, 0.0, 0.0]
+          tcp_approach: [1.0, 0.0, 0.0]
+          tcp_jaw: [0.0, -1.0, 0.0]
+
+    ee_servo:
+      # Docs' Safety section at 20 rows/s: EE under 0.6 m/s, 1 rad/s.
+      max_lin_step_m: 0.03
+      max_ang_step_rad: 0.05
+      max_lag_m: 0.10
+      max_lag_rad: 0.5
+      # Docs' ramp-in: first 2 s of motion after PLAY at <= 0.15 m/s and 0.5 rad/s.
+      ramp_s: 2.0
+      ramp_max_lin_mps: 0.15
+      ramp_max_ang_radps: 0.5
+
+    runtime:
+      # Rows are played at 20 a second, as Dream Labs' own loop plays them.
+      control_hz: 20.0
+      actions_per_chunk: 48
+      # Refill when 18 rows are left: the reply lands as 30 rows (the client's
+      # execution horizon) of the chunk finish.
+      chunk_size_threshold: 0.375
+      # The client already smooths the seam between chunks: never blend again.
+      aggregate_fn_name: newest
+      async_enabled: true
+      single_step_mode: false
+      action_interpolation_multiplier: 1
+
+    rtc:
+      enabled: false
+
+    logging:
+      enabled: false
+      log_dir: ""
+
+    # Pear -> bowl on the laundry desk (world_reset preset "default"), scored
+    # like deploy_config_sobit_home_left_pear_bowl_*.yaml.
+    task:
+      mode: place
+      common:
+        robot_model_name: "sobit_home"
+        tracked_model_name: "pear"
+        tilt_threshold_deg: 30.0
+        episode_timeout_s: 120.0
+        success_settle_s: 2.0
+        fall_z_drop_m: 0.15
+      place:
+        lift_success_m: 0.05
+        goal_model_name: "bowl"
+        # Bowl radius is 0.08: with 0.12 and no height cap a pear held in the hand
+        # above the bowl scored success_place (seen 2026-10-27). Desk 0.734 + rim.
+        place_radius_m: 0.07
+        place_z_max_m: 0.80
+        place_settle_s: 1.0
+
+    reset:
+      world_service: "world_reset_node/reset_world"
+      preset: "default"
+      timeout_s: 45.0
+
+    robot:
+      descriptor_id: sobit_home
+      # Both arms go through the servo bridge (ee_control), so their joint
+      # groups are excluded; the hands stay joint-commanded. Head and body
+      # hold their measured pose; the base is not driven.
+      # No camera and no ee pose excluded (an empty list is not a ROS param).
+      exclude:
+        groups: ["arm_left", "arm_right"]
+        mobile_base: true
+
+    robot_overrides:
+      groups:
+        # The gripper moves at most 0.05 of its ~2 rad travel a row (docs' Safety).
+        hand_left:  {max_joint_delta: 0.10}
+        hand_right: {max_joint_delta: 0.10}

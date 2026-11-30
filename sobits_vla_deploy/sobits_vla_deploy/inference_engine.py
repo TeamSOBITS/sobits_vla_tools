@@ -77,11 +77,13 @@ class InferenceEngine:
         ee_features: Optional[List[str]] = None,
         logger=None,
         predict_fn=None,
-        on_chunk=None,
+        on_chunk=None, refill_due_fn=None,
     ):
         self.policy = policy
         self.predict_fn = predict_fn
         self.on_chunk = on_chunk
+        # (rows executed since the chunk took over, rows left) -> ask now; replaces the threshold.
+        self.refill_due_fn = refill_due_fn
         self.model_device = model_device
         self.model_use_amp = model_use_amp
         self.control_hz = control_hz
@@ -148,6 +150,8 @@ class InferenceEngine:
 
     def update_task_label(self, label: str):
         self.task_label = label
+        if hasattr(self.policy, 'update_task_label'):  # DreamPolicy: prompt + new episode
+            self.policy.update_task_label(label)
 
     def update_play_enabled(self, enabled: bool):
         with self.inference_cond:
@@ -260,9 +264,12 @@ class InferenceEngine:
                     (self.async_enabled and queue_len <= threshold_len)
                     or (not self.async_enabled and queue_len == 0)
                 )
+                if play and self.refill_due_fn is not None:
+                    need_infer = self.refill_due_fn(chunk_buffer.executed(), queue_len)
                 gen = self.session_gen
                 if not need_infer:
-                    self.inference_cond.wait(timeout=0.5)
+                    # Pops do not notify: re-check every 50 ms (a row at 20 Hz), not 0.5 s late.
+                    self.inference_cond.wait(timeout=0.05 if play else 0.5)
                     continue
 
             # Queue length and RTC prefix from one lock, aligned with the obs below.
