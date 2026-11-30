@@ -1,0 +1,80 @@
+# Overlay on task_tomato_s7.yaml for SOBIT LIGHT (run_pick --robot-config sobit_light_isaac.yaml
+# --task-config task_tomato_s7.yaml,task_tomato_s7_light.yaml). Only robot geometry changes: the
+# can sits on the lowest board (the arm reaches 0.40-0.55 m ahead at z 0.45-0.55), the gripper is
+# two prismatic fingers, the head is yaw/pitch, the base is a slower diff drive.
+object:
+  pose: [-3.65, 0.33, 0.4361, 0.0, 0.0, 0.0]     # lowest board centre, dropped 3 mm
+randomize:
+  object:
+    cells_file: reach_tomato_shelf_light.yaml
+
+base_approach:
+  # [m] can centre ahead of base_footprint at arrival: TCP 0.48 m ahead. Holding a level can at
+  # z 0.50-0.55 the arm reaches only 0.35-0.50 m, so pregrasp, grasp and lift all sit in that band.
+  object_in_base: [0.46, 0.0]
+  alternatives:
+    - [0.46, 0.03]
+    - [0.46, -0.03]
+    - [0.44, 0.0]
+    - [0.48, 0.0]
+    - [0.44, 0.03]
+    - [0.44, -0.03]
+    - [0.48, 0.03]
+    - [0.48, -0.03]
+
+grasp:
+  search:
+    azimuth_deg: [0, -10, 10]
+    tilt_deg: [0, 10, -10, 20]          # tilt > 0 points the TCP down
+    roll: [up, down]
+    max_candidates: 4
+    collect: 6
+  prereach_after_drive_below_z: 0.0   # the arm unfolds during the drive (TCP always above 0)
+  # [m] finger tips 1 cm past the can axis: the palm (6 cm behind the tips) stays 2 cm off the can;
+  # at 0.02 an approach 10 deg off-axis knocked the can over.
+  tcp_offset: 0.01
+  grasp_height: 0.065                 # [m] TCP above the can base (can 0.101 m): fingers 7 cm over the board
+  standoff: 0.07                      # [m] pregrasp distance: the reach band is only ~0.15 m deep
+  lift: 0.03                          # [m] board above at 0.717: 0.18 m of room
+  retreat: 0.15                       # [m]
+  # The arm cannot pull a level can back to the shelf face (min reach ~0.35 m at this height):
+  # the base backs out instead, arm still, then the arm folds to the carry pose.
+  retreat_by_base: true
+  retreat_drive_tol: [0.03, 3.0]
+  # 1 open (+0.0285 m) .. 0 closed (-0.0175 m): fingers meet the can at about -0.007 m; the
+  # closed target leaves ~10 mm of drive error, ~10 N per finger (USD finger gain 1000 N/m).
+  grip: 0.0
+
+carry:
+  tcp_in_base: [0.36, 0.0, 0.56]      # [m] can held above the bin rim (0.40 m) height, close in
+
+release_base:
+  target_in_base: [0.42, 0.0]
+  alternatives:
+    - [0.42, 0.04]
+    - [0.42, -0.04]
+    - [0.38, 0.0]
+    - [0.46, 0.0]
+    - [0.38, 0.05]
+    - [0.38, -0.05]
+  arc_back: 0.25                      # [m] diff drive: one waypoint at the arc's midpoint
+  drive_tol: [0.04, 3.0]
+
+release:
+  search:
+    azimuth_deg: [0, -10, 10, -20]
+    tilt_deg: [0, 15, 30]
+    roll: [up, down]
+  clearance: 0.05                     # [m] can base above the rim: TCP at about 0.52 m
+  grasp_height: 0.065
+  tcp_offset: 0.01
+
+head_aim:
+  pan_link: head_yaw_link
+  tilt_origin: [0.0, 0.0405]          # [m] pitch joint in the yaw link (forward, up), from URDF
+  cam_height: 0.133                   # [m] colour camera above the pitch joint, from URDF
+  tilt_sign: -1.0                     # positive pitch looks down on this robot
+
+budgets:
+  drive: 40.0                         # 0.3 m/s base, turns in place
+  carry: 35.0

@@ -1,0 +1,134 @@
+# SOBIT LIGHT in Isaac Sim 6.1: robot, MoveIt and controller names, presets, scaling defaults.
+# Single 6-DoF arm, no lift, Kachaka diff-drive base. Bring up with enable_tf_prefix:=false.
+moveit:
+  namespace: /sobit_light
+  planning_frame: odom
+  base_frame: base_footprint
+  base_joint: virtual_base_joint    # planar virtual joint (odom -> base_footprint)
+  limit_margin: 1.0e-5
+  pipeline: ompl
+  planner: RRTConnectkConfigDefault
+  planning_time: 2.0
+  planning_attempts: 2
+  planning_retries: 3
+  joint_tries: 3
+  velocity_scaling: 0.6
+  acceleration_scaling: 0.6
+  cartesian:
+    max_step: 0.005
+    min_fraction: 0.98
+    velocity_scaling: 0.6
+    acceleration_scaling: 0.6
+    retime_mode: service
+    tries: 3
+    search_tries: 1
+  ik_timeout: 0.05
+  search_ik_timeout: 0.02
+  retry_ik_timeout: 0.2
+
+arm:
+  groups:                       # no lift: the plain arm only
+    - {name: arm, controllers: [arm]}
+  tcp_link: hand_end_effector_link   # x approach, y finger line, z camera side (as SOBIT HOME)
+  shake:
+    group: arm
+    controller: arm
+    axis: [0.0, 0.0, 1.0]
+    amplitude: 0.03
+    frequency: 1.0
+    duration: 3.0
+  hand_root_link: arm_wrist_roll_link
+  link_padding: 0.010
+  padding_root_link: arm_elbow_pitch_link
+
+controllers:
+  arm:
+    action: /sobit_light/arm_position_controller/follow_joint_trajectory
+    joints: [arm_shoulder_roll_joint, arm_shoulder_pitch_joint, arm_elbow_pitch_joint,
+             arm_forearm_roll_joint, arm_wrist_pitch_joint, arm_wrist_roll_joint]
+    speed: 1.5
+    min_duration: 0.5
+  hand:
+    action: /sobit_light/hand_position_controller/follow_joint_trajectory
+    joints: [hand_joint]          # hand_sub_joint mirrors it, not commanded
+    speed: 0.1                    # [m/s] prismatic fingers
+    min_duration: 0.3
+  head:
+    action: /sobit_light/head_position_controller/follow_joint_trajectory
+    joints: [head_yaw_joint, head_pitch_joint]
+    speed: 2.0
+    min_duration: 0.3
+
+hand:
+  controller: hand
+  limit_margin: 1.0e-4
+  open:   {hand_joint: 0.0285}    # [m] limit 0.0290
+  closed: {hand_joint: -0.0175}   # [m] limit -0.0179
+  presets:
+    start: {hand_joint: 0.0285}
+
+# Start / reset posture per controller (joint order as in controllers.*.joints).
+# Arm folded up over the base: every arm link within 0.17 m of base_footprint (front 0.237 m),
+# hand at about 0.46 m; a forward tuck pushed the hand into the shelf before the base arrived.
+start_posture_sym:
+  head: [0.0, 0.3]                # yaw, pitch [rad] (positive pitch looks down)
+  arm: [0.0, -2.1, -1.5, 0.0, -1.6, 0.0]
+  hand: [0.0285]
+start_posture_tol:
+  head: 0.03
+  arm: 0.03
+  hand: 0.003
+start_posture:
+  head: [0.0, 0.3]
+  arm: [0.0, -2.1, -1.5, 0.0, -1.6, 0.0]
+
+base:                           # Kachaka diff drive via cmd_vel, closed loop on sim pose
+  kind: diff_drive
+  cmd_vel: /sobit_light/manual_control/cmd_vel   # vel_remap -> wheel_controller
+  drive_joints: [base_l_drive_wheel_joint, base_r_drive_wheel_joint]
+  rate: 25.0
+  max_lin: 0.3                  # [m/s]
+  min_lin: 0.01
+  lin_acc: 0.6
+  kp_lin: 2.0
+  max_ang: 0.8                  # [rad/s]
+  min_ang: 0.02
+  ang_acc: 1.5
+  kp_ang: 2.5
+  tol_xy: 0.015                 # [m] diff drive cannot correct sideways in place
+  tol_yaw_deg: 1.5
+  face_tol_deg: 3.0             # turn toward the point until within this, then drive
+  reverse_max: 0.8              # [m] points behind and closer than this are backed into
+  via_tol: 0.05                 # [m] arc waypoint reached
+  approach_radius: 0.10         # [m] inside it: no steering, straight to the point
+  final_min_lin: 0.03
+  final_min_ang: 0.08
+  hold_cycles: 3
+  timeout: 20.0
+  settle_s: 0.2
+  chassis_pose:
+    source: odometry_topic
+    topic: /sobit_light/isaac/ground_truth
+    child_frame: base_footprint
+    ref_file: /tmp/sobits_vla_scripted_chassis_ref_light.json
+    base_frame: base_footprint
+    link_frame: base_link
+    chassis_frame: base_link    # articulation root body
+
+cameras:
+  hand: /sobit_light/hand_camera/color/image_raw
+  head: /sobit_light/head_camera/color/image_raw
+
+recording:
+  collection_node: /sobit_light/vla_rosbag_collection
+  mirror_controllers: [head_position_controller, arm_position_controller, hand_position_controller]
+
+sim:
+  backend: isaac
+  service_namespace: ''
+  robot_entity: robot
+  guard_prefixes: [/sobit_light/Geometry/]
+  teleport_only: [/sobit_light/Geometry/base_footprint]
+  entities:
+    robot: {path: /sobit_light}
+    robot_body: {path: /sobit_light/Geometry/base_footprint}
