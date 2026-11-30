@@ -120,6 +120,8 @@ class StepLog:
         self.final_block_lift = 0.0
         self.max_robot_tilt = 0.0
         self.min_robot_z = float('inf')
+        # Over-threshold pose readings the fall check did not confirm (see TerminationLogic).
+        self.fall_readings_rejected = 0
         self.joint_path_length = 0.0
         self.max_joint_jerk = 0.0
         self.base_speed_sum = 0.0
@@ -374,6 +376,7 @@ class StepLog:
             'final_block_lift': round(self.final_block_lift, 4),
             'max_robot_tilt_rad': round(self.max_robot_tilt, 4),
             'max_robot_tilt_deg': round(math.degrees(self.max_robot_tilt), 2),
+            'fall_readings_rejected': self.fall_readings_rejected,
             'min_robot_z': (
                 round(self.min_robot_z, 4) if math.isfinite(self.min_robot_z) else None
             ),

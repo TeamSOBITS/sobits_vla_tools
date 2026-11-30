@@ -70,13 +70,30 @@ class ScenePoller:
         # model name -> pose dict; default reads Gazebo, an Isaac run injects its own.
         self._pose_fn = pose_fn or (lambda name: gz_get_pose_fast(self.world_name, name))
 
-        self.cached_robot_pose: Optional[Dict[str, float]] = None
+        self._robot_pose: Optional[Dict[str, float]] = None
+        # Bumped on every robot-pose write: the fall check counts distinct readings, not ticks.
+        self.robot_seq = 0
         self.cached_block_pose: Optional[Dict[str, float]] = None
         self.cached_goal_pose: Optional[Dict[str, float]] = None
         self.lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._goal_thread: Optional[threading.Thread] = None
+
+    @property
+    def cached_robot_pose(self) -> Optional[Dict[str, float]]:
+        """Latest robot pose; every write bumps robot_seq."""
+        return self._robot_pose
+
+    @cached_robot_pose.setter
+    def cached_robot_pose(self, value: Optional[Dict[str, float]]) -> None:
+        self._robot_pose = value
+        self.robot_seq += 1
+
+    def read_robot_seq(self) -> int:
+        """Count of robot-pose writes so far; the fall check confirms on new readings only."""
+        with self.lock:
+            return self.robot_seq
 
     def start(self) -> None:
         if not self.sim_enabled:

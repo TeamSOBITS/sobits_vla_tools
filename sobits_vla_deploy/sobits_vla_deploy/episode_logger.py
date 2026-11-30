@@ -162,6 +162,7 @@ class EpisodeLogger:
         sim_enabled: bool = True,
         joint_groups: Optional[Dict[str, List[str]]] = None,
         pose_fn: Optional[Any] = None,
+        fall_confirm_readings: int = 2,
     ) -> None:
         # model name -> {x, y, z, roll, pitch, yaw}; None reads Gazebo (gz_get_pose).
         self._pose_fn = pose_fn
@@ -197,6 +198,7 @@ class EpisodeLogger:
             drop_abort_z_max_m=drop_abort_z_max_m,
             lift_hold_s=lift_hold_s,
             grasp_radius_m=grasp_radius_m,
+            fall_confirm_readings=fall_confirm_readings,
         )
 
         if self.enabled:

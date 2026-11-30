@@ -540,14 +540,38 @@ class TestEvaluateTerminationPick:
     def test_fallen_by_tilt(self, tmp_path):
         logger = _make_logger(tmp_path)
         _set_poses(logger, robot=_pose(z=0.0, roll=0.7))  # > 30 deg (0.524 rad)
-        outcome = logger.evaluate_termination(elapsed_sim_s=1.0)
-        assert outcome == 'fallen'
+        assert logger.evaluate_termination(elapsed_sim_s=1.0) is None  # one reading: unconfirmed
+        _set_poses(logger, robot=_pose(z=0.0, roll=0.75))
+        assert logger.evaluate_termination(elapsed_sim_s=1.2) == 'fallen'
+        assert logger._log.max_robot_tilt == pytest.approx(0.75)
 
     def test_fallen_by_z_drop(self, tmp_path):
         logger = _make_logger(tmp_path)
         _set_poses(logger, robot=_pose(z=-0.20))  # drop 0.20 > fall_z_drop_m 0.15
-        outcome = logger.evaluate_termination(elapsed_sim_s=1.0)
-        assert outcome == 'fallen'
+        assert logger.evaluate_termination(elapsed_sim_s=1.0) is None
+        _set_poses(logger, robot=_pose(z=-0.25))
+        assert logger.evaluate_termination(elapsed_sim_s=1.2) == 'fallen'
+
+    def test_fall_counts_readings_not_ticks(self, tmp_path):
+        logger = _make_logger(tmp_path)
+        _set_poses(logger, robot=_pose(roll=0.7))
+        for k in range(5):  # the control loop re-reads the same cached pose every tick
+            assert logger.evaluate_termination(elapsed_sim_s=1.0 + 0.05 * k) is None
+
+    def test_single_tilt_spike_is_rejected_and_counted(self, tmp_path):
+        logger = _make_logger(tmp_path)
+        _set_poses(logger, robot=_pose(roll=2.666))  # 152.8 deg on a standing robot (T0b ep 26)
+        assert logger.evaluate_termination(elapsed_sim_s=0.3) is None
+        _set_poses(logger, robot=_pose())
+        assert logger.evaluate_termination(elapsed_sim_s=0.5) is None
+        assert logger._log.fall_readings_rejected == 1
+        assert logger._log.max_robot_tilt < 0.1  # the spike does not reach the summary
+        assert logger._log._build_summary('timeout', 1.0)['fall_readings_rejected'] == 1
+
+    def test_fall_confirm_one_restores_single_reading_rule(self, tmp_path):
+        logger = _make_logger(tmp_path, fall_confirm_readings=1)
+        _set_poses(logger, robot=_pose(roll=0.7))
+        assert logger.evaluate_termination(elapsed_sim_s=1.0) == 'fallen'
 
     def test_no_cached_poses_no_crash(self, tmp_path):
         logger = _make_logger(tmp_path)

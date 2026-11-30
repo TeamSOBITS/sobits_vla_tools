@@ -57,6 +57,7 @@ class TerminationLogic:
         drop_abort_z_max_m: float,
         lift_hold_s: float = 0.0,
         grasp_radius_m: float = 0.0,
+        fall_confirm_readings: int = 2,
     ) -> None:
         self._scene = scene_probe
         self._log = step_log
@@ -78,6 +79,9 @@ class TerminationLogic:
         # Pick mode: a lift counts only while the object is within this distance of the EE
         # (0 = no check). An orange riding on the closed fingers scored success_lift.
         self._grasp_radius_m = grasp_radius_m
+        # A fall must hold on this many consecutive distinct pose readings: single readings of
+        # 140-153 deg tilt on a standing robot ended 10 of 4102 Gazebo episodes at 0.2-1.2 s.
+        self._fall_confirm = max(1, int(fall_confirm_readings))
         self.reset_episode_state()
 
     def reset_episode_state(self) -> None:
@@ -87,6 +91,9 @@ class TerminationLogic:
         self._dropped_since: Optional[float] = None
         self._lifted = False
         self._lift_above_since: Optional[float] = None
+        self._fall_streak = 0
+        self._fall_seq = -1
+        self._fall_pending_tilt = 0.0
 
     def evaluate(
         self, elapsed_sim_s: float, baseline_block_z: float, baseline_robot_z: float,
@@ -108,7 +115,8 @@ class TerminationLogic:
             if outcome is not None:
                 return outcome
 
-        if robot_pose is not None and self._evaluate_fall(robot_pose, baseline_robot_z):
+        if robot_pose is not None and self._evaluate_fall(
+                robot_pose, baseline_robot_z, self._scene.read_robot_seq()):
             return 'fallen'
 
         if elapsed_sim_s >= self._episode_timeout_s:
@@ -183,11 +191,22 @@ class TerminationLogic:
                 self._dropped_since = None
         return None
 
-    def _evaluate_fall(self, robot_pose, baseline_robot_z) -> bool:
+    def _evaluate_fall(self, robot_pose, baseline_robot_z, seq: int = 0) -> bool:
         tilt = max(abs(robot_pose['roll']), abs(robot_pose['pitch']))
         z_drop = baseline_robot_z - robot_pose['z']
-        if tilt > self._log.max_robot_tilt:
-            self._log.max_robot_tilt = tilt
-        if robot_pose['z'] < self._log.min_robot_z:
-            self._log.min_robot_z = robot_pose['z']
-        return tilt > self._tilt_rad or z_drop > self._fall_z_drop_m
+        if not (tilt > self._tilt_rad or z_drop > self._fall_z_drop_m):
+            if self._fall_streak:
+                self._log.fall_readings_rejected += self._fall_streak
+            self._fall_streak, self._fall_pending_tilt = 0, 0.0
+            self._log.max_robot_tilt = max(self._log.max_robot_tilt, tilt)
+            self._log.min_robot_z = min(self._log.min_robot_z, robot_pose['z'])
+            return False
+        if seq != self._fall_seq:  # evaluate runs every tick; count each new reading once
+            self._fall_seq = seq
+            self._fall_streak += 1
+            self._fall_pending_tilt = max(self._fall_pending_tilt, tilt)
+        if self._fall_streak < self._fall_confirm:
+            return False
+        self._log.max_robot_tilt = max(self._log.max_robot_tilt, self._fall_pending_tilt)
+        self._log.min_robot_z = min(self._log.min_robot_z, robot_pose['z'])
+        return True
