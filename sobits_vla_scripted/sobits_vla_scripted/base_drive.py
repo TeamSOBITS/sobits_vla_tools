@@ -25,7 +25,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Holonomic base moves through cmd_vel, closed loop on the simulator ground-truth pose."""
+"""Base moves through cmd_vel (holonomic or diff drive), closed loop on ground truth."""
 
 from __future__ import annotations
 
@@ -399,3 +399,147 @@ class BaseDriver:
         out['err_xy'] = round(float(np.linalg.norm(T[:2, 3] - goal[:2, 3])), 4)
         out['err_yaw_deg'] = round(math.degrees(angle_diff(yaw_of(goal), yaw_of(T))), 2)
         return out
+
+
+def diff_heading(dx: float, dy: float, yaw: float, reverse_max: float) -> tuple:
+    """
+    (heading to hold, direction +1/-1) to drive a diff-drive base along (dx, dy) in world.
+
+    Backing up is chosen when the point is behind and closer than reverse_max: no U-turn
+    in front of the shelf.
+    """
+    bearing = math.atan2(dy, dx)
+    if math.hypot(dx, dy) <= reverse_max and abs(angle_diff(bearing, yaw)) > math.pi / 2:
+        return bearing + math.pi, -1.0
+    return bearing, 1.0
+
+
+class DiffDriveDriver(BaseDriver):
+    """
+    Drive a differential base (vx, wz only): face the point, drive straight, turn to the yaw.
+
+    A via point (the holonomic arc's control point) becomes one intermediate waypoint at the
+    arc's midpoint. base: kind diff_drive, reverse_max, face_tol_deg, via_tol.
+    """
+
+    def straighten(self) -> dict:
+        return {'ok': True, 'wall_s': 0.0, 'angles': []}
+
+    def steer_angles(self) -> list:
+        return []
+
+    def drive_to(self, goal: np.ndarray, tol: Optional[Sequence[float]] = None,
+                 via: Optional[np.ndarray] = None) -> Dict[str, float]:
+        c = dict(self.cfg)
+        if tol is not None:
+            c['tol_xy'], c['tol_yaw_deg'] = tol
+        t0 = self.sn.now()
+        legs, out = [], {'ok': True, 'stages': [], 'peak_lin': 0.0}
+        if via is not None:
+            p0, p2 = self.pose_fn()[:2, 3], goal[:2, 3]
+            mid = 0.25 * p0 + 0.5 * np.asarray(via[:2]) + 0.25 * p2
+            legs.append((mid, None, float(c.get('via_tol', 0.05))))
+        legs.append((goal[:2, 3], yaw_of(goal), float(c['tol_xy'])))
+        self._driving = True
+        try:
+            for xy, gyaw, tol_xy in legs:
+                res = self._leg(c, np.asarray(xy, dtype=float), gyaw, tol_xy, t0)
+                out['stages'] += res['stages']
+                out['peak_lin'] = max(out['peak_lin'], res['peak'])
+                if not res['ok']:
+                    out['ok'] = False
+                    out['trace_t_stage_ex_ey_eyaw_cmd'] = res['trace']
+                    break
+        finally:
+            self._driving = False
+        self.stop()
+        out['drive_s'] = round(self.sn.now() - t0, 3)
+        self.sn.sleep(float(c.get('settle_s', 0.2)))
+        return self.error(goal, out)
+
+    def _leg(self, c: dict, xy: np.ndarray, gyaw: Optional[float], tol_xy: float,
+             t0: float) -> dict:
+        """One closed-loop leg; gyaw None: position only (waypoint)."""
+        dt = 1.0 / float(c['rate'])
+        vmax, wmax = float(c['max_lin']), float(c['max_ang'])
+        acc, wacc = float(c['lin_acc']), float(c['ang_acc'])
+        tol_yaw = math.radians(float(c['tol_yaw_deg']))
+        face_tol = math.radians(float(c.get('face_tol_deg', 3.0)))
+        rev = float(c.get('reverse_max', 0.8))
+        stage, held, cycle, peak = 'face', 0, 0, 0.0
+        heading, sgn = 0.0, 1.0
+        v = w = 0.0
+        stages, trace = [], []
+        while self.sn.now() - t0 < float(c['timeout']):
+            T = self.pose_fn()
+            yaw = yaw_of(T)
+            dw = xy - T[:2, 3]
+            d = float(np.hypot(*dw))
+            eyaw = angle_diff(gyaw, yaw) if gyaw is not None else 0.0
+            # Turning in place shifts the base a little: once at the point, 2x tol_xy holds.
+            band = 2.0 * tol_xy if stage == 'rotate' else tol_xy
+            if d < band and abs(eyaw) < tol_yaw:
+                held += 1
+                v_want = w_want = 0.0
+                if held >= int(c['hold_cycles']):
+                    return {'ok': True, 'stages': stages, 'peak': peak, 'trace': trace}
+            else:
+                held = 0
+                if d < band:
+                    stage = 'rotate'
+                elif stage == 'rotate':
+                    stage = 'face'
+                if stage == 'face':
+                    heading, sgn = diff_heading(dw[0], dw[1], yaw, rev)
+                    if abs(angle_diff(heading, yaw)) < face_tol:
+                        stage = 'drive'
+                if stages == [] or stages[-1][1] != stage:
+                    stages.append([round(self.sn.now() - t0, 2), stage])
+                if stage == 'face':
+                    e = angle_diff(heading, yaw)
+                    v_want, w_want = 0.0, self._turn(c, e, wmax, wacc)
+                elif stage == 'drive':
+                    along = sgn * (math.cos(yaw) * dw[0] + math.sin(yaw) * dw[1])
+                    if along <= 0.5 * tol_xy:      # passed or reached the point on this line
+                        stage, v_want, w_want = 'face', 0.0, 0.0
+                    else:
+                        sp = min(vmax, float(c['kp_lin']) * along, math.sqrt(2.0 * acc * along))
+                        v_want = sgn * max(sp, float(c['final_min_lin']))
+                        # Steer onto the bearing while far; hold the heading near the point.
+                        if d > float(c.get('approach_radius', 0.10)):
+                            heading, _ = diff_heading(dw[0], dw[1], yaw, rev if sgn < 0 else 0.0)
+                            w_want = float(np.clip(float(c['kp_ang']) * angle_diff(heading, yaw),
+                                                   -wmax, wmax))
+                        else:
+                            w_want = 0.0
+                else:   # rotate to the goal yaw in place
+                    v_want, w_want = 0.0, self._turn(c, eyaw, wmax, wacc)
+            v += float(np.clip(v_want - v, -acc * dt, acc * dt))
+            w += float(np.clip(w_want - w, -wacc * dt, wacc * dt))
+            peak = max(peak, abs(v))
+            self.publish(v, 0.0, w)
+            cycle += 1
+            if cycle % 5 == 0:
+                trace = (trace + [[round(self.sn.now() - t0, 2), stage[0], round(float(dw[0]), 4),
+                                   round(float(dw[1]), 4), round(math.degrees(eyaw), 2),
+                                   round(v, 3), round(w, 3)]])[-30:]
+            self.sn.sleep(dt)
+        return {'ok': False, 'stages': stages, 'peak': peak, 'trace': trace}
+
+    @staticmethod
+    def _turn(c: dict, e: float, wmax: float, wacc: float) -> float:
+        """Turn rate for a heading error: trapezoid-like, at least final_min_ang."""
+        if abs(e) < 1e-4:
+            return 0.0
+        w = min(wmax, float(c['kp_ang']) * abs(e), math.sqrt(2.0 * wacc * abs(e)))
+        return math.copysign(max(w, float(c['final_min_ang'])), e)
+
+
+def make_driver(sn, pose_fn: Callable[[], np.ndarray], cfg: dict, moveit) -> BaseDriver:
+    """BaseDriver for base.kind: holonomic (default, swerve) or diff_drive."""
+    kind = cfg.get('kind', 'holonomic')
+    if kind == 'diff_drive':
+        return DiffDriveDriver(sn, pose_fn, cfg, moveit)
+    if kind != 'holonomic':
+        raise ValueError('unknown base.kind {!r}'.format(kind))
+    return BaseDriver(sn, pose_fn, cfg, moveit)

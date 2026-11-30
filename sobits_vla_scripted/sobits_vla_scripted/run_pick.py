@@ -57,7 +57,7 @@ from sensor_msgs.msg import Image
 from tf2_ros import Buffer, TransformListener
 import yaml
 
-from .base_drive import BaseDriver, ChassisPose
+from .base_drive import ChassisPose, make_driver
 from .moveit_client import MoveItClient
 from .pick_place_task import PickPlaceTask
 from .robot_io import RobotIO
@@ -258,7 +258,7 @@ class Runner:
         self.driver, self.chassis = None, None
         if 'base' in self.rc:
             self.chassis = ChassisPose(self.sn, self.rc['base']['chassis_pose'])
-            self.driver = BaseDriver(self.sn, self.chassis.pose, self.rc['base'], self.mc)
+            self.driver = make_driver(self.sn, self.chassis.pose, self.rc['base'], self.mc)
         self.task = PickPlaceTask(self.sn, self.mc, self.io, self.sim, self.tf, self.rc, self.tc,
                                   self.driver)
         self.cams = CameraGrabber(self.sn, self.rc.get('cameras', {}))
