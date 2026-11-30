@@ -123,3 +123,26 @@ def test_base_back_keeps_heading():
     B = PickPlaceTask.base_back(T, 0.2)
     np.testing.assert_allclose(B[:3, 3], [1.0, 2.2, 0.0], atol=1e-9)   # facing -y: back is +y
     assert math.isclose(yaw_of(B), -math.pi / 2)
+
+
+def test_off_limits_rejects_flipped_wrist():
+    """A solution with a joint at its limit is rejected only when a margin is configured."""
+    class _Urdf:
+        limits = {'roll': (-math.pi, math.pi), 'pitch': (-2.45, 1.46)}
+
+    class _Mc:
+        urdf = _Urdf()
+
+    class _Task:
+        mc = _Mc()
+        rc = {'arm': {'ik_limit_margin': 0.15}}
+
+        def _group_joints(self, group):
+            return ['roll', 'pitch']
+    t = _Task()
+    flipped = {'roll': -3.14, 'pitch': -0.67}
+    normal = {'roll': 0.0, 'pitch': -2.31}     # shoulder near its limit: not a full-turn joint
+    assert not PickPlaceTask.off_limits(t, flipped, 'arm')
+    assert PickPlaceTask.off_limits(t, normal, 'arm')
+    t.rc = {'arm': {}}
+    assert PickPlaceTask.off_limits(t, flipped, 'arm')

@@ -358,6 +358,24 @@ class PickPlaceTask:
             self._centers[name] = (np.asarray(lo[:2]) + np.asarray(hi[:2])) / 2.0
         return self._centers[name]
 
+    def off_limits(self, sol: Dict[str, float], group: str) -> bool:
+        """
+        No full-turn group joint (range >= 2 pi) within arm.ik_limit_margin of its limit.
+
+        KDL also returns flipped wrists (SOBIT LIGHT: forearm roll at +-pi) that reach the same
+        pose but leave no room for the Cartesian lift after it. Joints with a shorter range sit
+        near their limits in normal reaches (SOBIT LIGHT shoulder pitch). No margin: True.
+        """
+        m = float(self.rc['arm'].get('ik_limit_margin', 0.0))
+        if m <= 0.0:
+            return True
+        for j in self._group_joints(group):
+            lim = self.mc.urdf.limits.get(j)
+            if lim and j in sol and lim[1] - lim[0] >= 2 * math.pi - 1e-3 and \
+                    not lim[0] + m <= sol[j] <= lim[1] - m:
+                return False
+        return True
+
     @staticmethod
     def base_back(T_base: np.ndarray, dist: float) -> np.ndarray:
         """Base pose dist behind T_base along its own x (heading kept)."""
@@ -656,6 +674,9 @@ class PickPlaceTask:
                                          timeout_s=timeout, base=pb)
                 if sol is None:
                     rj['pregrasp_ik'] = rj.get('pregrasp_ik', 0) + 1
+                    continue
+                if not self.off_limits(sol, group):
+                    rj['ik_at_limit'] = rj.get('ik_at_limit', 0) + 1
                     continue
                 names = [n for n in sol if n in self._group_joints(group)]
                 v.group, v.extra = group, dict(extra)
