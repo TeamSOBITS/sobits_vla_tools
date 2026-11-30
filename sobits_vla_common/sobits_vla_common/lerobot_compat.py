@@ -54,6 +54,9 @@ _pi0fast_peft_targets_patched = False
 _pi05_from_pretrained_patched = False
 _vla_jepa_image_resize_patched = False
 _ee_relative_registered = False
+_pin_padded_action_dims_patched = False
+# E0: pin padded action dims at inference (env SOBITS_PIN_PAD_DIMS=1); settable at runtime for A/B.
+PIN_PAD_DIMS = False
 
 _EE_WRAPPED = '_sobits_ee_relative_wrapped'
 
@@ -605,6 +608,56 @@ def install_ee_relative_training(spec: dict) -> None:
     lt.make_pre_post_processors = make_pre_post_processors
 
 
+def _patch_pin_padded_action_dims() -> None:
+    """
+    Keep pi0/pi05 padded action dims on their training path x_pad = t * noise while sampling.
+
+    The flow loss ignores dims past the real action dim (lerobot#5335), so their velocity is
+    untrained and Euler drifts them off-distribution into action_in_proj. Here v_pad = x_pad / t.
+    """
+    global _pin_padded_action_dims_patched, PIN_PAD_DIMS
+    import os
+    PIN_PAD_DIMS = PIN_PAD_DIMS or os.environ.get('SOBITS_PIN_PAD_DIMS', '0') == '1'
+    if _pin_padded_action_dims_patched:
+        return
+    import contextvars
+
+    import torch
+    from lerobot.policies.pi0 import modeling_pi0 as m0
+    from lerobot.policies.pi05 import modeling_pi05 as m5
+
+    real_dim = contextvars.ContextVar('sobits_real_action_dim', default=None)
+
+    def wrap_euler(orig_euler):
+        def euler_integrate(denoise_fn, noise, num_steps, **kwargs):
+            d = real_dim.get()
+            if not PIN_PAD_DIMS or d is None or d >= noise.shape[-1]:
+                return orig_euler(denoise_fn, noise, num_steps, **kwargs)
+
+            def pinned(x_t, t):
+                v = denoise_fn(x_t, t)
+                tt = t.to(x_t.dtype).reshape(-1, *([1] * (x_t.ndim - 1)))
+                return torch.cat([v[..., :d], (x_t[..., d:] / tt).to(v.dtype)], dim=-1)
+            return orig_euler(pinned, noise, num_steps, **kwargs)
+        return euler_integrate
+
+    def wrap_sample(orig_sample):
+        def sample_actions(self, *args, **kwargs):
+            feat = (getattr(self.config, 'output_features', None) or {}).get('action')
+            token = real_dim.set(int(feat.shape[0]) if feat is not None else None)
+            try:
+                return orig_sample(self, *args, **kwargs)
+            finally:
+                real_dim.reset(token)
+        return sample_actions
+
+    for mod, cls in ((m0, m0.PI0Pytorch), (m5, m5.PI05Pytorch)):
+        mod.euler_integrate = wrap_euler(mod.euler_integrate)
+        cls.sample_actions = wrap_sample(cls.sample_actions)
+    _pin_padded_action_dims_patched = True
+    logger.info('pin padded action dims: patch installed, active=%s', PIN_PAD_DIMS)
+
+
 def apply_training_patches() -> None:
     _patch_bool_quantile_normalization()
     _patch_pi05_action_dim_padding()
@@ -620,3 +673,4 @@ def apply_deploy_patches() -> None:
     _patch_pi05_from_pretrained()
     _patch_vla_jepa_image_resize()
     _register_ee_relative_steps()
+    _patch_pin_padded_action_dims()
