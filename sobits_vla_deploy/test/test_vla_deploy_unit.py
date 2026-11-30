@@ -809,10 +809,12 @@ class _StubObsBuilder:
 class _StubServoTargets:
     def __init__(self):
         self.engage_calls = []
+        self.engage_stamps = []
         self.disable_calls = 0
 
-    def engage(self, state_vector):
+    def engage(self, state_vector, now_msg=None):
         self.engage_calls.append(state_vector)
+        self.engage_stamps.append(now_msg)
         return bool(state_vector)
 
     def disable_tracking(self):
@@ -830,6 +832,19 @@ class _StubNode:
 
     def get_logger(self):
         return self._logger
+
+    def get_clock(self):
+        return _StubClock()
+
+
+class _StubClock:
+    """Clock whose now().to_msg() is a fixed marker."""
+
+    def now(self):
+        return self
+
+    def to_msg(self):
+        return 'now'
 
 
 class TestRefreshAndEngageServo:
@@ -855,6 +870,7 @@ class TestRefreshAndEngageServo:
         LeRobotDeployNode._refresh_and_engage_servo(node)
 
         assert servo_targets.engage_calls == [state]
+        assert servo_targets.engage_stamps == ['now']  # the seed is broadcast as the target
         assert servo_targets.disable_calls == 0
 
 
