@@ -871,3 +871,35 @@ class TestPublishServoStep:
 
         assert obs_builder.refresh_calls == 1
         assert servo_targets.calls == [({'ee.right.y': 0.3}, 'now', {'ee.right.y': 0.1})]
+
+
+class TestLoggedEeSpec:
+    """logging.ee_name picks the arm the step log (and grasp_radius_m) follows."""
+
+    @staticmethod
+    def _node(name):
+        from types import SimpleNamespace
+        warnings = []
+        specs = [SimpleNamespace(name='left', source_frame='hand_left_end_effector_link'),
+                 SimpleNamespace(name='right', source_frame='hand_right_end_effector_link')]
+        logger = SimpleNamespace(warn=lambda msg, **kw: warnings.append(msg))
+        node = SimpleNamespace(_ee_poses=specs, _log_ee_name=name, get_logger=lambda: logger)
+        return node, warnings
+
+    def test_default_is_first_arm(self):
+        node, warnings = self._node('')
+        assert LeRobotDeployNode._logged_ee_spec(node).name == 'left' and not warnings
+
+    def test_named_arm(self):
+        node, _ = self._node('right')
+        spec = LeRobotDeployNode._logged_ee_spec(node)
+        assert spec.source_frame == 'hand_right_end_effector_link'
+
+    def test_unknown_name_warns_and_falls_back(self):
+        node, warnings = self._node('middle')
+        assert LeRobotDeployNode._logged_ee_spec(node).name == 'left' and warnings
+
+    def test_no_ee_poses(self):
+        node, _ = self._node('right')
+        node._ee_poses = []
+        assert LeRobotDeployNode._logged_ee_spec(node) is None

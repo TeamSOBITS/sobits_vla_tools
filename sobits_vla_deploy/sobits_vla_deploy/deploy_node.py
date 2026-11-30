@@ -156,6 +156,8 @@ _SCHEMA = {
         # Frame the logged EE pose is measured in: the robot's world-pose
         # frame, so the logger can compose ee_pose into world coordinates.
         'ee_frame': P('base_footprint'),
+        # Descriptor ee[].name logged (and scored by grasp_radius_m); '' = the first arm.
+        'ee_name': P(''),
         'scene_config': P(''),
         'scene_preset': P('default'),
         # Pose source for scoring: gz (CLI) or isaac (simulation_interfaces).
@@ -733,6 +735,7 @@ class LeRobotDeployNode(Node):
         self._logging_enabled = bool(params.logging.enabled)
         self._log_dir = str(params.logging.log_dir)
         self._log_ee_frame = str(params.logging.ee_frame)
+        self._log_ee_name = str(params.logging.ee_name)
         self._log_tilt_deg = float(params.task.common.tilt_threshold_deg)
         self._episode_timeout_s = float(params.task.common.episode_timeout_s)
         self._success_settle_s = float(params.task.common.success_settle_s)
@@ -1473,13 +1476,13 @@ class LeRobotDeployNode(Node):
             'y': float(step.get('y.vel', 0.0)) if step else 0.0,
             'theta': float(step.get('theta.vel', 0.0)) if step else 0.0,
         }
-        # Logger takes one EE pose (the descriptor's first arm), in the base
-        # frame rather than the descriptor's reference_frame (body_lift_link).
+        # Logger takes one EE pose (logging.ee_name, else the descriptor's first arm), in the
+        # base frame rather than the descriptor's reference_frame (body_lift_link).
         ee = None
-        if self._ee_poses:
-            first = self._ee_poses[0]
+        spec = self._logged_ee_spec()
+        if spec is not None:
             ee = self._obs_builder.get_ee_pose(
-                self._tf_buffer, self._log_ee_frame, first.source_frame
+                self._tf_buffer, self._log_ee_frame, spec.source_frame
             )
         self._episode_logger.log_step(
             joints=log_joints,
@@ -1487,6 +1490,20 @@ class LeRobotDeployNode(Node):
             ee_pose=ee.tolist() if ee is not None else None,
             joints_measured=log_joints_measured,
         )
+
+    def _logged_ee_spec(self):
+        """EE pose spec the step log follows: logging.ee_name, else the first arm."""
+        if not self._ee_poses:
+            return None
+        for spec in self._ee_poses:
+            if spec.name == self._log_ee_name:
+                return spec
+        if self._log_ee_name:
+            self.get_logger().warn(
+                f'logging.ee_name {self._log_ee_name!r} not in the descriptor ee poses '
+                f'{[e.name for e in self._ee_poses]} -- logging {self._ee_poses[0].name!r}.',
+                throttle_duration_sec=30.0)
+        return self._ee_poses[0]
 
 
 def main(args: Optional[List[str]] = None) -> None:
