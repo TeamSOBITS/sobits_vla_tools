@@ -10,7 +10,7 @@ moveit:
   planner: RRTConnectkConfigDefault
   planning_time: 2.0
   planning_attempts: 2
-  planning_retries: 3
+  planning_retries: 6           # folded-arm RRT paths can graze speaker_base_link: replan
   joint_tries: 3
   velocity_scaling: 0.6
   acceleration_scaling: 0.6
@@ -30,6 +30,9 @@ arm:
   groups:                       # no lift: the plain arm only
     - {name: arm, controllers: [arm]}
   tcp_link: hand_end_effector_link   # x approach, y finger line, z camera side (as SOBIT HOME)
+  # [rad] pregrasp IK with a full-turn joint (roll) this close to its limit is rejected: KDL also
+  # returns a flipped wrist (forearm roll at +-pi) whose Cartesian lift then fails at the limit.
+  ik_limit_margin: 0.15
   shake:
     group: arm
     controller: arm
@@ -100,6 +103,8 @@ base:                           # Kachaka diff drive via cmd_vel, closed loop on
   face_tol_deg: 3.0             # turn toward the point until within this, then drive
   reverse_max: 0.8              # [m] points behind and closer than this are backed into
   via_tol: 0.05                 # [m] arc waypoint reached
+  approach_line: 0.30           # [m] goals are entered straight along their heading: no turn at the bin
+  stall_s: 2.0                  # [s] commanded but not moving this long ends the move
   approach_radius: 0.10         # [m] inside it: no steering, straight to the point
   final_min_lin: 0.03
   final_min_ang: 0.08

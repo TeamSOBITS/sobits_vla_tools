@@ -77,4 +77,8 @@ head_aim:
 
 budgets:
   drive: 40.0                         # 0.3 m/s base, turns in place
+  pregrasp: 10.0                      # unfolding from the tuck: trajectories up to ~6.5 s
   carry: 35.0
+
+robot_start:
+  back_off: 0.30                      # [m] base backs out before the reset folds an unfolded arm
