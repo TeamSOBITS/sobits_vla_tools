@@ -733,10 +733,20 @@ class PickPlaceTask:
         return best
 
     def _joint_plan(self, group: str, goal: Dict[str, float], start=None, good_s: float = 1e9):
-        """plan_joints up to moveit.joint_tries times (RRT paths vary): as _cart, fastest wins."""
+        """
+        plan_joints up to moveit.joint_tries times (RRT paths vary): as _cart, fastest wins.
+
+        Task joint_move {max_s, tries}: more tries until a path of at most max_s is found; a
+        longer one (RRT detour, long arm rotation) is rejected.
+        """
         m = self.rc['moveit']
+        jm = self.tc.get('joint_move', {})
+        max_s = float(jm.get('max_s', 1e9))
+        tries = max(int(m.get('planning_retries', 1)), int(m.get('joint_tries', 1)),
+                    int(jm.get('tries', 1)))
+        good_s = min(good_s, max_s)
         best = None
-        for _ in range(max(int(m.get('planning_retries', 1)), int(m.get('joint_tries', 1)))):
+        for _ in range(tries):
             res = self.mc.plan_joints(group, goal, start=start, pipeline=m['pipeline'],
                                       planner=m['planner'], vel=m['velocity_scaling'],
                                       acc=m['acceleration_scaling'],
@@ -744,8 +754,11 @@ class PickPlaceTask:
                                       attempts=m['planning_attempts'])
             if best is None or (res.ok and (not best.ok or res.duration < best.duration)):
                 best = res
-            if res.ok and (res.duration <= good_s or int(m.get('joint_tries', 1)) <= 1):
+            if res.ok and (res.duration <= good_s or tries <= 1):
                 break
+        if best is not None and best.ok and best.duration > max_s:
+            best.ok = False
+            best.error = 'path {:.2f} s > joint_move.max_s {}'.format(best.duration, max_s)
         return best
 
     def _exec_cartesian(self, group: str, target: np.ndarray, start,
