@@ -12,9 +12,8 @@ import json
 from pathlib import Path
 import sys
 
-from lerobot.datasets.aggregate import aggregate_datasets
-from lerobot.datasets.compute_stats import aggregate_feature_stats
 import numpy as np
+from sobits_vla_common.lerobot_adapter import aggregate_datasets, aggregate_feature_stats
 from sobits_vla_common.quantile_stats import recompute_dataset_quantiles
 
 

@@ -492,7 +492,7 @@ class InferenceEngine:
         if not hasattr(self, '_rel_rtc_steps'):
             self._rel_rtc_steps = None
             try:
-                from lerobot.processor import (
+                from sobits_vla_common.lerobot_adapter import (
                     NormalizerProcessorStep, RelativeActionsProcessorStep,
                     UnnormalizerProcessorStep)
                 pre = getattr(self.preprocessor, 'steps', None) or []
@@ -516,7 +516,7 @@ class InferenceEngine:
         The leftover is normalized and relative to the state of the inference that produced it;
         a new chunk is relative to the current state, so RTC must compare like with like.
         """
-        from lerobot.processor import (
+        from sobits_vla_common.lerobot_adapter import (
             TransitionKey, create_transition, to_absolute_actions, to_relative_actions)
         rel, norm, unnorm = rel_steps
         state_new = rel.get_cached_state()

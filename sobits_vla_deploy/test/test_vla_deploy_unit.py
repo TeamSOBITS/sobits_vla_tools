@@ -182,7 +182,7 @@ class TestRtcRelativeReanchor:
     def test_prefix_moves_to_new_anchor(self):
         import torch
         rp = pytest.importorskip('lerobot.processor')
-        from lerobot.processor import TransitionKey
+        from sobits_vla_common.lerobot_adapter import TransitionKey
 
         def _scale(k):  # stand-in for a linear (un)normalizer
             return lambda t: {**t, TransitionKey.ACTION: t[TransitionKey.ACTION] * k}
