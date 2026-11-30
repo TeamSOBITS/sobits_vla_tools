@@ -355,6 +355,23 @@ class PickPlaceTask:
             self._centers[name] = (np.asarray(lo[:2]) + np.asarray(hi[:2])) / 2.0
         return self._centers[name]
 
+    @staticmethod
+    def base_back(T_base: np.ndarray, dist: float) -> np.ndarray:
+        """Base pose dist behind T_base along its own x (heading kept)."""
+        return T_base @ make_T((-float(dist), 0.0, 0.0))
+
+    def retreat_base(self, dist: float) -> dict:
+        """Back the base straight out by dist (arm and grip held); re-place the obstacles."""
+        if self.driver is None:
+            raise PhaseFailure('other', 'grasp.retreat_by_base without a base driver')
+        res = self.driver.drive_to(self.base_back(self.robot_pose(), dist),
+                                   self.tc['grasp'].get('retreat_drive_tol'))
+        info = {k: res[k] for k in ('ok', 'err_xy', 'err_yaw_deg', 'drive_s')}
+        info.update(self.refresh_obstacles())
+        if not res['ok']:
+            raise PhaseFailure('timeout', 'base retreat did not converge: {}'.format(res))
+        return info
+
     def retreat_dist(self, v: 'GraspVariant', T_lifted: np.ndarray) -> float:
         """
         grasp.retreat, or longer: until the TCP is outside the support's bounds box along the
@@ -820,9 +837,20 @@ class PickPlaceTask:
             limit = float(self.tc.get('budgets', {}).get('retreat', 1e9)) - float(
                 g.get('retreat_margin_s', 0.0)) - (
                 float(g.get('search_slack_s', 0.0)) if base is not None else 0.0)
-            res = self._exec_cartesian(v.group, back, state(lifted), limit, search=base is not None)
-            v.retreat_fraction, v.retreat_s = round(res.fraction, 3), round(res.duration, 3)
-            if not res.ok:
+            base_T = base if base is not None else self.robot_pose()
+            if g.get('retreat_by_base', False):
+                # The base backs out (arm still): the carry move is checked from there.
+                base_T = self.base_back(base_T, v.retreat_m)
+                pb = self.plan_base(base_T)
+                back = make_T(lifted_T[:3, 3] + base_T[:3, 3] - (
+                    base if base is not None else self.robot_pose())[:3, 3], lifted_T[:3, :3])
+                v.retreat_s = round(v.retreat_m / (0.5 * float(self.rc['base']['max_lin'])), 3)
+                v.retreat_fraction, res = 1.0, None
+            else:
+                res = self._exec_cartesian(v.group, back, state(lifted), limit,
+                                           search=base is not None)
+                v.retreat_fraction, v.retreat_s = round(res.fraction, 3), round(res.duration, 3)
+            if res is not None and not res.ok:
                 self.last_retreat_fail = {'fraction': v.retreat_fraction, 'error': res.error,
                                           'retreat_m': v.retreat_m,
                                           'back_xyz': [round(float(x), 3) for x in back[:3, 3]]}
@@ -840,11 +868,11 @@ class PickPlaceTask:
                                                        c.depth) for c in r.contacts})[:6]]
                             break
                 return 'retreat'
-            jt = res.trajectory.joint_trajectory
-            back_j = dict(lifted, **dict(zip(jt.joint_names, jt.points[-1].positions)))
+            back_j = dict(lifted) if res is None else dict(lifted, **dict(zip(
+                res.trajectory.joint_trajectory.joint_names,
+                res.trajectory.joint_trajectory.points[-1].positions)))
             if not g.get('check_carry', False) or 'carry' not in self.tc:
                 return None
-            base_T = base if base is not None else self.robot_pose()
             carry_T = make_T((base_T @ np.array([*self.tc['carry']['tcp_in_base'], 1.0]))[:3],
                              back[:3, :3])
             res = self._exec_cartesian(v.group, carry_T, state(back_j), limit - v.retreat_s,
@@ -1207,11 +1235,14 @@ class PickPlaceTask:
                 elif phase == 'retreat':
                     T = v.grasp_T @ _up(g['lift'], v.grasp_T)
                     rec['retreat_m'] = round(self.retreat_dist(v, T), 3)
-                    back = make_T(T[:3, 3] - _horizontal(v.approach) * rec['retreat_m'],
-                                  T[:3, :3])
-                    # Straight out of the shelf first, then to the carry pose: two checked paths.
-                    self._cartesian(rec, v.group, [back], 'retreat', 'lift_error',
-                                    good_s=getattr(v, 'retreat_s', 1e9) + 0.3)
+                    if g.get('retreat_by_base', False):
+                        rec['retreat_by_base'] = self.retreat_base(rec['retreat_m'])
+                    else:
+                        back = make_T(T[:3, 3] - _horizontal(v.approach) * rec['retreat_m'],
+                                      T[:3, :3])
+                        # Straight out of the shelf, then to the carry pose: two checked paths.
+                        self._cartesian(rec, v.group, [back], 'retreat', 'lift_error',
+                                        good_s=getattr(v, 'retreat_s', 1e9) + 0.3)
                     if 'carry' in self.tc:
                         sub_rec = rec.setdefault('to_carry', {})
                         # Carry pose, then carry.alternatives (offsets in the base frame).
