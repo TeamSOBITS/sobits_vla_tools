@@ -215,10 +215,13 @@ class TestDeployNodeModelChecks:
         with pytest.raises(RuntimeError, match='model.action_space: ee'):
             _check(action_space='joint')
 
-    @pytest.mark.parametrize('flag', ['model_ee_relative', 'model_use_relative_actions'])
-    def test_rtc_with_relative_model_refused(self, flag):
+    def test_rtc_with_ee_relative_model_refused(self):
         with pytest.raises(RuntimeError, match='re-anchored'):
-            _check(rtc_enabled=True, **{flag: True})
+            _check(rtc_enabled=True, model_ee_relative=True)
+
+    def test_rtc_with_joint_relative_model_allowed(self):
+        # InferenceEngine re-anchors joint-relative RTC prefixes.
+        _check(rtc_enabled=True, model_use_relative_actions=True)
 
     def test_rtc_with_absolute_model_allowed(self):
         _check(rtc_enabled=True)

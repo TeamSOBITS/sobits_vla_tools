@@ -356,8 +356,14 @@ class InferenceEngine:
                         device,
                         task=self.task_label or None,
                     )
+                    rel_steps = self._relative_rtc_steps()
+                    state_old = rel_steps[0].get_cached_state() if rel_steps else None
+                    state_old = state_old.clone() if state_old is not None else None
                     if self.preprocessor is not None:
                         obs_tensor = self.preprocessor(obs_tensor)
+                    if rel_steps and prev_left_over is not None and state_old is not None:
+                        prev_left_over = self._reanchor_rtc_prefix(
+                            prev_left_over, state_old, rel_steps).to(device=device)
                     raw_chunk = self.policy.predict_action_chunk(
                         obs_tensor,
                         inference_delay=inference_delay,
@@ -477,6 +483,50 @@ class InferenceEngine:
             pass
 
         return steps, rtc_raw_model_chunk, inference_delay
+
+    def _relative_rtc_steps(self):
+        """(relative, normalizer, unnormalizer) steps of a joint-relative checkpoint, else None."""
+        if not hasattr(self, '_rel_rtc_steps'):
+            self._rel_rtc_steps = None
+            try:
+                from lerobot.processor import (
+                    NormalizerProcessorStep, RelativeActionsProcessorStep,
+                    UnnormalizerProcessorStep)
+                pre = getattr(self.preprocessor, 'steps', None) or []
+                post = getattr(self.postprocessor, 'steps', None) or []
+                rel = next((s for s in pre if isinstance(s, RelativeActionsProcessorStep)
+                            and s.enabled), None)
+                if rel is not None:
+                    self._rel_rtc_steps = (
+                        rel,
+                        next((s for s in pre if isinstance(s, NormalizerProcessorStep)), None),
+                        next((s for s in post if isinstance(s, UnnormalizerProcessorStep)), None))
+                    self.log_info('RTC: relative-action checkpoint, prefix re-anchored per inference.')
+            except Exception as exc:
+                self.log_warn(f'RTC relative-step lookup failed: {exc}')
+        return self._rel_rtc_steps
+
+    @staticmethod
+    def _reanchor_rtc_prefix(prefix, state_old, rel_steps):
+        """Model-space leftover anchored at state_old -> anchored at the state just cached.
+
+        The leftover is normalized and relative to the state of the inference that produced it;
+        a new chunk is relative to the current state, so RTC must compare like with like.
+        """
+        from lerobot.processor import (
+            TransitionKey, create_transition, to_absolute_actions, to_relative_actions)
+        rel, norm, unnorm = rel_steps
+        state_new = rel.get_cached_state()
+        a = prefix.detach().float().cpu()
+        if unnorm is not None:
+            a = unnorm(create_transition(action=a))[TransitionKey.ACTION].float().cpu()
+        mask = rel._build_mask(a.shape[-1])
+        s_old = state_old.float().cpu().reshape(1, -1) if state_old.dim() == 1 else state_old.float().cpu()
+        s_new = state_new.float().cpu().reshape(1, -1) if state_new.dim() == 1 else state_new.float().cpu()
+        a = to_relative_actions(to_absolute_actions(a, s_old, mask), s_new, mask)
+        if norm is not None:
+            a = norm(create_transition(action=a))[TransitionKey.ACTION]
+        return a.to(dtype=prefix.dtype)
 
     def _apply_manual_delta(
         self, steps: List[Dict[str, float]], state_vector: Dict[str, float]

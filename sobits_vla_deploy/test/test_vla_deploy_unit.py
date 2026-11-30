@@ -177,6 +177,27 @@ class TestRtcDelayForecast:
         assert engine.policy.delays[-1] == 4     # 625 ms aged out: ceil(0.33 / 0.1)
 
 
+class TestRtcRelativeReanchor:
+
+    def test_prefix_moves_to_new_anchor(self):
+        import torch
+        rp = pytest.importorskip('lerobot.processor')
+        from lerobot.processor import TransitionKey
+
+        def _scale(k):  # stand-in for a linear (un)normalizer
+            return lambda t: {**t, TransitionKey.ACTION: t[TransitionKey.ACTION] * k}
+
+        rel = rp.RelativeActionsProcessorStep(
+            enabled=True, exclude_joints=['grip'], action_names=['a', 'b', 'grip'])
+        rel._last_state = torch.tensor([[1.0, 2.0, 0.5]])
+        old = torch.tensor([0.0, 0.0, 9.0])
+        prefix = torch.tensor([[0.2, 0.4, 0.3], [0.6, 0.8, 0.3]])  # normalized = 2 x relative
+        out = InferenceEngine._reanchor_rtc_prefix(prefix, old, (rel, _scale(2.0), _scale(0.5)))
+        # Absolute targets are unchanged: (prefix / 2 + old) == (out / 2 + new) on a, b.
+        torch.testing.assert_close(out[:, :2] / 2 + rel._last_state[0, :2], prefix[:, :2] / 2)
+        torch.testing.assert_close(out[:, 2], prefix[:, 2])  # gripper stays absolute
+
+
 class TestToActionSteps:
 
     def test_1d_numpy(self):
