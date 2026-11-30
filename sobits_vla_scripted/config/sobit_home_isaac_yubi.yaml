@@ -11,11 +11,11 @@ hand:
   _replace: true
   controller: hand_left
   limit_margin: 1.0e-4
-  open:   {left_right_finger_joint: 0.90}  # [rad] per finger from the closed position (limit 0.94)
+  open:   {left_right_finger_joint: 0.78}  # [rad] from closed; inside both limits (lab 0.94, official 0.7854)
   closed: {left_right_finger_joint: 0.0}
   presets:
-    start: {left_right_finger_joint: 0.90}
+    start: {left_right_finger_joint: 0.78}
 
 start_posture_sym:
-  hand_left: [0.90]
-  hand_right: [0.90]
+  hand_left: [0.78]
+  hand_right: [0.78]
