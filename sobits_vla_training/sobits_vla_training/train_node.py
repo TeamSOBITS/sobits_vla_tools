@@ -66,6 +66,9 @@ def _pd(desc: str) -> ParameterDescriptor:
 _SCHEMA = {
     'policy': P('smolvla', descriptor=_pd(
         'Policy type: smolvla|pi0|pi05|pi0_fast|act|groot|vla_jepa|molmoact2')),
+    'pi05_state_in_prompt': P(True, descriptor=_pd(
+        'pi05 only: discretized state in the prompt (openpi discrete_state_input); '
+        'false = task-only prompt, state unused')),
     'dataset': {
         'repo_id': P('', descriptor=_pd('HF Hub repo_id or local path to LeRobotDataset')),
         'num_workers': P(4, descriptor=_pd('DataLoader worker count')),
@@ -413,6 +416,10 @@ class TrainNode(Node):
 
         apply_training_patches()
         self._install_relative_training(params, train_cfg)
+        if params.get('policy') == 'pi05' and not params.get('pi05_state_in_prompt', True):
+            from sobits_vla_common.lerobot_compat import install_pi05_task_only_prompt
+            install_pi05_task_only_prompt()
+            self.get_logger().info('pi05_state_in_prompt=false: task-only prompt.')
 
         from sobits_vla_common.lerobot_adapter import train
         train(train_cfg, accelerator=accelerator)

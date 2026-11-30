@@ -608,6 +608,55 @@ def install_ee_relative_training(spec: dict) -> None:
     lt.make_pre_post_processors = make_pre_post_processors
 
 
+def _register_pi0_newline_step() -> None:
+    # Task-only pi05 checkpoints serialize 'pi0_new_line_processor'; lerobot
+    # registers it only when the pi0 processor module is imported.
+    try:
+        import lerobot.policies.pi0.processor_pi0  # noqa: F401
+    except ImportError:
+        pass
+
+
+def swap_pi05_state_prompt(preprocessor) -> bool:
+    """
+    Replace the pi05 state-prompt step with the pi0 newline step, in place.
+
+    Gives openpi's discrete_state_input=False prompt (task + newline, no state).
+    Returns True if swapped, False if the pipeline already carries the
+    newline step (resume from a task-only checkpoint). Raises otherwise.
+    """
+    from lerobot.policies.pi0.processor_pi0 import Pi0NewLineProcessor
+    from lerobot.policies.pi05.processor_pi05 import Pi05PrepareStateTokenizerProcessorStep
+
+    steps = list(preprocessor.steps)
+    idx = [i for i, s in enumerate(steps) if isinstance(s, Pi05PrepareStateTokenizerProcessorStep)]
+    if not idx and any(isinstance(s, Pi0NewLineProcessor) for s in steps):
+        return False
+    if len(idx) != 1:
+        raise RuntimeError(
+            f'pi05_state_in_prompt=false: expected one pi05 state-prompt step, found {len(idx)}')
+    steps[idx[0]] = Pi0NewLineProcessor()
+    preprocessor.steps = steps
+    return True
+
+
+def install_pi05_task_only_prompt() -> None:
+    """Patch lerobot_train so the pi05 preprocessor builds a task-only prompt (no state)."""
+    import lerobot.scripts.lerobot_train as lt
+
+    _register_pi0_newline_step()
+    _patch_pin_padded_action_dims()
+    orig = lt.make_pre_post_processors
+
+    def make_pre_post_processors(*args, **kwargs):
+        preprocessor, postprocessor = orig(*args, **kwargs)
+        if swap_pi05_state_prompt(preprocessor):
+            logger.info('pi05 prompt: state step replaced by pi0 newline step (task only).')
+        return preprocessor, postprocessor
+
+    lt.make_pre_post_processors = make_pre_post_processors
+
+
 def _patch_pin_padded_action_dims() -> None:
     """
     Keep pi0/pi05 padded action dims on their training path x_pad = t * noise while sampling.
@@ -673,4 +722,5 @@ def apply_deploy_patches() -> None:
     _patch_pi05_from_pretrained()
     _patch_vla_jepa_image_resize()
     _register_ee_relative_steps()
+    _register_pi0_newline_step()
     _patch_pin_padded_action_dims()
