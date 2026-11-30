@@ -55,8 +55,10 @@ from sobits_vla_common.lerobot_adapter import (
     HF_LEROBOT_HOME,
     LEROBOT_VERSION,
     LeRobotDataset,
+    load_stats,
     RGBEncoderConfig,
 )
+from sobits_vla_common.quantile_stats import recompute_dataset_quantiles
 import yaml
 
 # lerobot 0.6.0's meta/info.json is a typed DatasetInfo dataclass (no robot_info/
@@ -338,6 +340,19 @@ class DatasetWriter:
         ]
         return '\n'.join(lines)
 
+    def _recompute_quantiles(self) -> dict:
+        """Swap lerobot's averaged q01..q99 for whole-dataset ones before any push."""
+        root = Path(self.dataset.root)
+        report = recompute_dataset_quantiles(root)
+        self.dataset.meta.stats = load_stats(root)
+        for key, rep in report.items():
+            self.log_info(
+                f'{key} quantiles: {rep["outside"]:.2%} of values outside [-1, 1], '
+                f'envelope dims {rep["envelope_dims"]}')
+            for w in rep['warnings']:
+                self.log_warn(f'{key} normalization: {w}')
+        return report
+
     def finalize(
         self,
         skipped_bags: list,
@@ -353,6 +368,7 @@ class DatasetWriter:
             return
 
         self.dataset.finalize()
+        quantile_report = self._recompute_quantiles()
         self._persist_subtasks_metadata()
         self._verify_subtasks_metadata()
         self.log_info(f'Dataset saved to: {self.dataset.root}')
@@ -378,6 +394,7 @@ class DatasetWriter:
             'total_frames': total_frames,
             'skipped_bags': skipped_bags if skipped_bags else [],
             'fps_warnings': fps_warnings if fps_warnings else [],
+            'quantile_stats': quantile_report,
             'episodes': episode_stats,
         }
 
