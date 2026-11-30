@@ -146,3 +146,6 @@ def test_off_limits_rejects_flipped_wrist():
     assert PickPlaceTask.off_limits(t, normal, 'arm')
     t.rc = {'arm': {}}
     assert PickPlaceTask.off_limits(t, flipped, 'arm')
+    t.rc = {'arm': {'ik_joint_max': {'roll': 2.0}}}
+    assert not PickPlaceTask.off_limits(t, {'roll': 2.97, 'pitch': -0.67}, 'arm')
+    assert PickPlaceTask.off_limits(t, normal, 'arm')

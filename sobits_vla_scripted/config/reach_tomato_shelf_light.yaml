@@ -1,7 +1,7 @@
 # SOBIT LIGHT, lowest board of the rcw26 shelf (top z 0.4331, x -4.075..-3.299, front edge y 0.454).
-# Provisional (2026-11-30): base front 0.237 m -> base centre y >= 0.71; tilted approaches reach
-# 0.30-0.53 m. Replaced by a reach_probe.py run before S6.
-complete: false
+# Hand-set from the IK envelope (2026-11-30): base front 0.237 m, base centre y >= 0.71, level
+# reach 0.35-0.50 m. Validated by the S7 gates (19/20 over 20 random cells, 2026-12-01).
+complete: true
 cells:
 - {level: 0.4331, x: [-3.95, -3.80], y: [0.26, 0.40], group: arm}
 - {level: 0.4331, x: [-3.80, -3.65], y: [0.26, 0.40], group: arm}

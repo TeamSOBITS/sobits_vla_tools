@@ -365,7 +365,11 @@ class PickPlaceTask:
         KDL also returns flipped wrists (SOBIT LIGHT: forearm roll at +-pi) that reach the same
         pose but leave no room for the Cartesian lift after it. Joints with a shorter range sit
         near their limits in normal reaches (SOBIT LIGHT shoulder pitch). No margin: True.
+        arm.ik_joint_max bounds single joints outright (SOBIT LIGHT forearm roll |q| <= 2).
         """
+        jmax = self.rc['arm'].get('ik_joint_max') or {}
+        if any(abs(sol[j]) > float(v) for j, v in jmax.items() if j in sol):
+            return False            # arm.ik_joint_max {joint: |q| bound}: the flipped branch
         m = float(self.rc['arm'].get('ik_limit_margin', 0.0))
         if m <= 0.0:
             return True
