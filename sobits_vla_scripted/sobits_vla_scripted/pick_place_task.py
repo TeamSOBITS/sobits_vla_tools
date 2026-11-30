@@ -1285,6 +1285,7 @@ class PickPlaceTask:
                                      base=self.plan_base(goal))
             info['prereach'] = 'ik' if sol is not None else 'pregrasp_fallback'
             target = dict(sol or v0.pre_joints, **v0.extra)
+            info['prereach_clear'] = self.swing_clear(target)
             ctrls = list(next(g['controllers'] for g in self.rc['arm']['groups']
                               if g['name'] == v0.group))
             lj = self.rc['arm'].get('lift', {}).get('joint')
@@ -1295,12 +1296,26 @@ class PickPlaceTask:
                 self.tc['grasp'].get('prereach_after_drive_below_z', -1e9))
             info['prereach_after_drive'] = late
             for c in ctrls:
+                if not info['prereach_clear'] and c != 'body':
+                    continue                # colliding swing: the planned pregrasp move does it
                 tgt = {j: target[j] for j in self.rc['controllers'][c]['joints']}
                 (plan['late_moves'] if late and c != 'body' else plan['moves']).append((c, tgt))
         else:
             info['prereach'] = 'none (no IK at goal)'
         plan['plan_s'] = round(self.sn.now() - t0, 3)
         return plan
+
+    def swing_clear(self, target: Dict[str, float], steps: int = 12) -> bool:
+        """True when the straight joint path from the measured state to target is valid."""
+        cur = self.mc.joints()
+        for k in range(1, steps + 1):
+            a = k / float(steps)
+            st = self.mc.current_state({j: cur[j] + a * (target[j] - cur[j])
+                                        for j in target if j in cur})
+            r = self.mc.check_validity('', st)
+            if r is not None and not r.valid:
+                return False
+        return True
 
     def preplan_drive(self, T_obj: np.ndarray) -> dict:
         """Plan the drive now (before a recording starts); drive() then only executes it."""
