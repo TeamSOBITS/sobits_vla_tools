@@ -74,11 +74,12 @@ hand:
     start: {hand_joint: 0.0285}
 
 # Start / reset posture per controller (joint order as in controllers.*.joints).
-# Arm folded up over the base: every arm link within 0.17 m of base_footprint (front 0.237 m),
-# hand at about 0.46 m; a forward tuck pushed the hand into the shelf before the base arrived.
+# Arm folded up over the base: every arm link within 0.18 m of base_footprint (front 0.237 m);
+# a forward tuck pushed the hand into the shelf. Wrist pitch 0.8 keeps the hand camera upright
+# (-1.6 showed the first frames upside down).
 start_posture_sym:
   head: [0.0, 0.3]                # yaw, pitch [rad] (positive pitch looks down)
-  arm: [0.0, -2.1, -1.5, 0.0, -1.6, 0.0]
+  arm: [0.0, -2.1, -1.5, 0.0, 0.8, 0.0]
   hand: [0.0285]
 start_posture_tol:
   head: 0.03
@@ -86,7 +87,7 @@ start_posture_tol:
   hand: 0.003
 start_posture:
   head: [0.0, 0.3]
-  arm: [0.0, -2.1, -1.5, 0.0, -1.6, 0.0]
+  arm: [0.0, -2.1, -1.5, 0.0, 0.8, 0.0]
 
 base:                           # Kachaka diff drive via cmd_vel, closed loop on sim pose
   kind: diff_drive
