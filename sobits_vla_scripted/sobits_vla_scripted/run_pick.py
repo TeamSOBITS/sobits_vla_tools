@@ -434,6 +434,13 @@ class Runner:
             self.driver.stop()
         self.io.grip(1.0, duration=0.4)
         targets = start_posture(self.rc, self.tc)
+        back = float(self.tc['robot_start'].get('back_off', 0.0))
+        if back > 0.0 and self.driver and max(posture_errors(
+                self.mc, self.rc, targets).values()) > 0.3:
+            # A failed pick leaves the hand in the shelf; the posture move is not planned and
+            # swung the arm through the board (physics blew up): back the base out first.
+            info['back_off'] = self.driver.drive_to(
+                self.task.base_back(self.task.robot_pose(), back)).get('ok')
         ok = self.io.move_many(targets, tol=0.03)
         info['posture_ok'] = all(ok.values())
         hand = self.tc.get('start_hand', 'start')
@@ -932,6 +939,15 @@ class Runner:
             if self.chassis and not np.all(np.isfinite(self.chassis.rel())):
                 self.log('chassis transform is not finite (physics blew up); stopping')
                 break
+            if self.chassis:
+                # Finite but flung: off the floor or far from the arena (seen after a stalled push).
+                T = self.chassis.pose()
+                far = float(np.linalg.norm(T[:2, 3] - self.robot_T(0.0)[:2, 3]))
+                if abs(float(T[2, 3])) > 0.2 or far > 20.0:
+                    (self._progress if self.recorder is not None else self.log)(
+                        'robot at z {:.2f} m, {:.1f} m from the start: physics invalid, '
+                        'stopping (6)'.format(float(T[2, 3]), far))
+                    return 6
             watchdog = None
             if self.recorder is not None:
                 if not self.recorder.alive():

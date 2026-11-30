@@ -2,7 +2,8 @@
 # Record one batch of scripted episodes (container, stack + collection node up).
 # usage: record_batch.sh <bag_dir> <seed> <first_episode> <max_episodes> <successes> [extra run_pick args]
 # run_pick exit codes: 0 done, 2 collection node dead, 3 stuck episode (restart with --resume),
-# 4 low disk, 5 repeated exceptions; anything but 3 ends the batch.
+# 4 low disk, 5 repeated exceptions, 6 physics invalid (restart the simulator); anything but 3
+# ends the batch.
 set -u
 BAG_DIR=$1; SEED=$2; FIRST=$3; MAXEP=$4; N=$5; shift 5
 CFG=$HOME/colcon_ws/install/sobits_vla_scripted/share/sobits_vla_scripted/config
