@@ -860,7 +860,7 @@ class PickPlaceTask:
                         continue
                     goal = {n: sol[n] for n in sol if n in self._group_joints(gr)}
                     travel = sum(abs(extra[j] - back_j.get(j, extra[j])) for j in extra) / float(
-                        self.rc['controllers']['body'].get('speed', 0.3))
+                        self.rc['controllers']['body'].get('speed', 0.3)) if extra else 0.0
                     res = self._joint_plan(gr, goal, state(dict(back_j, **extra)),
                                            limit - v.retreat_s - travel)
                     if res.ok:
@@ -1468,8 +1468,8 @@ class PickPlaceTask:
     def head_free(self, pan: float, tilt: float) -> bool:
         """No contact of a head link with the robot at this head pose (cached on a grid)."""
         # The head rides on the lift, the body below it does not: the result depends on the lift too.
-        lj = self.rc['arm']['lift']['joint']
-        key = (round(pan, 2), round(tilt, 2), round(self.mc.joints([lj])[lj], 2))
+        lj = self.rc['arm'].get('lift', {}).get('joint')
+        key = (round(pan, 2), round(tilt, 2), round(self.mc.joints([lj])[lj], 2) if lj else 0.0)
         if key not in self._head_free:
             joints = self.rc['controllers']['head']['joints']
             res = self.mc.check_validity('', self.mc.current_state(dict(zip(joints, key[:2]))))

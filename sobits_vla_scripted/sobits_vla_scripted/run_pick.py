@@ -205,6 +205,26 @@ def posture_errors(mc, robot_cfg: dict, targets: dict) -> dict:
     return out
 
 
+def recording_config(robot_cfg: dict, task_cfg: dict) -> dict:
+    """
+    Recording block: the robot config's recording, then the task's.
+
+    Defaults: collection node <ns>/vla_rosbag_collection; mirrored controllers = the
+    controllers of the head, the arm groups and the hand (names from their action paths).
+    """
+    rec = _overlay(_overlay({}, robot_cfg.get('recording') or {}), task_cfg.get('recording') or {})
+    ns = robot_cfg['moveit']['namespace'].rstrip('/')
+    rec.setdefault('collection_node', ns + '/vla_rosbag_collection')
+    if 'mirror_controllers' not in rec:
+        ctrls = robot_cfg['controllers']
+        used = (['head'] if 'head' in ctrls else []) + [
+            c for g in robot_cfg['arm']['groups'] for c in g['controllers']] + [
+            robot_cfg['hand']['controller']]
+        rec['mirror_controllers'] = list(dict.fromkeys(
+            ctrls[c]['action'].rstrip('/').split('/')[-2] for c in used))
+    return rec
+
+
 def entities(robot_cfg: dict, task_cfg: dict) -> dict:
     ents = dict(robot_cfg['sim']['entities'])
     ents[task_cfg['object']['name']] = task_cfg['object']['entity']
@@ -250,14 +270,10 @@ class Runner:
         self.recorder = self.mirror = None
         if args.record:
             from .recorder import CommandMirror, RecorderClient
-            rec_cfg = self.tc.get('recording', {})
-            self.recorder = RecorderClient(self.sn, rec_cfg.get(
-                'collection_node', '/sobit_home/vla_rosbag_collection'))
+            rec_cfg = recording_config(self.rc, self.tc)
+            self.recorder = RecorderClient(self.sn, rec_cfg['collection_node'])
             self.mirror = CommandMirror(
-                self.sn, self.rc['moveit']['namespace'], rec_cfg.get(
-                    'mirror_controllers', ['head_position_controller', 'body_position_controller',
-                                           'arm_left_position_controller',
-                                           'hand_left_position_controller']),
+                self.sn, self.rc['moveit']['namespace'], rec_cfg['mirror_controllers'],
                 rec_cfg.get('mirror_prefix', 'scripted_cmd'),
                 float(rec_cfg.get('mirror_rate_hz', 30.0)))
             self.bag_root = args.bag_dir or args.out_dir
@@ -421,7 +437,7 @@ class Runner:
         ok = self.io.move_many(targets, tol=0.03)
         info['posture_ok'] = all(ok.values())
         hand = self.tc.get('start_hand', 'start')
-        if 'hand_left' in targets:
+        if self.rc['hand']['controller'] in targets:
             pass                        # the posture block holds the hand values
         elif hand == 'open':
             self.io.grip(1.0, duration=0.4)
@@ -510,7 +526,7 @@ class Runner:
                 info['robot_reset'] += '+drive'
                 dxy, dyaw = err()
         info['robot_after_reset_err'] = [round(dxy, 4), round(dyaw, 2)]
-        if self.driver:
+        if self.driver and 'straighten' in self.rc['base']:   # swerve wheels only
             info['wheels'] = self.driver.straighten()
         return info
 
