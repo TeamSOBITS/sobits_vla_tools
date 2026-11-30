@@ -97,6 +97,11 @@ class IsaacScene:
             SpawnEntity, '/spawn_entity', callback_group=callback_group)
         self._set_state = node.create_client(
             SetEntityState, '/set_entity_state', callback_group=callback_group)
+        # Robots move through the host runner's articulation teleport: /set_entity_state on /<robot>
+        # rewrites only the Xform, so the base keeps the offset it drove and PhysX can diverge after a turn.
+        self._set_robot = node.create_client(
+            SetEntityState, '/isaac_sim/set_robot_state', callback_group=callback_group)
+        self._warned_robot = False
         # Model name -> prim path PhysX moves (rigid child, or the model root when static).
         self._body_path: Dict[str, str] = {}
         for name, uri in uris.items():
@@ -149,7 +154,16 @@ class IsaacScene:
         req = SetEntityState.Request(entity=self._body_path.get(name, '/' + name))
         req.state.header.frame_id = 'world'
         req.state.pose = self._pose(x, y, z, qx, qy, qz, qw).pose
-        res = self._call(self._set_state, req, 5.0)
+        client = self._set_state
+        if name not in self._uris:
+            if self._set_robot.wait_for_service(timeout_sec=1.0):
+                client = self._set_robot
+            elif not self._warned_robot:
+                self._warned_robot = True
+                self._node.get_logger().warning(
+                    '/isaac_sim/set_robot_state unavailable (old runner): teleporting {!r} through '
+                    '/set_entity_state, which leaves the base where it drove.'.format(name))
+        res = self._call(client, req, 5.0)
         if res is None:
             return False
         if missing_ok and res.result.result == Result.RESULT_NOT_FOUND:
