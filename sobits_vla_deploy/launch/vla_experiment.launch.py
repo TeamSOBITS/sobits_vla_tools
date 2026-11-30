@@ -63,7 +63,7 @@ from sobits_vla_common.launch.utils import (
 )
 from sobits_vla_deploy.launch_helpers import (
     controller_and_teleop_actions, resolve_deploy_config, str_to_bool,
-    world_reset_actions, world_reset_config_path,
+    world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
 )
 import yaml
 
@@ -127,7 +127,8 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
 
     controller = LaunchConfiguration('controller').perform(context).strip()
 
-    world_reset_config = world_reset_config_path(robot_name)
+    world_reset_config = world_reset_config_path(
+        robot_name, LaunchConfiguration('world_reset_scene').perform(context).strip())
 
     overrides = {
         'use_sim_time': use_sim_time,
@@ -277,6 +278,11 @@ def generate_launch_description() -> LaunchDescription:
             'num_episodes',
             default_value='20',
             description='Number of episodes to run automatically.',
+        ),
+        DeclareLaunchArgument(
+            'world_reset_scene',
+            default_value='',
+            description=WORLD_RESET_SCENE_DESCRIPTION,
         ),
         DeclareLaunchArgument(
             'use_sim_time',

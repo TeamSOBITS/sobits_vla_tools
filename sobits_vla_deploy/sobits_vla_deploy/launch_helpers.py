@@ -41,20 +41,29 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
-def world_reset_config_path(robot_name: str) -> str:
+def world_reset_config_path(robot_name: str, scene: str = '') -> str:
     """
     Path to the world_reset scene YAML for *robot_name*.
 
     Same scene the reset node teleports to: the deploy node's episode logger
     derives its lift/fall baselines from it so they cannot drift from the
-    reset targets.
+    reset targets. *scene* (the world_reset_scene launch argument) picks another
+    file: a path, or a stem inside sobits_vla_common's config/.
     """
     from ament_index_python.packages import get_package_share_directory
-    return os.path.join(
-        get_package_share_directory('sobits_vla_common'),
-        'config',
-        'world_reset_' + robot_name + '.yaml',
-    )
+    config_dir = os.path.join(get_package_share_directory('sobits_vla_common'), 'config')
+    if scene:
+        if os.path.isfile(os.path.expanduser(scene)):
+            return os.path.expanduser(scene)
+        stem = scene[:-len('.yaml')] if scene.endswith('.yaml') else scene
+        return os.path.join(config_dir, stem + '.yaml')
+    return os.path.join(config_dir, 'world_reset_' + robot_name + '.yaml')
+
+
+WORLD_RESET_SCENE_DESCRIPTION = (
+    'world_reset scene YAML: a path, or a stem inside sobits_vla_common config/ '
+    '(e.g. world_reset_sobit_home_isaac_yubi). Empty = world_reset_<robot_name>.'
+)
 
 
 def world_reset_actions(
