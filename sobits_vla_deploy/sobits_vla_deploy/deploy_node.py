@@ -112,6 +112,11 @@ _SCHEMA = {
         # not bank a chunk's worth of steps and lunge when it frees up.
         'max_lag_m': P(0.10),
         'max_lag_rad': P(0.5),
+        # Start ramp after PLAY (Dream docs: >= 2 s, joints <= 0.5 rad/s): these speeds cap
+        # the first ramp_s of published steps. 0 = off.
+        'ramp_s': P(0.0),
+        'ramp_max_lin_mps': P(0.15),
+        'ramp_max_ang_radps': P(0.5),
     },
     'runtime': {
         'control_hz': P(10.0),
@@ -537,6 +542,7 @@ class LeRobotDeployNode(Node):
                 f'reference_frame, got {parent_frames}.'
             )
 
+        tick_hz = self._control_hz * self._action_interpolation_multiplier
         self._servo_targets = ServoTargetPublisher(
             arms=self._ee_control,
             parent_frame=parent_frames[0],
@@ -546,6 +552,9 @@ class LeRobotDeployNode(Node):
             max_ang_step_rad=self._ee_max_ang_step_rad,
             max_lag_m=self._ee_max_lag_m,
             max_lag_rad=self._ee_max_lag_rad,
+            ramp_steps=round(self._ee_ramp_s * tick_hz),
+            ramp_lin_step_m=self._ee_ramp_lin_mps / tick_hz,
+            ramp_ang_step_rad=self._ee_ramp_ang_radps / tick_hz,
             rotation=self._ee_rotation,
             logger=self.get_logger(),
         )
@@ -565,7 +574,8 @@ class LeRobotDeployNode(Node):
             )
             self._servo_targets.disable_tracking()
             return
-        self._servo_targets.engage(self._obs_builder.state_vector)
+        self._servo_targets.engage(
+            self._obs_builder.state_vector, now_msg=self.get_clock().now().to_msg())
 
     def _scene_pose_fn(self) -> Optional[Any]:
         """Pose source of the episode logger: None reads Gazebo, isaac builds a reader."""
@@ -697,6 +707,9 @@ class LeRobotDeployNode(Node):
         self._ee_max_ang_step_rad = float(params.ee_servo.max_ang_step_rad)
         self._ee_max_lag_m = float(params.ee_servo.max_lag_m)
         self._ee_max_lag_rad = float(params.ee_servo.max_lag_rad)
+        self._ee_ramp_s = float(params.ee_servo.ramp_s)
+        self._ee_ramp_lin_mps = float(params.ee_servo.ramp_max_lin_mps)
+        self._ee_ramp_ang_radps = float(params.ee_servo.ramp_max_ang_radps)
 
         self._control_hz = float(params.runtime.control_hz)
         self._actions_per_chunk = int(params.runtime.actions_per_chunk)
