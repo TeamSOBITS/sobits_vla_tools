@@ -809,8 +809,14 @@ class LeRobotDeployNode(Node):
 
         from sobits_vla_common.robot_descriptor import load_robot_descriptor
         from sobits_vla_common.robot_overrides import robot_overrides_from_params
+        # xacro arg overrides as "name=value" (e.g. hand_left_type=yubi): picks the
+        # descriptor's `requires` variants; [''] stands for none.
+        self.declare_parameter('robot.descriptor_args', [''])
+        desc_args = dict(
+            item.split('=', 1)
+            for item in self.get_parameter('robot.descriptor_args').value if '=' in item)
         desc = load_robot_descriptor(desc_id, overrides=robot_overrides_from_params(
-            getattr(self, '_parameter_overrides', None) or {}))
+            getattr(self, '_parameter_overrides', None) or {}), args=desc_args)
         self._active_profile = desc_id
 
         # Trim the shared descriptor to the subset this model drives. Unknown

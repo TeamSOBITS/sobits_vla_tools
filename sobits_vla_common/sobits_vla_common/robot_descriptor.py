@@ -520,17 +520,19 @@ def from_descriptor(desc: Any, overrides: Optional[Mapping[str, Any]] = None) ->
 
 def load_robot_descriptor(
     robot_id: str, validate: bool = True, overrides: Optional[Mapping[str, Any]] = None,
+    args: Optional[Mapping[str, Any]] = None,
 ) -> RobotDescriptor:
     """
     Load the shared ``<robot_id>.robot.yaml`` and apply the VLA overrides.
 
     ``overrides`` (a stage config's ``robot_overrides`` block) is merged over
-    ``config/robot_overrides_<robot_id>.yaml``.
+    ``config/robot_overrides_<robot_id>.yaml``. ``args`` override the descriptor's
+    xacro arg defaults (e.g. ``hand_left_type: yubi``) for its ``requires`` entries.
     """
     srd = import_loader()
     ov = load_robot_overrides(robot_id, overrides)
     package = ov.get('descriptor_package') or f'{robot_id}_description'
-    shared = srd.load(robot_id, validate=validate,
+    shared = srd.load(robot_id, validate=validate, args=args or None,
                       search_dirs=descriptor_search_dirs(package))
     desc = from_descriptor(shared, ov)
     if validate:
