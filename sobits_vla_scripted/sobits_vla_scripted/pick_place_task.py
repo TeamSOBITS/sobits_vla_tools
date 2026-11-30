@@ -845,6 +845,7 @@ class PickPlaceTask:
                                            limit - v.retreat_s - travel)
                     if res.ok:
                         carry_s, v.carry_mode = res.duration + travel, 'joint_space'
+                        v.carry_goal = (gr, goal, dict(extra))
                         break
                 if carry_s is None:
                     return 'carry'
@@ -976,9 +977,11 @@ class PickPlaceTask:
         return {'point': None, 'of': len(jt.points)}
 
     def move_to_carry(self, rec: dict, group: str, carry_T: np.ndarray,
-                      first: Optional[str] = None, good_s: float = 1e9) -> None:
+                      first: Optional[str] = None, good_s: float = 1e9,
+                      hint: Optional[tuple] = None) -> None:
         """
         Cartesian to the carry pose; in free space, a joint-space plan when it falls short.
+        hint: (group, joint goal, fixed joints) found at variant selection, planned to first.
 
         first: a group tried first (Cartesian only), e.g. the arm without the slow lift joint.
         """
@@ -994,12 +997,30 @@ class PickPlaceTask:
         if not res.ok:
             rec['blocked_by'] = self.first_contact(group, carry_T)
             sol, extra = None, {}
-            for gr, gseed, extra in self.ik_configs(float(carry_T[2, 3]), self.mc.joints()):
-                sol = self.mc.compute_ik(gr, self.tcp, self.stamped(carry_T), seed=gseed,
-                                         avoid_collisions=True,
-                                         timeout_s=float(m.get('retry_ik_timeout', 0.2)))
+            lj = self.rc['arm'].get('lift', {}).get('joint')
+            cur = self.mc.joints().get(lj, 0.0)
+            if hint is not None and abs(hint[2].get(lj, cur) - cur) <= 0.01:
+                res = self._joint_plan(hint[0], hint[1], good_s=good_s)
+                if res.ok:
+                    rec.update(joint_space=True, carry_hint=True)
+                    self._execute(rec, res, 'retreat to carry', 'lift_error')
+                    return
+            # A lower lift would push the held object into the support: try a raised carry pose instead.
+            for dz in [0.0] + list(self.tc.get('carry', {}).get('raise_alternatives', [])):
+                T = carry_T.copy()
+                T[2, 3] += float(dz)
+                for gr, gseed, extra in self.ik_configs(float(T[2, 3]), self.mc.joints()):
+                    if extra.get(lj, cur) < cur - 0.01:
+                        continue
+                    sol = self.mc.compute_ik(gr, self.tcp, self.stamped(T), seed=gseed,
+                                             avoid_collisions=True,
+                                             timeout_s=float(m.get('retry_ik_timeout', 0.2)))
+                    if sol is not None:
+                        group = gr
+                        break
                 if sol is not None:
-                    group = gr
+                    if dz:
+                        rec['carry_raised'] = float(dz)
                     break
             if sol is None:
                 raise PhaseFailure('lift_error', 'carry pose: Cartesian {:.2f} and no IK'.format(
@@ -1172,12 +1193,25 @@ class PickPlaceTask:
                     self._cartesian(rec, v.group, [back], 'retreat', 'lift_error',
                                     good_s=getattr(v, 'retreat_s', 1e9) + 0.3)
                     if 'carry' in self.tc:
-                        carry_T = make_T((self.robot_pose() @ np.array(
-                            [*self.tc['carry']['tcp_in_base'], 1.0]))[:3], T[:3, :3])
                         sub_rec = rec.setdefault('to_carry', {})
-                        self.move_to_carry(sub_rec, v.group, carry_T,
-                                           first=self.rc['arm']['groups'][0]['name'],
-                                           good_s=getattr(v, 'carry_s', 1e9) + 0.3)
+                        # Carry pose, then carry.alternatives (offsets in the base frame).
+                        offs = [[0.0, 0.0, 0.0]] + list(self.tc['carry'].get('alternatives', []))
+                        for k, off in enumerate(offs):
+                            xyz = np.array(self.tc['carry']['tcp_in_base']) + np.array(off)
+                            carry_T = make_T((self.robot_pose() @ np.array([*xyz, 1.0]))[:3],
+                                             T[:3, :3])
+                            try:
+                                self.move_to_carry(sub_rec, v.group, carry_T,
+                                                   first=self.rc['arm']['groups'][0]['name'],
+                                                   good_s=getattr(v, 'carry_s', 1e9) + 0.3,
+                                                   hint=getattr(v, 'carry_goal', None) if k == 0
+                                                   else None)
+                                if k:
+                                    sub_rec['carry_alt'] = k
+                                break
+                            except PhaseFailure as e:
+                                if k == len(offs) - 1 or 'planning failed' not in e.note:
+                                    raise
                 elif phase == 'hold':
                     mon.mark('hold')
                     rec.update(self.watch_hold(T_obj0))
