@@ -112,6 +112,8 @@ _SCHEMA = {
         # not bank a chunk's worth of steps and lunge when it frees up.
         'max_lag_m': P(0.10),
         'max_lag_rad': P(0.5),
+        # Extra MoveIt Servo params for this config, read by the launch (launch_helpers).
+        'servo_params_file': P(''),
         # Start ramp after PLAY (Dream docs: >= 2 s, joints <= 0.5 rad/s): these speeds cap
         # the first ramp_s of published steps. 0 = off.
         'ramp_s': P(0.0),

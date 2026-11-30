@@ -62,7 +62,7 @@ from sobits_vla_common.launch.utils import (
     pixi_prefix, resolve_pixi_env,
 )
 from sobits_vla_deploy.launch_helpers import (
-    controller_and_teleop_actions, resolve_deploy_config, str_to_bool,
+    controller_and_teleop_actions, resolve_deploy_config, servo_backend_actions, str_to_bool,
     world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
 )
 import yaml
@@ -217,6 +217,7 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
     actions += controller_and_teleop_actions(
         context, robot_name, gamepad_config, use_sim_time,
     )
+    actions += servo_backend_actions(context, robot_name, use_sim_time, config_file)
 
     return actions
 
@@ -283,6 +284,14 @@ def generate_launch_description() -> LaunchDescription:
             'world_reset_scene',
             default_value='',
             description=WORLD_RESET_SCENE_DESCRIPTION,
+        ),
+        DeclareLaunchArgument(
+            'enable_servo_backend',
+            default_value='false',
+            description=(
+                'Include sobits_teleop arm_backend_servo for EE action mode '
+                '(model.action_space: ee). Requires /<robot_name>/move_group.'
+            ),
         ),
         DeclareLaunchArgument(
             'use_sim_time',

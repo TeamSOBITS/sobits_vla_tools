@@ -128,7 +128,7 @@ def _create_deploy_node(context, *args, **kwargs):
     actions += controller_and_teleop_actions(
         context, robot_name, gamepad_config, use_sim_time,
     )
-    actions += servo_backend_actions(context, robot_name, use_sim_time)
+    actions += servo_backend_actions(context, robot_name, use_sim_time, config_file)
 
     return actions
 

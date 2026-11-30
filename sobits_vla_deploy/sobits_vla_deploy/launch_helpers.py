@@ -180,14 +180,40 @@ def controller_and_teleop_actions(
     return actions
 
 
-def servo_backend_actions(context, robot_name: str, use_sim_time: bool) -> list:
+def servo_params_file(config_file: str) -> str:
+    """
+    ``ee_servo.servo_params_file`` of a deploy config as a path ('' when unset).
+
+    A bare name resolves next to the deploy config; the file is applied over
+    sobits_teleop's arm_backend_servo.yaml for this run's servo nodes only.
+    """
+    import yaml
+
+    if not config_file or not os.path.isfile(config_file):
+        return ''
+    with open(config_file) as f:
+        doc = yaml.safe_load(f) or {}
+    for block in doc.values():
+        params = (block or {}).get('ros__parameters', {}) if isinstance(block, dict) else {}
+        name = str((params.get('ee_servo') or {}).get('servo_params_file', '') or '').strip()
+        if name:
+            path = os.path.join(os.path.dirname(config_file), name)  # absolute name wins
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f'ee_servo.servo_params_file not found: {path}')
+            return path
+    return ''
+
+
+def servo_backend_actions(context, robot_name: str, use_sim_time: bool,
+                          config_file: str = '') -> list:
     """
     Bring up sobits_teleop's MoveIt Servo stack for EE action mode.
 
     No-op unless the ``enable_servo_backend`` launch argument is true. The
     included launch file itself waits up to 60 s for
     /<robot_name>/move_group's parameter services and aborts if they never
-    come up -- start move_group first.
+    come up -- start move_group first. The deploy config may name extra
+    servo params (``ee_servo.servo_params_file``).
     """
     if not str_to_bool(LaunchConfiguration('enable_servo_backend').perform(context)):
         return []
@@ -203,6 +229,7 @@ def servo_backend_actions(context, robot_name: str, use_sim_time: bool) -> list:
         launch_arguments={
             'robot_name': robot_name,
             'use_sim_time': 'true' if use_sim_time else 'false',
+            'servo_params_file': servo_params_file(config_file),
         }.items(),
     )]
 

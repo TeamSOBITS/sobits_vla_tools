@@ -903,3 +903,28 @@ class TestLoggedEeSpec:
         node, _ = self._node('right')
         node._ee_poses = []
         assert LeRobotDeployNode._logged_ee_spec(node) is None
+
+
+class TestServoParamsFile:
+    """ee_servo.servo_params_file of a deploy config -> the extra servo yaml for the launch."""
+
+    def _cfg(self, tmp_path, extra):
+        cfg = tmp_path / 'deploy.yaml'
+        cfg.write_text('/**:\n  ros__parameters:\n    ee_servo:\n      max_lag_m: 0.1\n' + extra)
+        return str(cfg)
+
+    def test_unset_is_empty(self, tmp_path):
+        from sobits_vla_deploy.launch_helpers import servo_params_file
+        assert servo_params_file(self._cfg(tmp_path, '')) == ''
+        assert servo_params_file('') == ''
+
+    def test_bare_name_resolves_next_to_the_config(self, tmp_path):
+        from sobits_vla_deploy.launch_helpers import servo_params_file
+        (tmp_path / 'servo.yaml').write_text('/**: {}\n')
+        cfg = self._cfg(tmp_path, '      servo_params_file: servo.yaml\n')
+        assert servo_params_file(cfg) == str(tmp_path / 'servo.yaml')
+
+    def test_missing_file_raises(self, tmp_path):
+        from sobits_vla_deploy.launch_helpers import servo_params_file
+        with pytest.raises(FileNotFoundError):
+            servo_params_file(self._cfg(tmp_path, '      servo_params_file: nope.yaml\n'))
