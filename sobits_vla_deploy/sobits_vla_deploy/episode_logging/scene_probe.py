@@ -74,6 +74,9 @@ class ScenePoller:
         # Bumped on every robot-pose write: the fall check counts distinct readings, not ticks.
         self.robot_seq = 0
         self.cached_block_pose: Optional[Dict[str, float]] = None
+        # Bumped by seed(): a poll that started before the episode's fresh read is dropped,
+        # else a gz call still in flight from before the reset teleport overwrites it (2026-11-27).
+        self._epoch = 0
         self.cached_goal_pose: Optional[Dict[str, float]] = None
         self.lock = threading.Lock()
         self._stop = threading.Event()
@@ -136,6 +139,7 @@ class ScenePoller:
     ) -> None:
         """Overwrite the cache with a fresh blocking read (begin_episode)."""
         with self.lock:
+            self._epoch += 1
             if block_pose is not None:
                 self.cached_block_pose = block_pose
             if robot_pose is not None:
@@ -156,9 +160,13 @@ class ScenePoller:
     def _poll_loop(self) -> None:
         while not self._stop.is_set():
             try:
+                with self.lock:
+                    epoch = self._epoch
                 robot = self._pose_fn(self.robot_name)
                 block = self._pose_fn(self.block_name)
                 with self.lock:
+                    if epoch != self._epoch:
+                        continue
                     if robot:
                         self.cached_robot_pose = robot
                     if block:

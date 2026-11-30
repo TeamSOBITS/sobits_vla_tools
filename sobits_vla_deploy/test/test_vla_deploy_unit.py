@@ -573,6 +573,37 @@ class TestEvaluateTerminationPick:
         _set_poses(logger, robot=_pose(roll=0.7))
         assert logger.evaluate_termination(elapsed_sim_s=1.0) == 'fallen'
 
+    def test_poll_started_before_seed_is_dropped(self, tmp_path):
+        import threading
+        from sobits_vla_deploy.episode_logging.scene_probe import ScenePoller
+        started, release = threading.Event(), threading.Event()
+        stale = _pose(x=-3.399, y=1.181)  # previous episode's end pose
+
+        calls, hold = [], threading.Event()
+
+        def slow_pose(name):  # first read began before the reset teleport; later ones never return
+            calls.append(name)
+            if len(calls) <= 2:
+                started.set()
+                release.wait(2.0)
+                return stale
+            hold.wait(2.0)
+            return None
+        scene = ScenePoller('w', 'robot', 'block', True, pose_fn=slow_pose)
+        scene.start()
+        try:
+            assert started.wait(2.0)
+            fresh = _pose(x=-3.5, y=1.5)
+            scene.seed(fresh, _pose(z=1.06))  # begin_episode's fresh read
+            release.set()
+            import time
+            time.sleep(0.1)
+            assert scene.read_cached()[0] == fresh
+        finally:
+            release.set()
+            hold.set()
+            scene.shutdown()
+
     def test_no_cached_poses_no_crash(self, tmp_path):
         logger = _make_logger(tmp_path)
         outcome = logger.evaluate_termination(elapsed_sim_s=1.0)
