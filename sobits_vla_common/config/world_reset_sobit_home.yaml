@@ -77,7 +77,7 @@
           positions: [1.57, 0.0, 1.57, 1.57, 0.0, -1.57, 0.0]
       # Preset names; each needs a block below listing its models. Clients may
       # override per call via the VlaResetWorld preset field.
-      presets: ["default", "can_on_shelf", "pickup_block", "sort_seen", "sort_unseen"]
+      presets: ["default", "can_on_shelf", "can_on_shelf_jitter", "pickup_block", "sort_seen", "sort_unseen"]
       # Preset used when a caller sends preset:"" (which every caller does
       # unless it sets the field explicitly). Change this to switch scenes
       # without touching any client; `ros2 param set` works at runtime too.
@@ -194,6 +194,30 @@
           #   x: [-0.30, 0.30]
           #   y: [-0.07, 0.07]
           #   yaw: [-3.1416, 3.1416]
+
+      # E7 OOD (research 2026-11-18_vla_recipe_next): can_on_shelf with a reachable jitter band
+      # (+-0.08 m x, +-0.05 m y keep the can >= 3 cm inside the board; any yaw).
+      can_on_shelf_jitter:
+        models: ["sobit_home", "tomato_soup_can"]
+        sobit_home:
+          pose:
+            x: -3.5
+            y: 1.5
+            z: 0.0
+            roll: 0.0
+            pitch: 0.0
+            yaw: -1.57
+        tomato_soup_can:
+          uri: "model://ycb_010_tomato_soup_can"
+          radius: 0.034
+          pose:
+            x: -3.717
+            y: 0.321
+            z: 1.0584
+          randomize:
+            x: [-0.08, 0.08]
+            y: [-0.05, 0.05]
+            yaw: [-3.1416, 3.1416]
 
       # T-sort on the rcjo2026_arena long_table (top 1.20 x 0.40 m, z 0.40); robot south facing +Y,
       # so left = -x: fruits left, packaged food right. Objects stay 2 cm inside walls and edges.
