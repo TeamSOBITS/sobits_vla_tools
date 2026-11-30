@@ -559,6 +559,12 @@ class PickPlaceTask:
         g = spec or self.tc['grasp']
         a0 = g['approach']
         base_yaw = math.atan2(T_robot[1, 0], T_robot[0, 0]) if a0.get('frame') == 'base' else 0.0
+        if a0.get('frame') == 'object':
+            # Heading along the object's long axis (axis_yaw_deg in its frame), the end nearer
+            # to the base heading: the fingers then close across the narrow side.
+            by = math.atan2(T_robot[1, 0], T_robot[0, 0])
+            h = math.atan2(T_obj[1, 0], T_obj[0, 0]) + math.radians(a0.get('axis_yaw_deg', 0.0))
+            base_yaw = by + (h - by + math.pi / 2.0) % math.pi - math.pi / 2.0
         srch = g.get('search', {})
         azs = [a0.get('azimuth_deg', 0.0) + d for d in srch.get('azimuth_deg', [0.0])]
         tilts = [a0.get('tilt_deg', 0.0) + d for d in srch.get('tilt_deg', [0.0])]
