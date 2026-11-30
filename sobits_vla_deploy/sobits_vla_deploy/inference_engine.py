@@ -241,10 +241,8 @@ class InferenceEngine:
                 if steps:
                     with self.inference_cond:
                         if gen != self.session_gen:
-                            self.log_info(
-                                'Discarding stale single-step result from a '
-                                'previous play session.'
-                            )
+                            self.log_info('Discarding stale single-step result from a '
+                                          'previous play session.')
                             continue
                     with self.single_step_lock:
                         self.single_step_result = steps[0]
@@ -298,10 +296,8 @@ class InferenceEngine:
             if chunk:
                 with self.inference_cond:
                     if gen != self.session_gen:
-                        self.log_info(
-                            'Discarding stale chunk from a previous play '
-                            'session (episode was reset mid-inference).'
-                        )
+                        self.log_info('Discarding stale chunk from a previous play '
+                                      'session (episode was reset mid-inference).')
                         continue
                 if self.rtc_enabled:
                     # used_delay is only the guidance forecast; drop what actually ran.
