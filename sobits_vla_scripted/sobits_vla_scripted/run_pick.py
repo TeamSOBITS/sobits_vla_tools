@@ -46,6 +46,7 @@ import sys
 import threading
 import time
 import traceback
+import zlib
 from typing import Optional
 
 from ament_index_python.packages import get_package_share_directory
@@ -210,6 +211,8 @@ def entities(robot_cfg: dict, task_cfg: dict) -> dict:
     for ob in task_cfg.get('obstacles', []):
         if 'entity' in ob:
             ents[ob['name']] = ob['entity']
+    for name, ent in task_cfg.get('clutter', {}).get('pool', {}).items():
+        ents.setdefault(name, ent)
     return ents
 
 
@@ -217,6 +220,7 @@ class Runner:
     def __init__(self, args) -> None:
         self.args = args
         self.rc, self.tc = load_yaml(args.robot_config), load_yaml(args.task_config)
+        self.base_obstacles = list(self.tc.get('obstacles', []))
         stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
         os.makedirs(os.path.join(args.out_dir, 'logs'), exist_ok=True)
         os.makedirs(os.path.join(args.out_dir, 'plots'), exist_ok=True)
@@ -273,7 +277,11 @@ class Runner:
         rejected while its footprint (+margin) overlaps a keep-out box.
         """
         rz = self.tc.get('randomize', {})
-        rng = np.random.default_rng([self.args.seed, ep])
+        key = [self.args.seed, ep]
+        if rz.get('seed_by_object'):
+            # Own layouts per object: same seed and episode no longer repeat across objects.
+            key.append(zlib.crc32(self.tc['object']['name'].encode()))
+        rng = np.random.default_rng(key)
         out = {'episode_seed': [self.args.seed, ep]}
         nom = list(self.tc['object']['pose'])
         o = rz.get('object', {})
@@ -281,8 +289,11 @@ class Runner:
         if 'cells_file' in o:
             # Reachable cells (support level and xy box) from a reachability probe.
             cells = self.reach_cells(o['cells_file'])
-            c = cells[int(rng.integers(len(cells)))]
-            x, y = rng.uniform(*c['x']), rng.uniform(*c['y'])
+            for _ in range(200):
+                c = cells[int(rng.integers(len(cells)))]
+                x, y = rng.uniform(*c['x']), rng.uniform(*c['y'])
+                if self.object_clear((x, y)):
+                    break
             z = float(c['level']) + float(o.get('drop', 0.003))
             out['cell'] = c
         elif 'region_xy' in o:
@@ -321,13 +332,57 @@ class Runner:
                  round(float(y0 + rng.uniform(*r['xy_offset'][1])), 4),
                  round(float(yaw0 + math.radians(rng.uniform(*r['yaw_deg']))), 4)]
                 for _ in range(int(r.get('candidates', 20)))]
+        cl = self.tc.get('clutter')
+        if cl:
+            out['clutter'] = self.sample_clutter(rng, cl, out['object'])
         return out
+
+    def sample_clutter(self, rng, cl: dict, obj: list) -> dict:
+        """Distractors {name: [x, y, z, yaw]} in the object's cells, centres min_dist apart."""
+        pool = [n for n in cl['pool'] if n != self.tc['object']['name']]
+        lo, hi = cl.get('count', [2, 3])
+        names = [pool[i] for i in rng.permutation(len(pool))[:int(rng.integers(lo, hi + 1))]]
+        cells = self.reach_cells(self.tc['randomize']['object']['cells_file'])
+        taken, out = [np.array(obj[:2])], {}
+        for n in names:
+            for _ in range(200):
+                c = cells[int(rng.integers(len(cells)))]
+                xy = np.array([rng.uniform(*c['x']), rng.uniform(*c['y'])])
+                gap = float(cl.get('min_dist', 0.15))
+                if self.object_clear(xy) and all(np.linalg.norm(xy - t) >= gap for t in taken):
+                    taken.append(xy)
+                    out[n] = [round(float(v), 4) for v in (
+                        xy[0], xy[1], float(c['level']) + float(cl.get('drop', 0.003)),
+                        rng.uniform(-math.pi, math.pi))]
+                    break
+        return out
+
+    def place_clutter(self, chosen: dict) -> dict:
+        """Park the unused pool, place the distractors and list them as obstacles."""
+        cl = self.tc['clutter']
+        ok = True
+        for n in cl['pool']:
+            if n != self.tc['object']['name'] and n not in chosen:
+                ok = self.sim.park(n) and ok
+        for n, (x, y, z, yaw) in chosen.items():
+            ok = self.sim.set_pose(n, make_T((x, y, z), rpy_to_mat(0.0, 0.0, yaw))) and ok
+        self.sn.sleep(float(cl.get('settle_time', 1.0)))
+        self.tc['obstacles'] = self.base_obstacles + [
+            {'name': n, 'shift_tol': float(cl.get('shift_tol', 0.01)),
+             'geometry': {'type': 'bounds_box', 'padding': float(cl.get('padding', 0.005))}}
+            for n in chosen]
+        return {'clutter_set': bool(ok), 'clutter': sorted(chosen)}
 
     def reach_cells(self, name: str) -> list:
         """Reachable cells from a YAML file (absolute, or relative to the task config's dir)."""
         path = name if os.path.isabs(name) else os.path.join(
             os.path.dirname(self.args.task_config.split(',')[0]), name)
         return load_yaml(path)['cells']
+
+    def object_clear(self, xy) -> bool:
+        """Object centre outside every keep-out box (randomize.object.keep_out, with margin)."""
+        return not any(lo[0] < xy[0] < hi[0] and lo[1] < xy[1] < hi[1]
+                       for lo, hi in getattr(self, 'object_keep_out', []))
 
     def target_clear(self, T: np.ndarray, margin: float) -> bool:
         """Target footprint (its local box at pose T) clear of every keep-out box."""
@@ -377,6 +432,11 @@ class Runner:
         if not robot_last:
             info.update(self.reset_robot())
         obj = self.task.obj
+        if self.tc.get('clutter'):
+            # Old distractors leave the table before the object lands.
+            for n in self.tc['clutter']['pool']:
+                if n != obj:
+                    self.sim.park(n)
         for attempt in range(3):
             self.sim.set_pose(obj, self.object_T())
             self.sn.sleep(float(self.tc['object'].get('settle_time', 1.0)))
@@ -395,6 +455,8 @@ class Runner:
                                                    make_T((x, y, z), rpy_to_mat(0.0, 0.0, yaw)))
             self.sn.sleep(0.2)
         info['object_settle_attempts'] = attempt + 1
+        if s and s.get('clutter') is not None:
+            info.update(self.place_clutter(s['clutter']))
         if robot_last:
             info.update(self.choose_robot_start(s))
             info.update(self.reset_robot())
@@ -472,7 +534,9 @@ class Runner:
         r['obstacle_shift'] = moved
         if r['failure_type']:
             return False, r['failure_type']
-        if any(d > sc['obstacle_tol'] for d in moved.values()):
+        tol = {ob['name']: ob.get('shift_tol', sc['obstacle_tol'])
+               for ob in self.tc.get('obstacles', [])}
+        if any(d > tol[n] for n, d in moved.items()):
             r['note'] = 'obstacle moved {}'.format(moved)
             return False, 'collision'
         if 'settle' in self.tc.get('phases', []):
@@ -520,6 +584,12 @@ class Runner:
                              self.tc.get('randomize', {}).get('target', {}).get('keep_out', [])]
             boxes = self.tc.get('randomize', {}).get('target', {}).get('keep_out_boxes', [])
             self.keep_out += [(np.array(b[0]), np.array(b[1])) for b in boxes]
+        ko = self.tc.get('randomize', {}).get('object', {}).get('keep_out')
+        if ko:
+            m = float(ko.get('margin', 0.0))
+            self.object_keep_out = [(b[0] - m, b[1] + m) for b in
+                                    (self.sim.get_bounds(n) for n in ko['names']) if b is not None]
+            self.log('object keep-out boxes: {}'.format(len(self.object_keep_out)))
         if self.recorder is not None:
             if not self.recorder.wait_ready(20.0):
                 self.log('collection node not available')
@@ -535,6 +605,11 @@ class Runner:
                 self.log('setting the recording task failed')
                 return False
             self.log('recording task set: {!r}'.format(task))
+        for n in self.tc.get('clutter', {}).get('pool', {}):
+            if not self.sim.exists(n):
+                self.log('spawning distractor {}'.format(n))
+                if not (self.sim.spawn(n, make_T((30.0, 30.0, 0.05))) and self.sim.park(n)):
+                    return False
         obj = self.task.obj
         if not self.sim.exists(obj):
             self.log('spawning {}'.format(obj))

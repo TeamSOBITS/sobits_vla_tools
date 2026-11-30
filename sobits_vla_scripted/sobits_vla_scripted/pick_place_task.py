@@ -292,7 +292,8 @@ class PickPlaceTask:
         cands.sort(key=lambda c: (round(abs(alt_deg[c[1]]), 3),
                                   round(abs(angle_diff(yaws[c[1]], cur)), 3), rank[c[0]]))
         if cache is not None:
-            good, bad = cache.get('good'), cache.get('bad', [])
+            # With per-episode clutter a failed candidate is not a property of the cell.
+            good, bad = cache.get('good'), [] if self.tc.get('clutter') else cache.get('bad', [])
             rest = [c for c in cands if c != good and c not in bad]
             cands = ([good] if good in cands else []) + rest
         timeout = float(self.rc['moveit'].get('search_ik_timeout',
