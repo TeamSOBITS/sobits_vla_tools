@@ -447,6 +447,11 @@ class Runner:
         robot_last = bool(s and s.get('robot_candidates'))
         if not robot_last:
             info.update(self.reset_robot())
+        elif s.get('target'):
+            # The target is teleported next: the robot leaves its old release pose first (nominal
+            # start, clear of everything); a target landing in the robot blew up the physics.
+            s.pop('robot_start', None)
+            info['robot_cleared'] = self.reset_robot().get('robot_reset')
         obj = self.task.obj
         if self.tc.get('clutter'):
             # Old distractors leave the table before the object lands.
