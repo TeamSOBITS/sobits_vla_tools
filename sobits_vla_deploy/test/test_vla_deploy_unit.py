@@ -844,3 +844,30 @@ class TestRefreshAndEngageServo:
 
         assert servo_targets.engage_calls == [state]
         assert servo_targets.disable_calls == 0
+
+
+class TestPublishServoStep:
+    """Each servo step bounds its lead by the pose measured at that tick, not at inference."""
+
+    def test_refreshes_ee_state_before_publishing(self):
+        class _MovingObs(_StubObsBuilder):
+            def refresh_ee_state(self, tf_buffer):
+                super().refresh_ee_state(tf_buffer)
+                self.state_vector['ee.right.y'] += 0.1   # the arm moved since the snapshot
+                return True
+
+        class _Recorder:
+            def __init__(self):
+                self.calls = []
+
+            def publish_step(self, step, now, measured=None):
+                self.calls.append((step, now, dict(measured)))
+
+        obs_builder = _MovingObs(refresh_ok=True, state_vector={'ee.right.y': 0.0})
+        servo_targets = _Recorder()
+        node = _StubNode(obs_builder, servo_targets)
+
+        LeRobotDeployNode._publish_servo_step(node, {'ee.right.y': 0.3}, 'now')
+
+        assert obs_builder.refresh_calls == 1
+        assert servo_targets.calls == [({'ee.right.y': 0.3}, 'now', {'ee.right.y': 0.1})]

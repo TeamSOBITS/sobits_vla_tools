@@ -1447,14 +1447,18 @@ class LeRobotDeployNode(Node):
         )
         self._status.step()
         if self._servo_targets is not None:
-            self._servo_targets.publish_step(
-                step, now, measured=self._obs_builder.state_vector
-            )
+            self._publish_servo_step(step, now)
 
         if self._logging_enabled:
             self._log_step(step, joint_log, base_log)
 
         self.get_logger().debug('CMD -> {}{}'.format(joint_log, base_log))
+
+    def _publish_servo_step(self, step, now) -> None:
+        """Servo targets for one step, their lead bounded by the EE pose measured now."""
+        # ee.* in state_vector refresh only on inference snapshots: up to a chunk old in sync mode.
+        self._obs_builder.refresh_ee_state(self._tf_buffer)
+        self._servo_targets.publish_step(step, now, measured=self._obs_builder.state_vector)
 
     def _log_step(self, step, joint_log, base_log) -> None:
         log_joints: Dict[str, float] = {}
