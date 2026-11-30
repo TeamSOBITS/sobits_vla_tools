@@ -1,0 +1,110 @@
+# World-reset scene for SOBIT HOME with YUBI grippers in Gazebo (rcw2026_data_collection):
+# pear and bowl on the laundry desk, robot parked 0.75 m in front of the pear. Used by the
+# AIRoA-0 / YUBI pi0.5 evals (deploy_config_sobit_home_yubi_*_pear): grippers only, base frozen:
+#   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=gz \
+#     world_model:=rcw2026_data_collection hand_left_type:=yubi hand_right_type:=yubi \
+#     enable_moveit:=true enable_mobile_base:=false \
+#     robot_coords_x:=-3.0 robot_coords_y:=3.60 robot_coords_Y:=1.5708
+# Select with world_reset_scene:=world_reset_sobit_home_gz_yubi_pear.
+/**:
+  ros__parameters:
+    world_reset:
+      world_name: "rcw2026_data_collection"
+      backend: "gz"
+      settle_s: 1.0
+      joint_states_topic: "/sobit_home/joint_states"
+      reset_pose:
+        time_from_start: 3.0
+        wait: true
+        wait_s: 10.0
+        groups: ["head", "body", "arm_left", "arm_right", "hand_left", "hand_right"]
+        head:
+          topic: "/sobit_home/head_position_controller/joint_trajectory"
+          joints: ["head_pan_joint", "head_tilt_joint"]
+          positions: [0.0, -0.6]
+        body:
+          topic: "/sobit_home/body_position_controller/joint_trajectory"
+          joints: ["body_lift_joint"]
+          positions: [0.3]
+        # Pregrasp (MoveIt IK, lift 0.3): tips at base_footprint (0.45, +0.13 / -0.11, 0.92), pitched 26 deg
+        # down and yawed 29 deg inward each, the mean hand-to-hand pose of the A-0 example norm stats.
+        arm_left:
+          topic: "/sobit_home/arm_left_position_controller/joint_trajectory"
+          joints: ["arm_left_shoulder_tilt_joint", "arm_left_upper_roll_joint",
+                   "arm_left_upper_flex_joint", "arm_left_elbow_joint",
+                   "arm_left_lower_flex_joint", "arm_left_wrist_tilt_joint",
+                   "arm_left_wrist_roll_joint"]
+          positions: [-0.346, -1.4612, -0.2397, 2.7507, 0.2851, -1.2325, 0.0386]
+        arm_right:
+          topic: "/sobit_home/arm_right_position_controller/joint_trajectory"
+          joints: ["arm_right_shoulder_tilt_joint", "arm_right_upper_roll_joint",
+                   "arm_right_upper_flex_joint", "arm_right_elbow_joint",
+                   "arm_right_lower_flex_joint", "arm_right_wrist_tilt_joint",
+                   "arm_right_wrist_roll_joint"]
+          positions: [-0.3218, -1.4515, -0.3072, 2.7355, 0.2176, -1.2279, 0.0808]
+        # YUBI: the driven finger, 0 closed; A-0 data opens to about 0.785 rad.
+        hand_left:
+          topic: "/sobit_home/hand_left_position_controller/joint_trajectory"
+          joints: ["left_right_finger_joint"]
+          positions: [0.78]
+        hand_right:
+          topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
+          joints: ["right_right_finger_joint"]
+          positions: [0.78]
+      presets: ["pear_bowl", "pear_bowl_fixed", "oranges"]
+      active_preset: "pear_bowl"
+
+      # Same layout as preset "default" of world_reset_sobit_home.yaml (recentred YCB models,
+      # desk top z 0.7337); the bowl is on the robot's right, 0.16 m from the pear.
+      pear_bowl:
+        models: ["sobit_home", "pear", "bowl"]
+        sobit_home:
+          pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
+        pear:
+          radius: 0.0499
+          pose: {x: -3.0, y: 4.35, z: 0.7337}
+          randomize:
+            x: [-0.05, 0.05]
+            y: [-0.05, 0.05]
+            yaw: [-3.1416, 3.1416]
+        bowl:
+          radius: 0.0813
+          pose: {x: -2.84, y: 4.3501, z: 0.7337}
+          randomize:
+            x: [-0.05, 0.05]
+            y: [-0.05, 0.05]
+
+      # Nominal poses, no randomization: the first probes of a checkpoint.
+      pear_bowl_fixed:
+        models: ["sobit_home", "pear", "bowl"]
+        sobit_home:
+          pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
+        pear:
+          radius: 0.0499
+          pose: {x: -3.0, y: 4.35, z: 0.7337}
+        bowl:
+          radius: 0.0813
+          pose: {x: -2.84, y: 4.3501, z: 0.7337}
+
+      # Pipeline check on the trained task of AIRoA-0 examples/orange_pyramid
+      # ("Stack four oranges into a pyramid."): four oranges in a row, 9 cm apart.
+      oranges:
+        models: ["sobit_home", "orange_a", "orange_b", "orange_c", "orange_d"]
+        sobit_home:
+          pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
+        orange_a:
+          uri: "model://ycb_017_orange"
+          radius: 0.037
+          pose: {x: -3.135, y: 4.33, z: 0.7337}
+        orange_b:
+          uri: "model://ycb_017_orange"
+          radius: 0.037
+          pose: {x: -3.045, y: 4.33, z: 0.7337}
+        orange_c:
+          uri: "model://ycb_017_orange"
+          radius: 0.037
+          pose: {x: -2.955, y: 4.33, z: 0.7337}
+        orange_d:
+          uri: "model://ycb_017_orange"
+          radius: 0.037
+          pose: {x: -2.865, y: 4.33, z: 0.7337}

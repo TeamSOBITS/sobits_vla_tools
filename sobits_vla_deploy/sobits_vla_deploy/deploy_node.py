@@ -62,6 +62,7 @@ from sobits_vla_common.robot_descriptor import (  # noqa: E402
 from sobits_vla_deploy.action_chunk_buffer import ActionChunkBuffer  # noqa: E402
 from sobits_vla_deploy.action_executor import ActionExecutor  # noqa: E402
 from sobits_vla_deploy.action_interpolator import ActionInterpolator  # noqa: E402
+from sobits_vla_deploy.airoa0_policy import airoa0_bundle, airoa0_config_from_params  # noqa: E402
 from sobits_vla_deploy.deadman import DeadmanGate, Edge  # noqa: E402
 from sobits_vla_deploy.deploy_status_feed import DeployStatusFeed  # noqa: E402
 from sobits_vla_deploy.dream_policy import dream_bundle, DreamConfig  # noqa: E402
@@ -155,6 +156,49 @@ _SCHEMA = {
                 'tcp_jaw': P([0.0]),
                 # Parked side: [x, y, z, rx, ry, rz] of its TCP in base_frame; grip open.
                 'parked_pose': P([0.0]),
+            },
+        },
+        # AIRoA-0 (A-0) over its HTTP policy server (own venv), no lerobot/torch. See README.
+        'airoa0': {
+            'enabled': P(False),
+            'server_url': P('http://127.0.0.1:8000'),
+            # a0: AIRoA-0 (11/20, tip-relative rows); yubi16: yubi-real2sim pi0.5 (9/16, row steps).
+            'layout': P('a0'),
+            # Lowest z of the ee link and pad tips in the reference frame; -1e9 = no floor.
+            'floor_z_m': P(-1.0e9),
+            # Finger joint angle = policy opening + this [rad] (yubi-real2sim calibration: -0.102).
+            'finger_offset_rad': P(0.0),
+            # A-0 tip in the descriptor ee_link frame (tip 0.088 m, ee link 0.055 m on hand_root x).
+            'tcp_offset_m': P([0.033, 0.0, 0.0]),
+            # Rows of a reply to play (0 = all) and how early a row's finger opening goes out.
+            'execute_rows': P(0),
+            'finger_lead_rows': P(1),
+            'opening_range': P([0.0, 0.7854]),
+            # commanded: chunk put on the last row sent (AIRoA's runner); measured: on TF.
+            'anchor': P('commanded'),
+            'max_step_mm': P(40.0),
+            'max_step_deg': P(10.0),
+            'max_row_step_mm': P(100.0),
+            'max_row_step_deg': P(30.0),
+            'timeout_s': P(30.0),
+            'seed': P(0),
+            'left': {
+                'ee': P('left'),
+                'hand_group': P('hand_left'),
+                # '' takes the group's first joint (YUBI: the driven finger).
+                'finger_joint': P(''),
+                'wrist_camera': P('hand_left_camera'),
+                # false holds this arm where it is and only reports its pose.
+                'drive': P(True),
+            },
+            'right': {
+                'ee': P('right'),
+                'hand_group': P('hand_right'),
+                # '' takes the group's first joint (YUBI: the driven finger).
+                'finger_joint': P(''),
+                'wrist_camera': P('hand_right_camera'),
+                # false holds this arm where it is and only reports its pose.
+                'drive': P(True),
             },
         },
         # 'joint': arm groups command joint trajectories directly (default).
@@ -303,7 +347,7 @@ class LeRobotDeployNode(Node):
             runtime_deps.ensure({
                 'dream': 'pip install dreamlabs dreamlabs-client; launch with dream_env:=<venv>',
             })
-        elif not self._model_fake_policy:
+        elif not (self._model_fake_policy or self._airoa0_enabled):
             runtime_deps.ensure({
                 'lerobot': 'pip install lerobot[training]~=0.6.0',
                 'huggingface_hub': 'pip install huggingface_hub',
@@ -357,9 +401,32 @@ class LeRobotDeployNode(Node):
                 'model.dream: {!r} via dream.DreamClient (ik {}) drives {}.'.format(
                     self._dream.checkpoint, self._dream.ik,
                     self._policy.embodiment.driven_features))
+        elif self._airoa0_enabled:
+            self._apply_bundle(airoa0_bundle(
+                self._airoa0_config(), action_keys, self._actions_per_chunk,
+                logger=self.get_logger(),
+                now_fn=lambda: self.get_clock().now().nanoseconds * 1e-9))
+            # Reads the server's metadata; nothing is sent and nothing moves until PLAY.
+            self._policy.connect()
+            self.get_logger().warning('model.airoa0: policy server {} drives {}.'.format(
+                self._airoa0.server_url,
+                [s for s, a in self._policy.cfg.sides.items() if a.drive]))
         else:
             self._apply_bundle(self._load_policy_bundle())
         self._check_model_flags()
+
+    def _airoa0_config(self) -> Any:
+        """model.airoa0.* -> Airoa0Config; both arms must go through the servo bridge."""
+        if self._action_space != 'ee' or self._ee_rotation != 'rotvec':
+            raise RuntimeError(
+                'model.airoa0 streams tip poses to the servo bridge: set '
+                'model.action_space: ee and model.ee_rotation: rotvec.')
+        try:
+            return airoa0_config_from_params(
+                self._airoa0, {g.name: list(g.features) for g in self._joint_groups},
+                list(self._camera_names), [name for name, _, _ in self._ee_state_specs])
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from None
 
     def _dream_config(self) -> Any:
         """model.dream.* -> the embodiment adapter DreamPolicy drives, per model.dream.ik."""
@@ -552,7 +619,7 @@ class LeRobotDeployNode(Node):
             logger=self.get_logger(),
             predict_fn=(
                 self._policy.predict if (
-                    self._model_fake_policy or self._dream_enabled
+                    self._model_fake_policy or self._dream_enabled or self._airoa0_enabled
                 ) else None
             ),
             on_chunk=self._status.chunk,
@@ -871,6 +938,11 @@ class LeRobotDeployNode(Node):
         self._dream_enabled = bool(params.model.dream.enabled)
         if self._dream_enabled and self._model_fake_policy:
             raise RuntimeError('model.dream.enabled and model.fake_policy are exclusive.')
+        self._airoa0 = params.model.airoa0
+        self._airoa0_enabled = bool(params.model.airoa0.enabled)
+        if self._airoa0_enabled and (self._dream_enabled or self._model_fake_policy):
+            raise RuntimeError(
+                'model.airoa0.enabled excludes model.dream.enabled and model.fake_policy.')
         self._status_rate_hz = float(params.status.rate_hz)
         self._model_use_relative_actions_param = bool(params.model.use_relative_actions)
         # Only enforce when the config explicitly set this key -- otherwise

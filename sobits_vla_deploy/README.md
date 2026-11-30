@@ -163,6 +163,39 @@ each row to 0.025 rad per arm joint / 0.08 rad per finger joint via
 Keep a hand on the e-stop: nothing else limits the model's targets.
 `test/test_dream_policy.py` covers the backend with a stand-in client.
 
+## AIRoA-0 backend (`model.airoa0`)
+
+`model.airoa0.enabled: true` runs [AIRoA-0](https://github.com/airoa-org/AIRoA-0) (A-0) behind an HTTP
+policy server instead of a lerobot checkpoint. The model is JAX on Python 3.11, so it lives in its own
+venv; the node stays on pixi and only packs requests (`airoa0_policy.py`, protocol of AIRoA's
+`airoa-org/openarm-pipeline` `doc/policy.md` plus an optional `prompt` key).
+
+- State (11): right gripper tip in the left tip's frame (xyz, 6D rotation = first two matrix columns),
+  then both finger openings [rad]. Rows (20): each tip's target relative to its pose at the
+  observation, then both openings. The tip is 0.088 m along `<side>_hand_root` x, i.e.
+  `tcp_offset_m: [0.033, 0, 0]` from `hand_*_end_effector_link`.
+- Needs both YUBI grippers, both wrist cameras and both arms on the servo bridge:
+  `model.action_space: ee`, `robot.descriptor_args: [hand_left_type=yubi, hand_right_type=yubi]`,
+  `robot.exclude.groups: [arm_left, arm_right]`. The model has no base, lift or head action.
+- One request per chunk, rows played at 20 Hz, then the next request (`async_enabled: false`); a chunk
+  is anchored on the last commanded tip while the arm tracks it. Rows over AIRoA's step limits
+  (40 mm / 10 deg first row, 100 mm / 30 deg between rows) cut the chunk.
+- The server (`sobits_vla_deploy/airoa0/`, see its README) is the release's missing sampler: identical
+  to AIRoA's reference for post-trained checkpoints, plus a standard flow sampler for `pretrained/`
+  (which ships no norm stats: pass `--norm-stats`).
+
+```
+# container, AIRoA-0 venv (pip install -e '.[train,test]' of AIRoA-0 at ab9c7ec); 7.2 GB of GPU memory
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.63 PYTHONPATH=<sobits_vla_tools>/sobits_vla_deploy \
+  ~/airoa0/venv/bin/python -m sobits_vla_deploy.airoa0.serve --checkpoint <folder with params/>
+# Isaac Sim, scored episodes (pose source logging.scene_backend: isaac)
+ros2 launch sobits_vla_deploy vla_experiment.launch.py \
+  deploy_config:=deploy_config_sobit_home_yubi_airoa0 enable_servo_backend:=true \
+  world_reset_scene:=world_reset_sobit_home_isaac_yubi num_episodes:=100
+```
+
+`test/test_airoa0_policy.py` covers the client with a stand-in server.
+
 ## Outputs
 
 Episode logs land under `<pkg_src>/logs/<model_label>/` by default,
