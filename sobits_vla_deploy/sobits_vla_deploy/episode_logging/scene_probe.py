@@ -26,10 +26,10 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 """
-Gazebo pose polling for EpisodeLogger: background poller, cache, goal lookup.
+Simulator pose polling for EpisodeLogger: background poller, cache, goal lookup.
 
-Wraps sobits_vla_common.gz_utils so log_step()/evaluate_termination() never
-block the control loop on a `gz` subprocess call.
+Wraps sobits_vla_common.gz_utils (or an injected pose_fn, e.g. Isaac Sim) so
+log_step()/evaluate_termination() never block the control loop on a pose read.
 """
 
 import threading
@@ -59,6 +59,7 @@ class ScenePoller:
     def __init__(self, world_name: str, robot_name: str, block_name: str,
                  sim_enabled: bool, goal_name: str = '',
                  goal_lookup_fn: Optional[Callable[[str], Optional[Dict[str, float]]]] = None,
+                 pose_fn: Optional[Callable[[str], Optional[Dict[str, float]]]] = None,
                  ) -> None:
         self.world_name = world_name
         self.robot_name = robot_name
@@ -66,6 +67,8 @@ class ScenePoller:
         self.sim_enabled = sim_enabled
         self.goal_name = goal_name
         self._goal_lookup_fn = goal_lookup_fn
+        # model name -> pose dict; default reads Gazebo, an Isaac run injects its own.
+        self._pose_fn = pose_fn or (lambda name: gz_get_pose_fast(self.world_name, name))
 
         self.cached_robot_pose: Optional[Dict[str, float]] = None
         self.cached_block_pose: Optional[Dict[str, float]] = None
@@ -124,11 +127,11 @@ class ScenePoller:
     def fresh_block_and_robot(self) -> tuple:
         """Blocking read of both poses now, bypassing the poller cache."""
         block = (
-            gz_get_pose_fast(self.world_name, self.block_name)
+            self._pose_fn(self.block_name)
             if (self.sim_enabled and self.block_name) else None
         )
         robot = (
-            gz_get_pose_fast(self.world_name, self.robot_name)
+            self._pose_fn(self.robot_name)
             if (self.sim_enabled and self.robot_name) else None
         )
         return robot, block
@@ -136,8 +139,8 @@ class ScenePoller:
     def _poll_loop(self) -> None:
         while not self._stop.is_set():
             try:
-                robot = gz_get_pose_fast(self.world_name, self.robot_name)
-                block = gz_get_pose_fast(self.world_name, self.block_name)
+                robot = self._pose_fn(self.robot_name)
+                block = self._pose_fn(self.block_name)
                 with self.lock:
                     if robot:
                         self.cached_robot_pose = robot

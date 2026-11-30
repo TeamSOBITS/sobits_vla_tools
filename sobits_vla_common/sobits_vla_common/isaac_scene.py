@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import os
 import re
+from threading import Event, Lock
 from typing import Callable, Dict, Optional
 
 from geometry_msgs.msg import PoseStamped
@@ -179,3 +180,66 @@ class IsaacScene:
         slot = self._park_slot.setdefault(name, len(self._park_slot))
         return self.set_pose(name, PARK_X + slot * PARK_STEP, PARK_Y, PARK_Z,
                              0.0, 0.0, 0.0, 1.0, missing_ok=True)
+
+
+class IsaacPoseReader:
+    """
+    World poses for the episode logger, as gz_utils.gz_get_pose returns them.
+
+    Objects are read over /get_entity_state by prim path. The robot comes from its
+    ground-truth odometry topic: a state query inside the articulation kills the
+    ros2_control view.
+    """
+
+    def __init__(self, node, callback_group, paths: Dict[str, str],
+                 odom_topics: Dict[str, str], timeout_s: float = 1.5) -> None:
+        from nav_msgs.msg import Odometry
+        from simulation_interfaces.srv import GetEntityState
+
+        self._node = node
+        self._paths = dict(paths)
+        self._timeout_s = timeout_s
+        self._get_state = node.create_client(
+            GetEntityState, '/get_entity_state', callback_group=callback_group)
+        self._lock = Lock()
+        self._odom: Dict[str, Dict[str, float]] = {}
+        self._subs = [
+            node.create_subscription(
+                Odometry, topic, lambda msg, n=name: self._on_odom(n, msg), 5,
+                callback_group=callback_group)
+            for name, topic in odom_topics.items()
+        ]
+
+    @staticmethod
+    def _as_dict(position, orientation) -> Dict[str, float]:
+        from sobits_vla_common.gz_utils import quat_to_rpy
+        roll, pitch, yaw = quat_to_rpy(
+            orientation.x, orientation.y, orientation.z, orientation.w)
+        return {'x': position.x, 'y': position.y, 'z': position.z,
+                'roll': roll, 'pitch': pitch, 'yaw': yaw}
+
+    def _on_odom(self, name: str, msg) -> None:
+        pose = self._as_dict(msg.pose.pose.position, msg.pose.pose.orientation)
+        with self._lock:
+            self._odom[name] = pose
+
+    def __call__(self, name: str) -> Optional[Dict[str, float]]:
+        """Pose of a configured model, None when unknown or the simulator does not answer."""
+        from simulation_interfaces.msg import Result
+        from simulation_interfaces.srv import GetEntityState
+
+        with self._lock:
+            if name in self._odom:
+                return dict(self._odom[name])
+        path = self._paths.get(name)
+        if not path or not self._get_state.service_is_ready():
+            return None
+        done = Event()
+        future = self._get_state.call_async(GetEntityState.Request(entity=path))
+        future.add_done_callback(lambda _f: done.set())
+        if not done.wait(timeout=self._timeout_s):
+            return None
+        res = future.result()
+        if res is None or res.result.result != Result.RESULT_OK:
+            return None
+        return self._as_dict(res.state.pose.position, res.state.pose.orientation)

@@ -80,7 +80,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from sobits_vla_common.gz_utils import gz_get_pose
 from sobits_vla_deploy.episode_logging.scene_probe import ScenePoller
@@ -161,7 +161,10 @@ class EpisodeLogger:
         model_repo_id: str = '',
         sim_enabled: bool = True,
         joint_groups: Optional[Dict[str, List[str]]] = None,
+        pose_fn: Optional[Any] = None,
     ) -> None:
+        # model name -> {x, y, z, roll, pitch, yaw}; None reads Gazebo (gz_get_pose).
+        self._pose_fn = pose_fn
         self._model_repo_id = model_repo_id
         self._world_name = world_name
         self._robot_name = robot_name
@@ -177,7 +180,7 @@ class EpisodeLogger:
         self._log = StepLog(log_dir, joint_groups)
         self._scene = ScenePoller(
             world_name, robot_name, block_name, sim_enabled,
-            goal_name=goal_name, goal_lookup_fn=self._goal_lookup,
+            goal_name=goal_name, goal_lookup_fn=self._goal_lookup, pose_fn=pose_fn,
         )
         self._term = TerminationLogic(
             self._scene, self._log,
@@ -203,6 +206,8 @@ class EpisodeLogger:
     def _goal_lookup(self, goal_name: str):
         # Own method (not ScenePoller's) so tests can monkeypatch this
         # module's gz_get_pose and have the goal refresh see the patch.
+        if self._pose_fn is not None:
+            return self._pose_fn(goal_name)
         return gz_get_pose(self._world_name, goal_name)
 
     # ---- Seams preserved for tests that inject cached poses directly -------

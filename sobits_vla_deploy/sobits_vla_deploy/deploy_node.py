@@ -153,6 +153,12 @@ _SCHEMA = {
         'ee_frame': P('base_footprint'),
         'scene_config': P(''),
         'scene_preset': P('default'),
+        # Pose source for scoring: gz (CLI) or isaac (simulation_interfaces).
+        'scene_backend': P('gz'),
+        # isaac: "model=/prim/path" of each scored object's moving body, and the
+        # robot's ground-truth odometry topic (its prims must never be queried).
+        'isaac_entities': P(['']),
+        'isaac_robot_odom_topic': P('/sobit_home/isaac/ground_truth'),
     },
     'task': {
         'mode': P('pick'),
@@ -561,8 +567,30 @@ class LeRobotDeployNode(Node):
             return
         self._servo_targets.engage(self._obs_builder.state_vector)
 
+    def _scene_pose_fn(self) -> Optional[Any]:
+        """Pose source of the episode logger: None reads Gazebo, isaac builds a reader."""
+        backend = str(self.get_parameter('logging.scene_backend').value)
+        if backend == 'gz' or not (self._logging_enabled and self._sim_enabled):
+            return None
+        if backend != 'isaac':
+            raise RuntimeError(f"logging.scene_backend must be 'gz' or 'isaac', got {backend!r}")
+        from sobits_vla_common.isaac_scene import IsaacPoseReader
+        paths = dict(
+            item.split('=', 1)
+            for item in self.get_parameter('logging.isaac_entities').value if '=' in item)
+        for name in (self._log_tracked_model, self._log_goal_model):
+            if name and name not in paths:
+                raise RuntimeError(
+                    f'logging.scene_backend isaac: no prim path for {name!r} in '
+                    f'logging.isaac_entities {sorted(paths)}')
+        odom = str(self.get_parameter('logging.isaac_robot_odom_topic').value)
+        return IsaacPoseReader(
+            self, self._cb_group, paths,
+            {self._log_robot_model: odom} if (odom and self._log_robot_model) else {})
+
     def _init_logging(self) -> None:
         self._episode_logger = EpisodeLogger(
+            pose_fn=self._scene_pose_fn(),
             log_dir=self._log_dir,
             world_name=self._log_world_name,
             robot_name=self._log_robot_model,
