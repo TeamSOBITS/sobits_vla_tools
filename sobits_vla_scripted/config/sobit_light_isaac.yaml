@@ -106,6 +106,7 @@ base:                           # Kachaka diff drive via cmd_vel, closed loop on
   tol_yaw_deg: 1.5
   face_tol_deg: 3.0             # turn toward the point until within this, then drive
   reverse_max: 0.8              # [m] points behind and closer than this are backed into
+  reverse_angle_deg: 135        # ... only when this far off the heading (a point at the side is turned to)
   via_tol: 0.05                 # [m] arc waypoint reached
   approach_line: 0.30           # [m] goals are entered straight along their heading: no turn at the bin
   stall_s: 2.0                  # [s] commanded but not moving this long ends the move

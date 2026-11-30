@@ -98,6 +98,15 @@ def test_diff_heading(dx, dy, yaw, rev, heading, sgn):
     assert math.isclose(math.sin(h), math.sin(heading), abs_tol=1e-9)
 
 
+def test_diff_heading_side_point_is_turned_to():
+    """A point 90.5 deg off the heading is driven to forward when reverse_angle is 135 deg."""
+    yaw = -math.pi / 2
+    dx, dy = 0.692, 0.006
+    assert diff_heading(dx, dy, yaw, 0.8)[1] == -1.0                       # default 90 deg
+    h, s = diff_heading(dx, dy, yaw, 0.8, math.radians(135))
+    assert s == 1.0 and abs(h) < 0.05
+
+
 def test_make_driver_kind():
     """base.kind picks the driver class."""
     class _Pub:

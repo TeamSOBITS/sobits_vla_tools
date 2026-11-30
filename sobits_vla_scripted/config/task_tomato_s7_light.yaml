@@ -57,7 +57,9 @@ release_base:
     - [0.46, 0.0]
     - [0.38, 0.05]
     - [0.38, -0.05]
-  arc_back: 0.25                      # [m] diff drive: one waypoint at the arc's midpoint
+  # No arc: the base has already backed the can out of the shelf (retreat_by_base); an arc
+  # waypoint made the diff drive back up and turn away from the bin before facing it.
+  arc_back: 0.0
   drive_tol: [0.04, 3.0]
 
 release:

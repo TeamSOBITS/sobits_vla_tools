@@ -53,10 +53,13 @@ class ChassisPose:
     inv(static(base->chassis)), ref being the world base pose at zero displacement.
     odometry_topic: a nav_msgs/Odometry topic gives world -> child_frame directly; the child
     is mapped to the base frame through /tf_static when it differs.
+    entity_state: the simulator's state of the robot entity (entity_fn), polled at rate_hz;
+    for simulators without a ground-truth topic (Gazebo). Same frame rules as odometry_topic.
     ref (needed for teleports in both modes) can persist in ref_file across processes.
     """
 
-    def __init__(self, sn, cfg: dict) -> None:
+    def __init__(self, sn, cfg: dict,
+                 entity_fn: Optional[Callable[[], Optional[np.ndarray]]] = None) -> None:
         self.sn = sn
         self.source = cfg.get('source', 'tf_pair')
         self.base, self.link = cfg['base_frame'], cfg.get('link_frame', '')
@@ -73,6 +76,11 @@ class ChassisPose:
         elif self.source == 'odometry_topic':
             sn.node.create_subscription(Odometry, cfg['topic'], self._on_odom, 50,
                                         callback_group=sn.cb)
+        elif self.source == 'entity_state':
+            if entity_fn is None:
+                raise ValueError('chassis_pose.source entity_state needs the scene')
+            period = 1.0 / float(cfg.get('rate_hz', 30.0))
+            threading.Thread(target=self._poll, args=(entity_fn, period), daemon=True).start()
         else:
             raise ValueError('chassis_pose.source {!r}'.format(self.source))
         latched = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -86,6 +94,15 @@ class ChassisPose:
                 with self._lock:
                     self._live = transform_to_T(t.transform)
                     self._stamp = time.monotonic()
+
+    def _poll(self, entity_fn, period: float) -> None:
+        while True:
+            T = entity_fn()
+            if T is not None:
+                with self._lock:
+                    self._live = T
+                    self._stamp = time.monotonic()
+            time.sleep(period)
 
     def _on_odom(self, msg: Odometry) -> None:
         with self._lock:
@@ -130,13 +147,13 @@ class ChassisPose:
 
     def pose(self) -> np.ndarray:
         """World 4x4 of the base frame."""
-        if self.source == 'odometry_topic':
+        if self.source in ('odometry_topic', 'entity_state'):
             return self._live_copy() @ inv(self._static_chain(self.base, self.child))
         return self.ref @ self.rel()
 
     def rel(self) -> np.ndarray:
         """Return the base displacement since ref, in the ref base frame."""
-        if self.source == 'odometry_topic':
+        if self.source in ('odometry_topic', 'entity_state'):
             return inv(self.ref) @ self.pose()
         s_bl = self._static[(self.base, self.link)]
         s_bc = s_bl @ self._static[(self.link, self.chassis)]
@@ -144,7 +161,7 @@ class ChassisPose:
 
     def chassis_z(self) -> float:
         """World height of the chassis frame (sag check; base height without a chassis frame)."""
-        if self.source == 'odometry_topic':
+        if self.source in ('odometry_topic', 'entity_state'):
             s = self._static_chain(self.base, self.chassis) if self.chassis else None
             return float((self.pose() @ (s if s is not None else np.eye(4)))[2, 3])
         return float((self.ref @ self._static[(self.base, self.link)] @ self._live_copy())[2, 3])
@@ -401,15 +418,16 @@ class BaseDriver:
         return out
 
 
-def diff_heading(dx: float, dy: float, yaw: float, reverse_max: float) -> tuple:
+def diff_heading(dx: float, dy: float, yaw: float, reverse_max: float,
+                 reverse_angle: float = math.pi / 2) -> tuple:
     """
     (heading to hold, direction +1/-1) to drive a diff-drive base along (dx, dy) in world.
 
-    Backing up is chosen when the point is behind and closer than reverse_max: no U-turn
-    in front of the shelf.
+    Backing up is chosen when the point is closer than reverse_max and more than reverse_angle
+    off the heading: no U-turn in front of the shelf, but no reversing to a point at the side.
     """
     bearing = math.atan2(dy, dx)
-    if math.hypot(dx, dy) <= reverse_max and abs(angle_diff(bearing, yaw)) > math.pi / 2:
+    if math.hypot(dx, dy) <= reverse_max and abs(angle_diff(bearing, yaw)) > reverse_angle:
         return bearing + math.pi, -1.0
     return bearing, 1.0
 
@@ -422,7 +440,8 @@ class DiffDriveDriver(BaseDriver):
     arc's midpoint. A goal farther than approach_line + 0.1 m is entered along its heading: the
     base turns approach_line behind it, not next to the obstacle it stops at. A base that does not
     move for stall_s while commanded ends the move (pushing on stalled made PhysX blow up).
-    base: kind diff_drive, reverse_max, face_tol_deg, via_tol, approach_line, stall_s.
+    base: kind diff_drive, reverse_max, reverse_angle_deg, face_tol_deg, via_tol, approach_line,
+    stall_s.
     """
 
     def straighten(self) -> dict:
@@ -476,6 +495,7 @@ class DiffDriveDriver(BaseDriver):
         tol_yaw = math.radians(float(c['tol_yaw_deg']))
         face_tol = math.radians(float(c.get('face_tol_deg', 3.0)))
         rev = float(c.get('reverse_max', 0.8))
+        rev_ang = math.radians(float(c.get('reverse_angle_deg', 90.0)))
         stage, held, cycle, peak = 'face', 0, 0, 0.0
         heading, sgn = 0.0, 1.0
         v = w = 0.0
@@ -510,7 +530,7 @@ class DiffDriveDriver(BaseDriver):
                 elif stage == 'rotate':
                     stage = 'face'
                 if stage == 'face':
-                    heading, sgn = diff_heading(dw[0], dw[1], yaw, rev)
+                    heading, sgn = diff_heading(dw[0], dw[1], yaw, rev, rev_ang)
                     if abs(angle_diff(heading, yaw)) < face_tol:
                         stage = 'drive'
                 if stages == [] or stages[-1][1] != stage:
