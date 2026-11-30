@@ -147,6 +147,9 @@ def _make_create_kwargs(
         'rgb_encoder': rgb_encoder,
         'depth_encoder': depth_encoder_defaults(),
         'streaming_encoding': True,
+        # Offline conversion feeds frames faster than the encoder takes them; lerobot drops
+        # frames when its queue (default 30) is full. Sized above any episode length.
+        'encoder_queue_maxsize': 5000,
     }
 
 
