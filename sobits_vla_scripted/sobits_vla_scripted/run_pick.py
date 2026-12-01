@@ -257,7 +257,9 @@ class Runner:
         self.tfl = TransformListener(self.tf, self.sn.node, spin_thread=False)
         self.driver, self.chassis = None, None
         if 'base' in self.rc:
-            self.chassis = ChassisPose(self.sn, self.rc['base']['chassis_pose'])
+            cp = self.rc['base']['chassis_pose']
+            self.chassis = ChassisPose(self.sn, cp, lambda: self.sim.get_pose(
+                cp.get('entity', self.rc['sim']['robot_entity'])))
             self.driver = make_driver(self.sn, self.chassis.pose, self.rc['base'], self.mc)
         self.task = PickPlaceTask(self.sn, self.mc, self.io, self.sim, self.tf, self.rc, self.tc,
                                   self.driver)
