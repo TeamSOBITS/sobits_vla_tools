@@ -66,6 +66,10 @@ def error_name(code: int) -> str:
     return _ERR.get(code, str(code))
 
 
+class NonFiniteState(RuntimeError):
+    """The measured joints or base are NaN / inf: the simulator's physics blew up."""
+
+
 @dataclass
 class PlanResult:
     """Outcome of one planning call; duration is the trajectory length in seconds."""
@@ -204,6 +208,12 @@ class MoveItClient:
             js.update(overrides)
         if base is None and self.base_fn is not None:
             base = self.base_fn()
+        # A NaN state segfaults move_group in FCL (seen after Isaac physics blew up).
+        bad = [n for n, v in js.items() if not math.isfinite(v)]
+        if base is not None and not all(math.isfinite(float(v)) for v in base):
+            bad.append('base')
+        if bad:
+            raise NonFiniteState('non-finite measured state: {}'.format(', '.join(bad[:4])))
         st = RobotState(is_diff=True)
         st.joint_state.name = list(js)
         st.joint_state.position = [self.clamp(n, v) for n, v in js.items()]
@@ -219,8 +229,11 @@ class MoveItClient:
 
     def check_validity(self, group: str = '', state: Optional[RobotState] = None):
         """Return the GetStateValidity response for the (default: measured) state, or None."""
-        req = GetStateValidity.Request(robot_state=state or self.current_state(),
-                                       group_name=group)
+        try:
+            state = state or self.current_state()
+        except NonFiniteState:
+            return None
+        req = GetStateValidity.Request(robot_state=state, group_name=group)
         return call_service(self.node, self._valid, req, 5.0)
 
     # -- kinematics ------------------------------------------------------------

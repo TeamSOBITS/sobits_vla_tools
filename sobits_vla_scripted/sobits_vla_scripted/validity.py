@@ -57,16 +57,22 @@ class ValidityMonitor:
         self.invalid: list = []
         self.pairs: Dict[str, int] = {}
         self.near = 0
+        self.nonfinite = 0
         self._stop = threading.Event()
         self._t = threading.Thread(target=self._run, daemon=True)
         self._t.start()
 
     def _run(self) -> None:
+        from .moveit_client import NonFiniteState
         while not self._stop.is_set():
-            state = None
-            if self.base_fn is not None:
+            try:
                 # Ground-truth base in the scene's frame; move_group's own base pose is odom.
-                state = self.mc.current_state(base=self.base_fn())
+                state = self.mc.current_state(
+                    base=self.base_fn() if self.base_fn is not None else None)
+            except NonFiniteState:
+                self.nonfinite += 1
+                self.sn.sleep(self.period)
+                continue
             res = self.mc.check_validity(self.group, state)
             if self.trace_fn is not None:
                 self.trace.append({'t': round(self.sn.now(), 3), 'phase': self.phase,
@@ -105,5 +111,5 @@ class ValidityMonitor:
         return {**out, 'samples': self.samples, 'invalid': len(self.invalid),
                 'invalid_per_phase': per_phase, 'pairs': self.pairs,
                 'obstacle_contacts': hits, 'padding': self.padding,
-                'near_misses_within_padding': self.near,
+                'near_misses_within_padding': self.near, 'nonfinite_samples': self.nonfinite,
                 'max_depth': {p: round(d, 4) for p, d in self.max_depth.items()}}

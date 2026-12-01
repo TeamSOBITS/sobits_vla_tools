@@ -58,7 +58,7 @@ from tf2_ros import Buffer, TransformListener
 import yaml
 
 from .base_drive import ChassisPose, make_driver
-from .moveit_client import MoveItClient
+from .moveit_client import MoveItClient, NonFiniteState
 from .pick_place_task import PickPlaceTask
 from .robot_io import RobotIO
 from .ros_util import SpinningNode
@@ -683,6 +683,8 @@ class Runner:
         self.cams.frozen = {}
         try:
             poses0 = self.task.build_scene()
+        except NonFiniteState:
+            raise
         except Exception as e:  # noqa: B902 - a broken scene is an episode failure, not a crash
             rec.update(success=False, failure_type='other', note='scene: {}'.format(e))
             return rec
@@ -939,8 +941,9 @@ class Runner:
         n_exc = 0
         for ep in range(first, self.args.first_episode + self.args.episodes):
             if self.chassis and not np.all(np.isfinite(self.chassis.rel())):
-                self.log('chassis transform is not finite (physics blew up); stopping')
-                break
+                (self._progress if self.recorder is not None else self.log)(
+                    'chassis transform is not finite: physics invalid, stopping (6)')
+                return 6
             if self.chassis:
                 # Finite but flung: off the floor or far from the arena (seen after a stalled push).
                 T = self.chassis.pose()
@@ -967,6 +970,12 @@ class Runner:
             try:
                 rec = self.episode(ep)
                 n_exc = 0
+            except NonFiniteState as e:
+                # Physics blew up mid-episode; the batch driver restarts the simulator on 6.
+                self._abort_recording('non-finite state')
+                (self._progress if self.recorder is not None else self.log)(
+                    'ep {}: {}: physics invalid, stopping (6)'.format(ep, e))
+                return 6
             except Exception as e:  # noqa: B902 - one broken episode must not end a long run
                 self._abort_recording('exception')
                 rec = {'episode': ep, 'success': False, 'failure_type': 'other',
