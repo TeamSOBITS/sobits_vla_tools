@@ -1,0 +1,37 @@
+# Overlay on sobit_light_isaac.yaml for Gazebo (gz sim 8, ros_gz_sim gzserver):
+#   --robot-config sobit_light_isaac.yaml,sobit_light_gz.yaml
+# Bring up with sim_minimal.launch.py simulator:=gz gz_server_node:=true (serves simulation_interfaces
+# under /gzserver). Entities are top-level model names; gzserver has no bounds service.
+base:
+  chassis_pose:
+    source: entity_state          # no ground-truth topic in Gazebo: poll the robot model
+    rate_hz: 30.0
+    ref_file: /tmp/sobits_vla_scripted_chassis_ref_light_gz.json
+
+hand:
+  # Fingers meet the can at about -0.004 m here. The mimic finger is force-limited in Gazebo
+  # (not a rigid coupling as in Isaac), so a closed target far past contact let the finger pair
+  # slide sideways under the carry motion until the can fell out; this bounds the slide.
+  closed: {hand_joint: -0.010}
+
+sim:
+  backend: gz
+  service_namespace: /gzserver
+  # gzserver's set_entity_state leaves a velocity command on the model (wheels slip afterwards):
+  # every pose goes through the world set_pose service instead (bridged by world.launch.py).
+  gz_set_pose: /world/rcw2026_arena/set_pose
+  guard_prefixes: []              # model-level calls only: no articulation prims to protect
+  teleport_only: []
+  entities:
+    robot: {path: sobit_light}
+    robot_body: {path: sobit_light}       # model origin = base_footprint
+    tomato_soup_can:
+      path: tomato_soup_can
+      body: tomato_soup_can
+      uri: model://ycb_010_tomato_soup_can  # tmc_wrs_gz_worlds: cylinder collision, origin at the base
+    shelf: {path: bookshelf}
+    bin: {path: kitchen_trashbin}
+  static:
+    # Measured from the model meshes with the SDF scale and pose (rcw26_shelf, rcw26_trashbin).
+    shelf: {bounds: [[-4.1147, 0.1583, 0.0], [-3.2596, 0.4553, 2.0196]]}
+    bin: {local_bounds: [[-0.1537, -0.1295, 0.0], [0.1550, 0.1300, 0.4000]]}

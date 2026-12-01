@@ -96,13 +96,16 @@ class SimInterfacesScene(SimScene):
     Config per entity: path (the model), body (the body that moves; defaults to path) and
     uri (only needed to spawn). static {name: {pose: [x y z roll pitch yaw], bounds:
     [[min], [max]]}} answers for fixed entities; local_bounds (box in the entity frame) gives the
-    world box of a movable entity from its live pose. pause_teleport: pause around robot teleports
+    world box of a movable entity from its live pose. gz_set_pose (Gazebo world set_pose service):
+    poses are set there instead, since gzserver's set_entity_state leaves a velocity command on
+    the model that makes the wheels slip afterwards. pause_teleport: pause around robot teleports
     (Isaac: the only teleport that keeps the articulation intact).
     """
 
     def __init__(self, sn, entities: Dict[str, dict], service_ns: str = '',
                  guard_prefixes: Sequence[str] = (), teleport_only: Sequence[str] = (),
-                 static: Optional[Dict[str, dict]] = None, pause_teleport: bool = True) -> None:
+                 static: Optional[Dict[str, dict]] = None, pause_teleport: bool = True,
+                 gz_set_pose: str = '') -> None:
         from simulation_interfaces.srv import (GetEntities, GetEntityBounds, GetEntityState,
                                                SetEntityState, SetSimulationState, SpawnEntity)
         self.node = sn.node
@@ -120,6 +123,10 @@ class SimInterfacesScene(SimScene):
         self._list = mk(GetEntities, ns + '/get_entities', callback_group=sn.cb)
         self._sim_state = mk(SetSimulationState, ns + '/set_simulation_state',
                              callback_group=sn.cb)
+        self._gz_pose = None
+        if gz_set_pose:
+            from ros_gz_interfaces.srv import SetEntityPose
+            self._gz_pose = mk(SetEntityPose, gz_set_pose, callback_group=sn.cb)
 
     def _check(self, path: str, teleport: bool = False) -> None:
         """Refuse articulation-internal prims (only the paused teleport paths are allowed)."""
@@ -189,6 +196,8 @@ class SimInterfacesScene(SimScene):
         from simulation_interfaces.msg import Result
         from simulation_interfaces.srv import SetEntityState
         self._check(self._body(name), _teleport)
+        if self._gz_pose is not None:
+            return self._set_pose_gz(self._body(name), T)
         req = SetEntityState.Request(entity=self._body(name))
         req.state.header.frame_id = 'world'
         p, o = req.state.pose.position, req.state.pose.orientation
@@ -198,6 +207,19 @@ class SimInterfacesScene(SimScene):
         if res is None or res.result.result != Result.RESULT_OK:
             msg = 'no response' if res is None else res.result.error_message
             self.node.get_logger().error('set_entity_state {}: {}'.format(req.entity, msg))
+            return False
+        return True
+
+    def _set_pose_gz(self, entity: str, T: np.ndarray) -> bool:
+        from ros_gz_interfaces.msg import Entity
+        from ros_gz_interfaces.srv import SetEntityPose
+        req = SetEntityPose.Request(entity=Entity(name=entity, type=Entity.MODEL))
+        p, o = req.pose.position, req.pose.orientation
+        p.x, p.y, p.z = (float(v) for v in T[:3, 3])
+        o.x, o.y, o.z, o.w = mat_to_quat(T[:3, :3])
+        res = call_service(self.node, self._gz_pose, req, 5.0)
+        if res is None or not res.success:
+            self.node.get_logger().error('gz set_pose {} failed'.format(entity))
             return False
         return True
 
@@ -262,4 +284,5 @@ def make_scene(sn, cfg: dict) -> SimScene:
     return SimInterfacesScene(sn, cfg['entities'], cfg.get('service_namespace', ''),
                               cfg.get('guard_prefixes', ()), cfg.get('teleport_only', ()),
                               cfg.get('static'), bool(cfg.get('pause_teleport',
-                                                              BACKENDS[backend])))
+                                                              BACKENDS[backend])),
+                              cfg.get('gz_set_pose', ''))
