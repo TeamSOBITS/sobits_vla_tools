@@ -1,6 +1,6 @@
 # Overlay on sobit_light_isaac.yaml for MuJoCo (mujoco_ros2_control):
 #   --robot-config sobit_light_isaac.yaml,sobit_light_mujoco.yaml
-# Bring up with sim_minimal.launch.py simulator:=mujoco world_model:=rcw2026_arena_can
+# Bring up with sim_minimal.launch.py simulator:=mujoco world_model:=rcw2026_arena_closed_can
 # mujoco_plugins_config:=<share>/config/mujoco_plugins_sobit_light_can.yaml, plus
 # sobits_vla_common mujoco_sim_interfaces -p robot:=sobit_light -p robot_free_joint:=base_link.
 # Only free bodies are served: fixed entities answer from sim.static.

@@ -1,4 +1,4 @@
-# SOBIT LIGHT MuJoCo plugins for the scripted tomato task (world_model:=rcw2026_arena_can):
+# SOBIT LIGHT MuJoCo plugins for the scripted tomato task (world_model:=rcw2026_arena_closed_can):
 # sobit_light_bringup's config/mujoco_plugins.yaml plus free-body states for
 # sobits_vla_common mujoco_sim_interfaces (mujoco_plugins_config:=<this file>).
 # mujoco_ros2_control 0.1.2 plugins read their sensor settings here (mujoco_plugins.<label>.<sensor>.*),
