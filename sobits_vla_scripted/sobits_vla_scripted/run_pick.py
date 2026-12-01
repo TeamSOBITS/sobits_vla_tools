@@ -226,13 +226,15 @@ def recording_config(robot_cfg: dict, task_cfg: dict) -> dict:
 
 
 def entities(robot_cfg: dict, task_cfg: dict) -> dict:
-    ents = dict(robot_cfg['sim']['entities'])
-    ents[task_cfg['object']['name']] = task_cfg['object']['entity']
+    """Return the task entities, each overlaid by the robot config's simulator paths."""
+    ents = {task_cfg['object']['name']: dict(task_cfg['object']['entity'])}
     for ob in task_cfg.get('obstacles', []):
         if 'entity' in ob:
-            ents[ob['name']] = ob['entity']
+            ents[ob['name']] = dict(ob['entity'])
     for name, ent in task_cfg.get('clutter', {}).get('pool', {}).items():
-        ents.setdefault(name, ent)
+        ents.setdefault(name, dict(ent))
+    for name, ent in robot_cfg['sim']['entities'].items():
+        ents[name] = {**ents.get(name, {}), **ent}
     return ents
 
 

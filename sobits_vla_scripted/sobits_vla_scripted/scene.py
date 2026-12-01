@@ -95,7 +95,8 @@ class SimInterfacesScene(SimScene):
 
     Config per entity: path (the model), body (the body that moves; defaults to path) and
     uri (only needed to spawn). static {name: {pose: [x y z roll pitch yaw], bounds:
-    [[min], [max]]}} answers for fixed entities. pause_teleport: pause around robot teleports
+    [[min], [max]]}} answers for fixed entities; local_bounds (box in the entity frame) gives the
+    world box of a movable entity from its live pose. pause_teleport: pause around robot teleports
     (Isaac: the only teleport that keeps the articulation intact).
     """
 
@@ -164,6 +165,15 @@ class SimInterfacesScene(SimScene):
         if 'bounds' in self.static.get(name, {}):
             lo, hi = self.static[name]['bounds']
             return np.array(lo, dtype=float), np.array(hi, dtype=float)
+        if 'local_bounds' in self.static.get(name, {}):
+            T = self.get_pose(name)
+            if T is None:
+                return None
+            lo, hi = (np.array(v, dtype=float) for v in self.static[name]['local_bounds'])
+            corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                                for z in (lo[2], hi[2])])
+            w = corners @ T[:3, :3].T + T[:3, 3]
+            return w.min(axis=0), w.max(axis=0)
         from simulation_interfaces.msg import Bounds, Result
         from simulation_interfaces.srv import GetEntityBounds
         self._check(self._path(name))
