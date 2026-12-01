@@ -132,3 +132,20 @@ def test_restore_leaves_can_outside_bin():
                    'can': make_T((2.0, 0.0, 0.4), np.eye(3))})
     runner(sim, start, {'target': {}}).restore_target()
     assert sim.moves == ['bin']
+
+
+def test_path_in_bounds():
+    from types import SimpleNamespace
+    from sobits_vla_scripted.pick_place_task import PickPlaceTask
+    t = PickPlaceTask.__new__(PickPlaceTask)
+    t.rc, t.rejects = {'arm': {'ik_joint_max': {'fore': 2.0}}}, {}
+
+    def res(vals):
+        pts = [SimpleNamespace(positions=[0.0, v]) for v in vals]
+        jt = SimpleNamespace(joint_names=['shoulder', 'fore'], points=pts)
+        return SimpleNamespace(ok=True, error='', trajectory=SimpleNamespace(joint_trajectory=jt))
+    assert t.path_in_bounds(res([0.0, -1.9, 0.2]))
+    r = t._bounded(res([0.0, -2.3, 0.2]))
+    assert not r.ok and t.rejects == {'path_bounds': 1}
+    t.rc = {'arm': {}}
+    assert t.path_in_bounds(res([3.0]))

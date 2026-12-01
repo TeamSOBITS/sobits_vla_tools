@@ -813,6 +813,23 @@ class PickPlaceTask:
                 break                       # blocked early: more tries will not help
         return best
 
+    def path_in_bounds(self, res) -> bool:
+        """Check that every planned point is within arm.ik_joint_max (RRT can swing past it)."""
+        jmax = self.rc['arm'].get('ik_joint_max') or {}
+        if not jmax or res is None or not res.ok or res.trajectory is None:
+            return True
+        jt = res.trajectory.joint_trajectory
+        idx = [(jt.joint_names.index(j), float(v)) for j, v in jmax.items() if j in jt.joint_names]
+        return all(abs(p.positions[i]) <= v for p in jt.points for i, v in idx)
+
+    def _bounded(self, res):
+        """Mark a plan whose path leaves arm.ik_joint_max as failed (a retry re-plans)."""
+        if not self.path_in_bounds(res):
+            res.ok = False
+            res.error = 'path leaves arm.ik_joint_max'
+            self.rejects['path_bounds'] = self.rejects.get('path_bounds', 0) + 1
+        return res
+
     def _joint_plan(self, group: str, goal: Dict[str, float], start=None, good_s: float = 1e9):
         """
         plan_joints up to moveit.joint_tries times (RRT paths vary): as _cart, fastest wins.
@@ -828,11 +845,10 @@ class PickPlaceTask:
         good_s = min(good_s, max_s)
         best = None
         for _ in range(tries):
-            res = self.mc.plan_joints(group, goal, start=start, pipeline=m['pipeline'],
-                                      planner=m['planner'], vel=m['velocity_scaling'],
-                                      acc=m['acceleration_scaling'],
-                                      planning_time=m['planning_time'],
-                                      attempts=m['planning_attempts'])
+            res = self._bounded(self.mc.plan_joints(
+                group, goal, start=start, pipeline=m['pipeline'], planner=m['planner'],
+                vel=m['velocity_scaling'], acc=m['acceleration_scaling'],
+                planning_time=m['planning_time'], attempts=m['planning_attempts']))
             if best is None or (res.ok and (not best.ok or res.duration < best.duration)):
                 best = res
             if res.ok and (res.duration <= good_s or tries <= 1):
@@ -1218,10 +1234,10 @@ class PickPlaceTask:
                         rec['recheck_after_lift_move'] = 'ok'
                     out['variant'] = v.describe()
                     for k in range(int(m.get('planning_retries', 1))):
-                        res = self.mc.plan_joints(
+                        res = self._bounded(self.mc.plan_joints(
                             v.group, v.pre_joints, pipeline=m['pipeline'], planner=m['planner'],
                             vel=m['velocity_scaling'], acc=m['acceleration_scaling'],
-                            planning_time=m['planning_time'], attempts=m['planning_attempts'])
+                            planning_time=m['planning_time'], attempts=m['planning_attempts']))
                         rec['plan_tries'] = k + 1
                         if res.ok:
                             break
