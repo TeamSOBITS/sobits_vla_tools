@@ -1022,10 +1022,31 @@ class Runner:
         self.summary(results)
         self.task.ps.clear(self.task.object_ids())
         self.task.apply_padding(False)
-        if getattr(self, 'target_start', None) is not None and self.tc.get('randomize'):
-            # Leave the target where the next run expects its unrotated start pose.
-            self.sim.set_pose(self.task.target_name(), self.target_start)
+        self.restore_target()
         return 0
+
+    def restore_target(self) -> None:
+        """
+        Leave the target at its run-start pose for the next run; a dropped object goes along.
+
+        With randomize.target.start_xyz_yaw the next run places the target itself, so the last
+        episode's scene is left untouched (moving only the bin left the can on its rim).
+        """
+        rz = self.tc.get('randomize', {})
+        if getattr(self, 'target_start', None) is None or not rz:
+            return
+        if rz.get('target', {}).get('start_xyz_yaw'):
+            return
+        name = self.task.target_name()
+        obj = self.tc['object']['name']
+        T_now, T_obj = self.sim.get_pose(name), self.sim.get_pose(obj)
+        box = self.sim.get_bounds(name)
+        inside = (T_now is not None and T_obj is not None and box is not None
+                  and bool(np.all((T_obj[:3, 3] >= box[0] - 0.02)
+                                  & (T_obj[:3, 3] <= box[1] + 0.02))))
+        self.sim.set_pose(name, self.target_start)
+        if inside:
+            self.sim.set_pose(obj, self.target_start @ inv(T_now) @ T_obj)
 
     def summary(self, results: list) -> None:
         n = len(results)

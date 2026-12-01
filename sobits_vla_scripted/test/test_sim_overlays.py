@@ -78,3 +78,57 @@ def test_isaac_entities_unchanged():
     task = {'object': {'name': 'can', 'entity': {'path': '/can'}}, 'obstacles': []}
     robot = {'sim': {'entities': {'robot': {'path': '/r'}}}}
     assert entities(robot, task) == {'can': {'path': '/can'}, 'robot': {'path': '/r'}}
+
+
+class FakeSim:
+    def __init__(self, poses, half=0.15):
+        self.poses, self.half, self.moves = dict(poses), half, []
+
+    def get_pose(self, name):
+        return self.poses.get(name)
+
+    def get_bounds(self, name):
+        p = self.poses[name][:3, 3]
+        return p - [self.half, self.half, 0.0], p + [self.half, self.half, 0.4]
+
+    def set_pose(self, name, T):
+        self.moves.append(name)
+        self.poses[name] = T
+        return True
+
+
+def runner(sim, start, randomize):
+    from types import SimpleNamespace
+    from sobits_vla_scripted.run_pick import Runner
+    r = Runner.__new__(Runner)
+    r.sim, r.target_start = sim, start
+    r.tc = {'object': {'name': 'can'}, 'randomize': randomize}
+    r.task = SimpleNamespace(target_name=lambda: 'bin')
+    return r
+
+
+def test_restore_skipped_with_nominal_start():
+    start = make_T((0.0, 0.0, 0.0), np.eye(3))
+    sim = FakeSim({'bin': make_T((0.1, 0.0, 0.0), np.eye(3)),
+                   'can': make_T((0.1, 0.0, 0.05), np.eye(3))})
+    runner(sim, start, {'target': {'start_xyz_yaw': [0, 0, 0, 0]}}).restore_target()
+    assert sim.moves == []
+
+
+def test_restore_moves_can_with_bin():
+    start = make_T((0.0, 0.0, 0.0), np.eye(3))
+    sim = FakeSim({'bin': make_T((0.1, 0.0, 0.0), rpy_to_mat(0, 0, 0.3)),
+                   'can': make_T((0.12, 0.01, 0.05), np.eye(3))})
+    runner(sim, start, {'target': {'xy_offset': [[0, 0], [0, 0]]}}).restore_target()
+    assert sim.moves == ['bin', 'can']
+    rel = np.linalg.inv(sim.poses['bin']) @ sim.poses['can']
+    assert np.allclose(rel[:3, 3], (np.linalg.inv(make_T((0.1, 0.0, 0.0), rpy_to_mat(0, 0, 0.3)))
+                                    @ make_T((0.12, 0.01, 0.05), np.eye(3)))[:3, 3])
+
+
+def test_restore_leaves_can_outside_bin():
+    start = make_T((0.0, 0.0, 0.0), np.eye(3))
+    sim = FakeSim({'bin': make_T((0.1, 0.0, 0.0), np.eye(3)),
+                   'can': make_T((2.0, 0.0, 0.4), np.eye(3))})
+    runner(sim, start, {'target': {}}).restore_target()
+    assert sim.moves == ['bin']
