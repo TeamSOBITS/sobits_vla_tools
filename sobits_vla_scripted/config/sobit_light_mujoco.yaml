@@ -5,14 +5,6 @@
 # sobits_vla_common mujoco_sim_interfaces -p robot:=sobit_light -p robot_free_joint:=base_link.
 # Only free bodies are served: fixed entities answer from sim.static.
 base:
-  # MuJoCo turns the base ~27% faster than commanded and coasts after a stop (soft wheel velocity
-  # actuators, kv 10): at the Isaac speeds and gains it hunted around the goal and ran into the shelf.
-  max_lin: 0.15
-  lin_acc: 0.3
-  max_ang: 0.5
-  kp_ang: 1.5
-  ang_acc: 1.0
-  final_min_ang: 0.04
   chassis_pose:
     source: odometry_topic
     topic: /sobit_light/mujoco/ground_truth    # world pose of the root body (base_link)
