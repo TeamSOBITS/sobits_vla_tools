@@ -688,10 +688,13 @@ class PickPlaceTask:
                           and v.roll == roll0) else 1, self.variant_cost(v)) for v in vs]
             vs = [v for _, v in sorted(zip(key, vs), key=lambda kv: kv[0])]
             n_pre = sum(1 for k in key if k[0] == 0)
+            # search_prefilter_fallback: past the prefilter, try the rest (e.g. tilted grasps).
+            fallback = bool(g.get('search_prefilter_fallback', False))
             for k, v in enumerate(vs):
                 if pre_az and k == n_pre and not found:
                     rj['prefilter'] = rj.get('prefilter', 0) + 1
-                    break
+                    if not fallback:
+                        break
                 if collect and len(found) >= collect:
                     break                   # enough solutions to choose from
                 sol = self.mc.compute_ik(group, self.tcp, self.stamped(v.pregrasp_T),
@@ -702,7 +705,11 @@ class PickPlaceTask:
                     continue
                 if not self.off_limits(sol, group):
                     rj['ik_at_limit'] = rj.get('ik_at_limit', 0) + 1
-                    continue
+                    # grasp.search.posture_retry: once more from the start posture (normal branch).
+                    sol = (self.posture_ik(group, v.pregrasp_T, {}, timeout, base=pb)
+                           if g.get('search', {}).get('posture_retry') else None)
+                    if sol is None:
+                        continue
                 names = [n for n in sol if n in self._group_joints(group)]
                 v.group, v.extra = group, dict(extra)
                 v.pre_joints = {n: sol[n] for n in names}
