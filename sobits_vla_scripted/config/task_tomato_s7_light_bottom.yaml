@@ -3,3 +3,8 @@
 randomize:
   object:
     cells_file: reach_tomato_shelf_light_bottom.yaml
+
+budgets:
+  # The base-goal search takes ~14 s on a cell's first visit (cached after): 40 s cut one
+  # Isaac gate episode at 40.6 s.
+  drive: 60.0
