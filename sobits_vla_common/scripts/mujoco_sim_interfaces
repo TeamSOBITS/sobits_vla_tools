@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026, Team SOBITS
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of the copyright holder nor the names of its
+#   contributors may be used to endorse or promote products derived from this
+#   software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+"""
+simulation_interfaces on top of mujoco_ros2_control, so world_reset_node and the scripted runner.
+
+(backend mujoco) drive MuJoCo like Isaac Sim and Gazebo.
+
+Free bodies (FreeJointStatePublisherPlugin, <ns>/free_joints/free_joint_states) are entities
+'/<name>' (any '/<name>/...' path maps to <name>); the robot is '/<robot>' (and its sub-paths),
+backed by the robot's root free joint (robot_free_joint) or a fixed base. Set state teleports
+through controller_manager/set_free_joint_state with zero twist. Static world bodies are not
+served (bounds / poses of fixed entities come from the client's config).
+Generalized from the 2026-11-29 MuJoCo YUBI eval shim (fixed base, cup and plate only).
+
+usage: mujoco_sim_interfaces --ros-args -p robot:=sobit_light -p robot_free_joint:=root
+"""
+
+import threading
+
+from geometry_msgs.msg import PoseStamped, TwistStamped
+from mujoco_ros2_control_msgs.msg import FreeJointState, FreeJointStateArray
+from mujoco_ros2_control_msgs.srv import SetFreeJointState
+import rclpy
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from simulation_interfaces.msg import Result, SimulationState, SpawnResult
+from simulation_interfaces.srv import (GetEntities, GetEntityState, SetEntityState,
+                                       SetSimulationState, SpawnEntity)
+
+
+class MujocoSimInterfaces(Node):
+    """Serve get/set entity state, entities, spawn and simulation state for MuJoCo."""
+
+    def __init__(self):
+        super().__init__('mujoco_sim_interfaces',
+                         parameter_overrides=[Parameter('use_sim_time', value=True)])
+        self.robot = self.declare_parameter('robot', 'sobit_home').value
+        # '' = fixed base: robot state reads as the origin, robot teleports are refused.
+        self.robot_joint = self.declare_parameter('robot_free_joint', '').value
+        cb = ReentrantCallbackGroup()
+        self.lock = threading.Lock()
+        self.poses = {}
+        ns = '/' + self.robot
+        self.create_subscription(FreeJointStateArray, ns + '/free_joints/free_joint_states',
+                                 self.on_free, 10, callback_group=cb)
+        self.set_free = self.create_client(
+            SetFreeJointState, ns + '/controller_manager/set_free_joint_state',
+            callback_group=cb)
+        self.create_service(GetEntityState, '/get_entity_state', self.get_state,
+                            callback_group=cb)
+        self.create_service(SetEntityState, '/set_entity_state', self.set_state,
+                            callback_group=cb)
+        self.create_service(SetEntityState, '/isaac_sim/set_robot_state', self.set_state,
+                            callback_group=cb)
+        self.create_service(GetEntities, '/get_entities', self.entities, callback_group=cb)
+        self.create_service(SpawnEntity, '/spawn_entity', self.spawn, callback_group=cb)
+        self.create_service(SetSimulationState, '/set_simulation_state', self.sim_state,
+                            callback_group=cb)
+        self.get_logger().info('MuJoCo simulation_interfaces up (robot {}, free joint {!r})'
+                               .format(self.robot, self.robot_joint))
+
+    def on_free(self, msg):
+        with self.lock:
+            for f in msg.free_joints:
+                self.poses[f.name] = (f.pose.pose, msg.header.stamp)
+
+    def joint_of(self, entity):
+        """'/can/body', '/can', 'can' -> 'can'; robot paths -> its free joint; else None."""
+        parts = [p for p in entity.split('/') if p]
+        if not parts:
+            return None
+        if parts[0] == self.robot:
+            return self.robot_joint or ''
+        with self.lock:
+            return parts[0] if parts[0] in self.poses else None
+
+    def get_state(self, req, res):
+        j = self.joint_of(req.entity)
+        res.state.header.frame_id = 'world'
+        if j == '':
+            res.state.pose.orientation.w = 1.0
+            res.result.result = Result.RESULT_OK
+            return res
+        with self.lock:
+            got = self.poses.get(j) if j else None
+        if got is None:
+            res.result.result = Result.RESULT_NOT_FOUND
+            res.result.error_message = 'no free-joint state for {!r}'.format(req.entity)
+            return res
+        res.state.header.stamp, res.state.pose = got[1], got[0]
+        res.result.result = Result.RESULT_OK
+        return res
+
+    def set_state(self, req, res):
+        j = self.joint_of(req.entity)
+        if not j:
+            res.result.result = Result.RESULT_NOT_FOUND
+            res.result.error_message = 'cannot move {!r} (fixed or unknown)'.format(req.entity)
+            return res
+        if not self.set_free.wait_for_service(timeout_sec=2.0):
+            res.result.result = Result.RESULT_OPERATION_FAILED
+            res.result.error_message = 'set_free_joint_state unavailable'
+            return res
+        fj = FreeJointState(name=j)
+        fj.pose = PoseStamped()
+        fj.pose.pose = req.state.pose
+        fj.twist = TwistStamped()
+        ev = threading.Event()
+        fut = self.set_free.call_async(SetFreeJointState.Request(free_joints=[fj]))
+        fut.add_done_callback(lambda _f: ev.set())
+        ok = ev.wait(5.0) and fut.result() is not None and fut.result().success
+        res.result.result = Result.RESULT_OK if ok else Result.RESULT_OPERATION_FAILED
+        if not ok:
+            res.result.error_message = ('set_free_joint_state failed' if fut.result() is None
+                                        else fut.result().message)
+        return res
+
+    def entities(self, req, res):
+        with self.lock:
+            res.entities = ['/' + self.robot] + ['/' + n for n in self.poses
+                                                 if n != self.robot_joint]
+        res.result.result = Result.RESULT_OK
+        return res
+
+    def spawn(self, req, res):
+        # Bodies live in the scene MJCF: an existing one is reported so the caller teleports it.
+        res.entity_name = req.name
+        res.result.result = (SpawnResult.NAME_NOT_UNIQUE if self.joint_of(req.name) is not None
+                             else Result.RESULT_OPERATION_FAILED)
+        if res.result.result != SpawnResult.NAME_NOT_UNIQUE:
+            res.result.error_message = '{!r} is not a free body of the scene'.format(req.name)
+        return res
+
+    def sim_state(self, req, res):
+        # MuJoCo keeps running; teleports go through set_free_joint_state while it plays.
+        ok = req.state.state == SimulationState.STATE_PLAYING
+        res.result.result = Result.RESULT_OK if ok else Result.RESULT_FEATURE_UNSUPPORTED
+        return res
+
+
+def main():
+    rclpy.init()
+    n = MujocoSimInterfaces()
+    ex = MultiThreadedExecutor(num_threads=4)
+    ex.add_node(n)
+    try:
+        ex.spin()
+    except KeyboardInterrupt:
+        pass
+    rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

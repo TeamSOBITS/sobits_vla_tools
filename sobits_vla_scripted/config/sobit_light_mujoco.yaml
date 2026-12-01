@@ -1,0 +1,38 @@
+# Overlay on sobit_light_isaac.yaml for MuJoCo (mujoco_ros2_control):
+#   --robot-config sobit_light_isaac.yaml,sobit_light_mujoco.yaml
+# Bring up with sim_minimal.launch.py simulator:=mujoco world_model:=rcw2026_arena_can
+# mujoco_plugins_config:=<share>/config/mujoco_plugins_sobit_light_can.yaml, plus
+# sobits_vla_common mujoco_sim_interfaces -p robot:=sobit_light -p robot_free_joint:=base_link.
+# Only free bodies are served: fixed entities answer from sim.static.
+base:
+  # MuJoCo turns the base ~27% faster than commanded and coasts after a stop (soft wheel velocity
+  # actuators, kv 10): at the Isaac speeds and gains it hunted around the goal and ran into the shelf.
+  max_lin: 0.15
+  lin_acc: 0.3
+  max_ang: 0.5
+  kp_ang: 1.5
+  ang_acc: 1.0
+  final_min_ang: 0.04
+  chassis_pose:
+    source: odometry_topic
+    topic: /sobit_light/mujoco/ground_truth    # world pose of the root body (base_link)
+    child_frame: base_link
+    ref_file: /tmp/sobits_vla_scripted_chassis_ref_light_mujoco.json
+
+sim:
+  backend: mujoco
+  service_namespace: ''
+  guard_prefixes: []
+  teleport_only: []
+  entities:
+    robot: {path: /sobit_light}
+    robot_body: {path: /sobit_light}      # root free body base_link = base_footprint
+    tomato_soup_can: {path: /tomato_soup_can, body: /tomato_soup_can}
+    shelf: {path: /bookshelf}
+    bin: {path: /kitchen_trashbin}         # free body added by the can world (20 kg)
+  static:
+    # Same model poses as the Gazebo world; bounds from the meshes (see sobit_light_gz.yaml).
+    shelf:
+      pose: [-3.687, 0.309, 0.0, 0.0, 0.0, 3.1416]
+      bounds: [[-4.1147, 0.1583, 0.0], [-3.2596, 0.4553, 2.0196]]
+    bin: {local_bounds: [[-0.1537, -0.1295, 0.0], [0.1550, 0.1300, 0.4000]]}
