@@ -459,6 +459,27 @@ class PickPlaceTask:
                 c.body_type_1 == robot and c.body_type_2 == robot for c in res.contacts)
         return self._self_free[key]
 
+    def posture_ik(self, group: str, T: np.ndarray, seed: Dict[str, float], timeout: float,
+                   base=None) -> Optional[Dict[str, float]]:
+        """
+        IK outside the flipped branch (off_limits): the given seed, then the start posture.
+
+        From a low grasp KDL seeded with the measured joints finds only the flipped wrist for
+        the carry pose (SOBIT LIGHT bottom board); the folded start posture seeds the normal one.
+        """
+        lj = self.rc['arm'].get('lift', {}).get('joint')
+        posture = {}
+        for ctrl, vals in self.rc.get('start_posture', {}).items():
+            names = self.rc.get('controllers', {}).get(ctrl, {}).get('joints', [])
+            posture.update({n: q for n, q in zip(names, vals)
+                            if n in self._group_joints(group) and n != lj})
+        for s in (seed, dict(seed or {}, **posture)):
+            sol = self.mc.compute_ik(group, self.tcp, self.stamped(T), seed=s or None,
+                                     avoid_collisions=True, timeout_s=timeout, base=base)
+            if sol is not None and self.off_limits(sol, group):
+                return sol
+        return None
+
     def ik_configs(self, z_tcp: float, seed: Optional[Dict[str, float]] = None) -> List[tuple]:
         """
         (group, IK seed, fixed joints) to try in order. seeded: each group, lift seeded from
@@ -911,8 +932,7 @@ class PickPlaceTask:
                 # As move_to_carry: joint space over the lift candidates (body moved first).
                 res, carry_s = None, None
                 for gr, gseed, extra in self.ik_configs(float(carry_T[2, 3]), back_j):
-                    sol = self.mc.compute_ik(gr, self.tcp, self.stamped(carry_T), seed=gseed,
-                                             avoid_collisions=True, timeout_s=0.1, base=pb)
+                    sol = self.posture_ik(gr, carry_T, gseed, 0.1, base=pb)
                     if sol is None:
                         continue
                     goal = {n: sol[n] for n in sol if n in self._group_joints(gr)}
@@ -1089,9 +1109,7 @@ class PickPlaceTask:
                 for gr, gseed, extra in self.ik_configs(float(T[2, 3]), self.mc.joints()):
                     if extra.get(lj, cur) < cur - 0.01:
                         continue
-                    sol = self.mc.compute_ik(gr, self.tcp, self.stamped(T), seed=gseed,
-                                             avoid_collisions=True,
-                                             timeout_s=float(m.get('retry_ik_timeout', 0.2)))
+                    sol = self.posture_ik(gr, T, gseed, float(m.get('retry_ik_timeout', 0.2)))
                     if sol is not None:
                         group = gr
                         break
@@ -1640,7 +1658,7 @@ class PickPlaceTask:
             for v in self.variants(T_tgt, self.robot_pose() if base is None else base, rel):
                 sol = self.mc.compute_ik(group, self.tcp, self.stamped(v.grasp_T), seed=gseed,
                                          avoid_collisions=True, timeout_s=timeout, base=pb)
-                if sol is None:
+                if sol is None or not self.off_limits(sol, group):
                     continue
                 names = [n for n in sol if n in self._group_joints(group)]
                 v.group, v.pre_joints, v.extra = group, {n: sol[n] for n in names}, dict(extra)
