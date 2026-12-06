@@ -1,7 +1,7 @@
 # T-sort object overlay: potted_meat_can (ycb_005_spam) -> right container. Planning shape = bounding cylinder.
 object:
   name: potted_meat_can
-  entity: {path: /potted_meat_can, body: /potted_meat_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_005_spam/ycb_005_spam.usda}
+  entity: {path: /potted_meat_can, body: /potted_meat_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_005_spam/ycb_005_spam.usda}
   shape: {type: cylinder, radius: 0.051, height: 0.083, origin: base}
 grasp:
   approach: {frame: object, axis_yaw_deg: -177.0, tilt_deg: 70.0, _replace: true}

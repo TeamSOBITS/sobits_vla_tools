@@ -4,7 +4,7 @@
 # Containers are placed before each run (target starts from its simulator pose).
 object:
   name: tomato_soup_can
-  entity: {path: /tomato_soup_can, body: /tomato_soup_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda}
+  entity: {path: /tomato_soup_can, body: /tomato_soup_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda}
   shape: {type: cylinder, radius: 0.0335, height: 0.1013, origin: base}
   pose: [-2.4, 2.7, 0.003, 0.0, 0.0, 0.0]
   settle_time: 1.0
