@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # Copyright (c) 2026, Team SOBITS
 #
 # Redistribution and use in source and binary forms, with or without
@@ -26,9 +25,36 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Executable wrapper for running the new_robot scaffolding tool."""
 
-from sobits_vla_common.new_robot_scaffold import main
+from glob import glob
 
-if __name__ == '__main__':
-    main()
+from setuptools import find_packages, setup
+
+package_name = 'sobits_vla_scripted'
+
+setup(
+    name=package_name,
+    version='0.1.0',
+    packages=find_packages(exclude=['test']),
+    data_files=[
+        ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
+        ('share/' + package_name, ['package.xml', 'README.md']),
+        ('share/' + package_name + '/config', glob('config/*.yaml')),
+    ],
+    install_requires=['setuptools'],
+    zip_safe=True,
+    maintainer='VALENTIN Keith',
+    maintainer_email='kvalentincardenas@gmail.com',
+    description='Scripted MoveIt 2 pick-and-place episodes with simulator ground truth.',
+    license='BSD-3-Clause',
+    extras_require={
+        'test': [
+            'pytest',
+        ],
+    },
+    entry_points={
+        'console_scripts': [
+            'run_pick = sobits_vla_scripted.run_pick:main',
+        ],
+    },
+)

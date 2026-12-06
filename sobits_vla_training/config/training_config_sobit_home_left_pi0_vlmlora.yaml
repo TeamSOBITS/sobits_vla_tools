@@ -13,7 +13,8 @@
     #           full-FT learning-rate schedule kept (openpi does not raise LR
     #           for LoRA). Replaces the failed thin recipe (q,v-attention only,
     #           lr 1e-4, and a regex that silently missed action_time_mlp_* /
-    #           state_proj — those module names were wrong).
+    #           state_proj — those module names were wrong). SigLIP + projector
+    #           train in full, as in openpi (its freeze filter never freezes SigLIP).
     # =========================================================================
 
     policy: pi0
@@ -46,8 +47,8 @@
 
     training:
       steps: 30000
-      # openpi's reference pairing is batch 32 @ lr 2.5e-5; drop 24 -> 16 on
-      # OOM (RTX 5090 32 GB). NO gradient accumulation — effective = batch_size.
+      # openpi's reference pairing is batch 32 @ lr 2.5e-5; full SigLIP adds ~8 GB, drop
+      # 24 -> 16 on OOM (RTX 5090 32 GB). NO gradient accumulation — effective = batch_size.
       batch_size: 32
       seed: 1000
       use_policy_training_preset: true
@@ -59,17 +60,17 @@
     wandb:
       project: "sobits_vla_training"
       entity: ""
-      run_name: "sobit_home_left_sim-pu_block-abs-332ep-pi0_vlmlora-openpi-recipe"
+      run_name: "sobit_home_left_sim-pu_block-abs-332ep-pi0_vlmlora_vision-openpi-recipe"
       run_id: ""
       mode: "online"
-      notes: "PI0 VLM-LoRA, openpi-aligned recipe: attn(q,k,v,o)+MLP adapters on VLM+expert, r=32 alpha=32, preset LR 2.5e-5"
+      notes: "PI0 VLM-LoRA, openpi-aligned recipe: attn(q,k,v,o)+MLP adapters on VLM+expert, r=32 alpha=32, full SigLIP+projector, preset LR 2.5e-5"
       disable_artifact: true
 
     hub:
       push_to_hub: true
       # Org naming rule: <dataset-name>-<policy>_<recipe>-steps<K>-decay<K>.
-      # Overrides the failed thin-LoRA run's repo (old weights stay in its git history).
-      repo_id: "team-sobits/sobit_home_left_sim-pu_block-abs-332ep-pi0_vlmlora-steps30k-decay30k"
+      # _vision: ...-pi0_vlmlora-... holds the frozen-SigLIP (and older thin-LoRA) weights.
+      repo_id: "team-sobits/sobit_home_left_sim-pu_block-abs-332ep-pi0_vlmlora_vision-steps30k-decay30k"
       private: false
       save_checkpoints: true
 
@@ -88,15 +89,15 @@
       # openpi coverage: attention (q,k,v,o) + MLP (gate,up,down) in both
       # stacks, plus every action/state projection (real module names).
       target_modules: "(.*\\.(gemma_expert|language_model)\\..*\\.(self_attn\\.(q|k|v|o)_proj|mlp\\.(gate|up|down)_proj)|model\\.(state_proj|action_in_proj|action_out_proj|action_time_mlp_in|action_time_mlp_out))"
-      full_training_modules: []
+      # SigLIP + projector trained in full (peft modules_to_save), as openpi does; LoRA has no adapters there.
+      full_training_modules: ["vision_tower", "multi_modal_projector"]
 
     policy_overrides:
       chunk_size: 50
       n_action_steps: 50
       dtype: "bfloat16"
 
-      # Signals intent to adapt the VLM. SigLIP has no adapters and stays
-      # frozen regardless, so this is documentation more than behaviour.
+      # Keep false: true sets requires_grad=False on SigLIP and pins it to eval mode.
       freeze_vision_encoder: false
 
       train_expert_only: false

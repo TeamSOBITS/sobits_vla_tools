@@ -66,9 +66,10 @@ def check_action_space_matches_model(
             'model.ee_rotation "quat" is not supported at deploy: ObsBuilder and '
             'ServoTargetPublisher support rotvec and rpy only.'
         )
-    if rtc_enabled and (model_ee_relative or model_use_relative_actions):
+    # Joint-relative prefixes are re-anchored (InferenceEngine._reanchor_rtc_prefix); EE-relative are not.
+    if rtc_enabled and model_ee_relative:
         raise RuntimeError(
-            'rtc.enabled with a relative-action checkpoint {!r}: the RTC prefix '
+            'rtc.enabled with an EE-relative checkpoint {!r}: the RTC prefix '
             'is not re-anchored to the new observation yet -- set '
             'rtc.enabled: false.'.format(model_repo_id)
         )

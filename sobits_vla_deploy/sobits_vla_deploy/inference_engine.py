@@ -25,6 +25,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from collections import deque
 import math
 from threading import Condition, Lock, Thread
 from time import monotonic
@@ -44,15 +45,12 @@ try:
 except ImportError:
     _LEROBOT_AVAILABLE = False
 
-try:
-    from sobits_vla_common.lerobot_adapter import LatencyTracker
-
-    _RTC_AVAILABLE = True
-except ImportError:
-    LatencyTracker = None
-    _RTC_AVAILABLE = False
+# Recent RTC latencies kept for the delay forecast (paper Alg. 1: max over a bounded buffer).
+LATENCY_WINDOW = 20
 
 _TENSOR_TYPES = (torch.Tensor,) if torch is not None else ()
+# _predict_actions default: no caller-captured RTC prefix, read the buffer.
+_UNSET = object()
 
 
 class InferenceEngine:
@@ -79,11 +77,13 @@ class InferenceEngine:
         ee_features: Optional[List[str]] = None,
         logger=None,
         predict_fn=None,
-        on_chunk=None,
+        on_chunk=None, refill_due_fn=None,
     ):
         self.policy = policy
         self.predict_fn = predict_fn
         self.on_chunk = on_chunk
+        # (rows executed since the chunk took over, rows left) -> ask now; replaces the threshold.
+        self.refill_due_fn = refill_due_fn
         self.model_device = model_device
         self.model_use_amp = model_use_amp
         self.control_hz = control_hz
@@ -115,11 +115,10 @@ class InferenceEngine:
         # in-flight predict (e.g. raced by a STOP+reset) get discarded.
         self.session_gen = 0
 
-        self.latency_tracker = None
-        if self.rtc_enabled and _RTC_AVAILABLE and LatencyTracker is not None:
-            self.latency_tracker = LatencyTracker(maxlen=20)
-            seed_latency = self.rtc_inference_delay / max(self.control_hz, 1.0)
-            self.latency_tracker.add(seed_latency)
+        # Own deque: LeRobot's LatencyTracker.max() is all-time, so one warm-up call pinned it.
+        self.latency_tracker = deque(
+            [self.rtc_inference_delay / max(self.control_hz, 1.0)], maxlen=LATENCY_WINDOW,
+        ) if self.rtc_enabled else None
 
         self._BASE_KEY_ALIASES: Dict[str, str] = dict(BASE_KEY_ALIASES)
 
@@ -151,6 +150,8 @@ class InferenceEngine:
 
     def update_task_label(self, label: str):
         self.task_label = label
+        if hasattr(self.policy, 'update_task_label'):  # DreamPolicy: prompt + new episode
+            self.policy.update_task_label(label)
 
     def update_play_enabled(self, enabled: bool):
         with self.inference_cond:
@@ -244,10 +245,8 @@ class InferenceEngine:
                 if steps:
                     with self.inference_cond:
                         if gen != self.session_gen:
-                            self.log_info(
-                                'Discarding stale single-step result from a '
-                                'previous play session.'
-                            )
+                            self.log_info('Discarding stale single-step result from a '
+                                          'previous play session.')
                             continue
                     with self.single_step_lock:
                         self.single_step_result = steps[0]
@@ -265,12 +264,16 @@ class InferenceEngine:
                     (self.async_enabled and queue_len <= threshold_len)
                     or (not self.async_enabled and queue_len == 0)
                 )
+                if play and self.refill_due_fn is not None:
+                    need_infer = self.refill_due_fn(chunk_buffer.executed(), queue_len)
                 gen = self.session_gen
                 if not need_infer:
-                    self.inference_cond.wait(timeout=0.5)
+                    # Pops do not notify: re-check every 50 ms (a row at 20 Hz), not 0.5 s late.
+                    self.inference_cond.wait(timeout=0.05 if play else 0.5)
                     continue
 
-            q_len_at_obs = chunk_buffer.size()
+            # Queue length and RTC prefix from one lock, aligned with the obs below.
+            q_len_at_obs, rtc_prefix = chunk_buffer.left_over_snapshot()
             obs_frame = obs_builder.snapshot_observation(
                 tf_buffer,
                 self.expected_state_dim,
@@ -283,7 +286,7 @@ class InferenceEngine:
 
             try:
                 chunk, raw_model_chunk, used_delay = self._predict_actions(
-                    obs_frame, obs_builder.state_vector
+                    obs_frame, obs_builder.state_vector, rtc_prefix=rtc_prefix
                 )
             except Exception as exc:
                 import traceback as _tb
@@ -300,19 +303,20 @@ class InferenceEngine:
             if chunk:
                 with self.inference_cond:
                     if gen != self.session_gen:
-                        self.log_info(
-                            'Discarding stale chunk from a previous play '
-                            'session (episode was reset mid-inference).'
-                        )
+                        self.log_info('Discarding stale chunk from a previous play '
+                                      'session (episode was reset mid-inference).')
                         continue
                 if self.rtc_enabled:
-                    chunk_buffer.replace(raw_model_chunk, chunk, used_delay)
+                    # used_delay is only the guidance forecast; drop what actually ran.
+                    executed = chunk_buffer.replace_executed(raw_model_chunk, chunk, q_len_at_obs)
+                    self.log_info(f'RTC swap: executed {executed} steps, forecast {used_delay}')
                 else:
                     chunk_buffer.merge_aligned(chunk, q_len_at_obs)
                 self._notify_chunk()
 
     # refactor-exempt: inference hot path kept linear for latency
-    def _predict_actions(self, obs_frame: Dict[str, Any], state_vector: Dict[str, float]):
+    def _predict_actions(self, obs_frame: Dict[str, Any], state_vector: Dict[str, float],
+                         rtc_prefix: Any = _UNSET):
         if self.predict_fn is not None:
             return self.predict_fn(obs_frame, state_vector)
         device = torch.device(self.model_device)
@@ -340,14 +344,12 @@ class InferenceEngine:
                     obs_numpy[k] = v
             try:
                 time_per_step = 1.0 / max(self.control_hz, 1.0)
-                if self.latency_tracker is not None:
-                    max_latency = self.latency_tracker.max() or 0.0
-                    dynamic_delay = math.ceil(max_latency / time_per_step)
-                    inference_delay = max(self.rtc_inference_delay, dynamic_delay)
-                else:
-                    inference_delay = self.rtc_inference_delay
+                max_latency = max(self.latency_tracker or [0.0])
+                dynamic_delay = math.ceil(max_latency / time_per_step)
+                inference_delay = max(self.rtc_inference_delay, dynamic_delay)
 
-                prev_left_over = self.chunk_buffer.left_over(inference_delay)
+                prev_left_over = (self.chunk_buffer.left_over(inference_delay)
+                                  if rtc_prefix is _UNSET else rtc_prefix)
                 if prev_left_over is not None:
                     prev_left_over = prev_left_over.to(device=device)
                 t0 = monotonic()
@@ -357,8 +359,14 @@ class InferenceEngine:
                         device,
                         task=self.task_label or None,
                     )
+                    rel_steps = self._relative_rtc_steps()
+                    state_old = rel_steps[0].get_cached_state() if rel_steps else None
+                    state_old = state_old.clone() if state_old is not None else None
                     if self.preprocessor is not None:
                         obs_tensor = self.preprocessor(obs_tensor)
+                    if rel_steps and prev_left_over is not None and state_old is not None:
+                        prev_left_over = self._reanchor_rtc_prefix(
+                            prev_left_over, state_old, rel_steps).to(device=device)
                     raw_chunk = self.policy.predict_action_chunk(
                         obs_tensor,
                         inference_delay=inference_delay,
@@ -374,7 +382,7 @@ class InferenceEngine:
                 elapsed = monotonic() - t0
 
                 if self.latency_tracker is not None:
-                    self.latency_tracker.add(elapsed)
+                    self.latency_tracker.append(elapsed)
 
                 if elapsed > 0.2:
                     self.log_warn(
@@ -478,6 +486,50 @@ class InferenceEngine:
             pass
 
         return steps, rtc_raw_model_chunk, inference_delay
+
+    def _relative_rtc_steps(self):
+        """(relative, normalizer, unnormalizer) steps of a joint-relative checkpoint, else None."""
+        if not hasattr(self, '_rel_rtc_steps'):
+            self._rel_rtc_steps = None
+            try:
+                from sobits_vla_common.lerobot_adapter import (
+                    NormalizerProcessorStep, RelativeActionsProcessorStep,
+                    UnnormalizerProcessorStep)
+                pre = getattr(self.preprocessor, 'steps', None) or []
+                post = getattr(self.postprocessor, 'steps', None) or []
+                rel = next((s for s in pre if isinstance(s, RelativeActionsProcessorStep)
+                            and s.enabled), None)
+                if rel is not None:
+                    self._rel_rtc_steps = (
+                        rel,
+                        next((s for s in pre if isinstance(s, NormalizerProcessorStep)), None),
+                        next((s for s in post if isinstance(s, UnnormalizerProcessorStep)), None))
+                    self.log_info('RTC: relative-action checkpoint, prefix re-anchored per inference.')
+            except Exception as exc:
+                self.log_warn(f'RTC relative-step lookup failed: {exc}')
+        return self._rel_rtc_steps
+
+    @staticmethod
+    def _reanchor_rtc_prefix(prefix, state_old, rel_steps):
+        """Model-space leftover anchored at state_old -> anchored at the state just cached.
+
+        The leftover is normalized and relative to the state of the inference that produced it;
+        a new chunk is relative to the current state, so RTC must compare like with like.
+        """
+        from sobits_vla_common.lerobot_adapter import (
+            TransitionKey, create_transition, to_absolute_actions, to_relative_actions)
+        rel, norm, unnorm = rel_steps
+        state_new = rel.get_cached_state()
+        a = prefix.detach().float().cpu()
+        if unnorm is not None:
+            a = unnorm(create_transition(action=a))[TransitionKey.ACTION].float().cpu()
+        mask = rel._build_mask(a.shape[-1])
+        s_old = state_old.float().cpu().reshape(1, -1) if state_old.dim() == 1 else state_old.float().cpu()
+        s_new = state_new.float().cpu().reshape(1, -1) if state_new.dim() == 1 else state_new.float().cpu()
+        a = to_relative_actions(to_absolute_actions(a, s_old, mask), s_new, mask)
+        if norm is not None:
+            a = norm(create_transition(action=a))[TransitionKey.ACTION]
+        return a.to(dtype=prefix.dtype)
 
     def _apply_manual_delta(
         self, steps: List[Dict[str, float]], state_vector: Dict[str, float]

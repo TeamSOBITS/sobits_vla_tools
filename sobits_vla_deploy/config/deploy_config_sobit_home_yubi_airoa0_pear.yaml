@@ -1,0 +1,106 @@
+# AIRoA-0 (A-0) on SOBIT HOME with YUBI grippers, Gazebo, pear -> bowl on the laundry desk
+# (base frozen): a post-trained example checkpoint with its own norm stats, both wrist cameras,
+# both tips through the servo bridge. Policy server (AIRoA-0 venv, see README "AIRoA-0"):
+#   python -m sobits_vla_deploy.airoa0.serve --checkpoint ~/airoa0/weights/examples/orange_pyramid
+# ros2 launch sobits_vla_deploy vla_experiment.launch.py \
+#   deploy_config:=deploy_config_sobit_home_yubi_airoa0_pear enable_servo_backend:=true \
+#   world_reset_scene:=world_reset_sobit_home_gz_yubi_pear num_episodes:=100
+/**:
+  ros__parameters:
+    model:
+      repo_id: "airoa-org/AIRoA-0"
+      device: "cpu"
+      use_amp: false
+      action_space: ee
+      ee_rotation: rotvec
+      default_task_label: "Place the pear into the bowl."
+      airoa0:
+        enabled: true
+        server_url: "http://127.0.0.1:8000"
+        # A-0 tip = hand_root + 0.088 m on x; hand_*_end_effector_link sits at 0.055 m.
+        tcp_offset_m: [0.033, 0.0, 0.0]
+        execute_rows: 0
+        finger_lead_rows: 1
+        opening_range: [0.0, 0.7854]
+        anchor: commanded
+        left:
+          ee: left
+          hand_group: hand_left
+          wrist_camera: hand_left_camera
+          drive: true
+        right:
+          ee: right
+          hand_group: hand_right
+          wrist_camera: hand_right_camera
+          drive: true
+
+    ee_servo:
+      # A-0 rows are 20 Hz targets; AIRoA's runner refuses rows over 100 mm / 30 deg.
+      max_lin_step_m: 0.03
+      max_ang_step_rad: 0.10
+      max_lag_m: 0.10
+      max_lag_rad: 0.5
+
+    runtime:
+      # The model's action rate. One request per chunk, played in full, then the next
+      # (AIRoA's runner): the arms hold while the server answers.
+      control_hz: 20.0
+      actions_per_chunk: 8
+      chunk_size_threshold: 0.0
+      aggregate_fn_name: newest
+      async_enabled: false
+      single_step_mode: false
+      action_interpolation_multiplier: 1
+
+    rtc:
+      enabled: false
+
+    logging:
+      enabled: false
+      log_dir: ""
+      scene_preset: "pear_bowl"
+      scene_backend: gz
+      # The bowl is on the robot's right: the right gripper is the one expected to carry the pear.
+      ee_name: right
+
+    # Scored like deploy_config_sobit_home_dream_ee.yaml (bowl radius 0.08, desk 0.734 + rim).
+    task:
+      mode: place
+      common:
+        robot_model_name: "sobit_home"
+        tracked_model_name: "pear"
+        tilt_threshold_deg: 30.0
+        episode_timeout_s: 90.0
+        success_settle_s: 2.0
+        fall_z_drop_m: 0.15
+      place:
+        lift_success_m: 0.05
+        goal_model_name: "bowl"
+        place_radius_m: 0.07
+        place_z_max_m: 0.80
+        place_settle_s: 1.0
+
+    reset:
+      world_service: "world_reset_node/reset_world"
+      preset: "pear_bowl"
+      timeout_s: 45.0
+
+    robot:
+      descriptor_id: sobit_home
+      descriptor_args: ["hand_left_type=yubi", "hand_right_type=yubi"]
+      # Both arms go through the servo bridge; the grippers stay joint-commanded.
+      # Head and body hold their measured pose; the base is not driven.
+      exclude:
+        groups: ["arm_left", "arm_right"]
+        cameras: ["head_camera"]
+        mobile_base: true
+
+    robot_overrides:
+      # Raw images: the model's input is the uncompressed 640x480 wrist frame.
+      cameras:
+        hand_left_camera:  {compressed: false}
+        hand_right_camera: {compressed: false}
+      groups:
+        # A row may move the finger up to 0.2 rad (20 Hz, full travel in 0.2 s).
+        hand_left:  {max_joint_delta: 0.20}
+        hand_right: {max_joint_delta: 0.20}

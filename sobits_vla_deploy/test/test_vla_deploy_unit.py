@@ -147,6 +147,57 @@ def _make_engine(
     )
 
 
+class TestRtcDelayForecast:
+
+    def test_slow_call_leaves_forecast_after_window(self, monkeypatch):
+        import torch
+        import sobits_vla_deploy.inference_engine as ie
+
+        class _Stub(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.w = torch.nn.Parameter(torch.zeros(1))
+                self.delays = []
+
+            def predict_action_chunk(self, obs, inference_delay, prev_chunk_left_over):
+                self.delays.append(inference_delay)
+                return torch.zeros(1, 50, 4)
+
+        engine = _make_engine()
+        engine.policy, engine.rtc_enabled = _Stub(), True
+        engine.latency_tracker = ie.deque(maxlen=ie.LATENCY_WINDOW)
+        monkeypatch.setattr(ie, 'prepare_observation_for_inference', lambda o, d, task=None: o)
+        # One 625 ms warm-up call, then steady 330 ms (fake clock: start, end per call).
+        latencies = [0.625] + [0.33] * (ie.LATENCY_WINDOW + 1)
+        ticks = iter([v for i, lat in enumerate(latencies) for v in (10.0 * i, 10.0 * i + lat)])
+        monkeypatch.setattr(ie, 'monotonic', lambda: next(ticks))
+        for _ in latencies:
+            engine._predict_actions({'observation.state': torch.zeros(4)}, {}, rtc_prefix=None)
+        assert engine.policy.delays[1] == 7      # ceil(0.625 / 0.1)
+        assert engine.policy.delays[-1] == 4     # 625 ms aged out: ceil(0.33 / 0.1)
+
+
+class TestRtcRelativeReanchor:
+
+    def test_prefix_moves_to_new_anchor(self):
+        import torch
+        rp = pytest.importorskip('lerobot.processor')
+        from sobits_vla_common.lerobot_adapter import TransitionKey
+
+        def _scale(k):  # stand-in for a linear (un)normalizer
+            return lambda t: {**t, TransitionKey.ACTION: t[TransitionKey.ACTION] * k}
+
+        rel = rp.RelativeActionsProcessorStep(
+            enabled=True, exclude_joints=['grip'], action_names=['a', 'b', 'grip'])
+        rel._last_state = torch.tensor([[1.0, 2.0, 0.5]])
+        old = torch.tensor([0.0, 0.0, 9.0])
+        prefix = torch.tensor([[0.2, 0.4, 0.3], [0.6, 0.8, 0.3]])  # normalized = 2 x relative
+        out = InferenceEngine._reanchor_rtc_prefix(prefix, old, (rel, _scale(2.0), _scale(0.5)))
+        # Absolute targets are unchanged: (prefix / 2 + old) == (out / 2 + new) on a, b.
+        torch.testing.assert_close(out[:, :2] / 2 + rel._last_state[0, :2], prefix[:, :2] / 2)
+        torch.testing.assert_close(out[:, 2], prefix[:, 2])  # gripper stays absolute
+
+
 class TestToActionSteps:
 
     def test_1d_numpy(self):
@@ -346,6 +397,44 @@ class TestActionChunkBufferOrder:
         buf.replace(None, [], delay=0)
         assert buf.size() == 1
 
+    def test_replace_executed_drops_steps_run_since_obs(self):
+        import torch
+        buf = ActionChunkBuffer('newest')
+        old = torch.tensor([[float(i)] for i in range(10)])
+        buf.replace(old, [_make_step(float(i)) for i in range(10)], delay=0)
+        q_len_at_obs, prefix = buf.left_over_snapshot()
+        assert q_len_at_obs == 10 and prefix[0, 0].item() == 0.0
+        for _ in range(3):  # three control ticks while the model runs
+            buf.pop()
+        new = torch.tensor([[100.0 + i] for i in range(10)])
+        executed = buf.replace_executed(new, [_make_step(100.0 + i) for i in range(10)],
+                                        q_len_at_obs)
+        # Forecast delay is irrelevant: the queue resumes at new[3], no skip.
+        assert executed == 3
+        assert buf.size() == 7 and buf.pop()['j0'] == 103.0
+        assert buf.left_over(1)[0, 0].item() == 104.0
+
+    def test_executed_counts_pops_since_the_chunk_took_over(self):
+        buf = ActionChunkBuffer('newest')
+        buf.merge_aligned([_make_step(float(i)) for i in range(10)], 0)
+        for _ in range(3):
+            buf.pop()
+        assert buf.executed() == 3
+        buf.merge_aligned([_make_step(100.0 + i) for i in range(10)], 7)
+        assert buf.executed() == 0 and buf.pop()['j0'] == 100.0
+        assert buf.executed() == 1
+        buf.clear()
+        assert buf.executed() == 0 and buf.pop() is None and buf.executed() == 0
+
+    def test_replace_executed_from_empty_queue_keeps_whole_chunk(self):
+        import torch
+        buf = ActionChunkBuffer('newest')
+        q_len_at_obs, prefix = buf.left_over_snapshot()
+        assert q_len_at_obs == 0 and prefix is None
+        new = torch.tensor([[float(i)] for i in range(5)])
+        assert buf.replace_executed(new, [_make_step(float(i)) for i in range(5)], 0) == 0
+        assert buf.size() == 5 and buf.pop()['j0'] == 0.0
+
 
 # --- ActionInterpolator ---
 
@@ -448,6 +537,27 @@ class TestEvaluateTerminationPick:
         # Still tracked for the end-of-episode summary.
         assert logger._max_block_lift > 0.05
 
+    def test_lift_hold_rejects_a_bounce_and_accepts_a_held_lift(self, tmp_path):
+        logger = _make_logger(tmp_path, lift_hold_s=1.0)
+        _set_poses(logger, block=_pose(z=0.5 + 0.07))  # bounce: above for 0.3 s only
+        assert logger.evaluate_termination(elapsed_sim_s=3.0) is None
+        assert logger.evaluate_termination(elapsed_sim_s=3.3) is None
+        _set_poses(logger, block=_pose(z=0.5))
+        assert logger.evaluate_termination(elapsed_sim_s=3.5) is None
+        _set_poses(logger, block=_pose(z=0.5 + 0.07))  # held: the clock restarts here
+        assert logger.evaluate_termination(elapsed_sim_s=4.0) is None
+        assert logger.evaluate_termination(elapsed_sim_s=4.9) is None
+        assert logger.evaluate_termination(elapsed_sim_s=5.0) == 'success_lift'
+        assert logger._max_block_lift > 0.05
+
+    def test_lift_needs_the_object_near_the_ee_when_a_grasp_radius_is_set(self, tmp_path):
+        logger = _make_logger(tmp_path, grasp_radius_m=0.08)
+        _set_poses(logger, block=_pose(z=0.5 + 0.10))
+        logger._log.last_ee_block_dist = 0.15  # lifted, but riding on the hand
+        assert logger.evaluate_termination(elapsed_sim_s=3.0) is None
+        logger._log.last_ee_block_dist = 0.03  # in the pinch
+        assert logger.evaluate_termination(elapsed_sim_s=3.5) == 'success_lift'
+
     def test_lift_below_threshold_no_success(self, tmp_path):
         logger = _make_logger(tmp_path)
         _set_poses(logger, block=_pose(z=0.5 + 0.01))
@@ -463,14 +573,69 @@ class TestEvaluateTerminationPick:
     def test_fallen_by_tilt(self, tmp_path):
         logger = _make_logger(tmp_path)
         _set_poses(logger, robot=_pose(z=0.0, roll=0.7))  # > 30 deg (0.524 rad)
-        outcome = logger.evaluate_termination(elapsed_sim_s=1.0)
-        assert outcome == 'fallen'
+        assert logger.evaluate_termination(elapsed_sim_s=1.0) is None  # one reading: unconfirmed
+        _set_poses(logger, robot=_pose(z=0.0, roll=0.75))
+        assert logger.evaluate_termination(elapsed_sim_s=1.2) == 'fallen'
+        assert logger._log.max_robot_tilt == pytest.approx(0.75)
 
     def test_fallen_by_z_drop(self, tmp_path):
         logger = _make_logger(tmp_path)
         _set_poses(logger, robot=_pose(z=-0.20))  # drop 0.20 > fall_z_drop_m 0.15
-        outcome = logger.evaluate_termination(elapsed_sim_s=1.0)
-        assert outcome == 'fallen'
+        assert logger.evaluate_termination(elapsed_sim_s=1.0) is None
+        _set_poses(logger, robot=_pose(z=-0.25))
+        assert logger.evaluate_termination(elapsed_sim_s=1.2) == 'fallen'
+
+    def test_fall_counts_readings_not_ticks(self, tmp_path):
+        logger = _make_logger(tmp_path)
+        _set_poses(logger, robot=_pose(roll=0.7))
+        for k in range(5):  # the control loop re-reads the same cached pose every tick
+            assert logger.evaluate_termination(elapsed_sim_s=1.0 + 0.05 * k) is None
+
+    def test_single_tilt_spike_is_rejected_and_counted(self, tmp_path):
+        logger = _make_logger(tmp_path)
+        _set_poses(logger, robot=_pose(roll=2.666))  # 152.8 deg on a standing robot (T0b ep 26)
+        assert logger.evaluate_termination(elapsed_sim_s=0.3) is None
+        _set_poses(logger, robot=_pose())
+        assert logger.evaluate_termination(elapsed_sim_s=0.5) is None
+        assert logger._log.fall_readings_rejected == 1
+        assert logger._log.max_robot_tilt < 0.1  # the spike does not reach the summary
+        assert logger._log._build_summary('timeout', 1.0)['fall_readings_rejected'] == 1
+
+    def test_fall_confirm_one_restores_single_reading_rule(self, tmp_path):
+        logger = _make_logger(tmp_path, fall_confirm_readings=1)
+        _set_poses(logger, robot=_pose(roll=0.7))
+        assert logger.evaluate_termination(elapsed_sim_s=1.0) == 'fallen'
+
+    def test_poll_started_before_seed_is_dropped(self, tmp_path):
+        import threading
+        from sobits_vla_deploy.episode_logging.scene_probe import ScenePoller
+        started, release = threading.Event(), threading.Event()
+        stale = _pose(x=-3.399, y=1.181)  # previous episode's end pose
+
+        calls, hold = [], threading.Event()
+
+        def slow_pose(name):  # first read began before the reset teleport; later ones never return
+            calls.append(name)
+            if len(calls) <= 2:
+                started.set()
+                release.wait(2.0)
+                return stale
+            hold.wait(2.0)
+            return None
+        scene = ScenePoller('w', 'robot', 'block', True, pose_fn=slow_pose)
+        scene.start()
+        try:
+            assert started.wait(2.0)
+            fresh = _pose(x=-3.5, y=1.5)
+            scene.seed(fresh, _pose(z=1.06))  # begin_episode's fresh read
+            release.set()
+            import time
+            time.sleep(0.1)
+            assert scene.read_cached()[0] == fresh
+        finally:
+            release.set()
+            hold.set()
+            scene.shutdown()
 
     def test_no_cached_poses_no_crash(self, tmp_path):
         logger = _make_logger(tmp_path)
@@ -502,6 +667,8 @@ class TestEvaluateTerminationPlace:
                 'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0,
             },
         )
+        # sim_enabled=False starts no goal thread: fill the goal cache by hand.
+        logger._scene.refresh_goal()
         return logger
 
     def test_goal_radius_and_z_condition_then_settle(self, tmp_path, monkeypatch):
@@ -519,6 +686,45 @@ class TestEvaluateTerminationPlace:
         # Settle timer elapsed (>= place_settle_s after goal_reached_at).
         outcome = logger.evaluate_termination(elapsed_sim_s=4.5)
         assert outcome == 'success_place'
+
+    def test_goal_pose_is_reread_when_the_bowl_moves(self, tmp_path, monkeypatch):
+        goal = {'xy': (1.0, 1.0)}
+        logger = self._place_logger(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            'sobits_vla_deploy.episode_logger.gz_get_pose',
+            lambda world, name, timeout=None: {
+                'x': goal['xy'][0], 'y': goal['xy'][1], 'z': 0.0,
+                'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0,
+            },
+        )
+        logger._scene.refresh_goal()
+        _set_poses(logger, block=_pose(x=5.0, y=5.0, z=0.5 + 0.10))
+        assert logger.evaluate_termination(elapsed_sim_s=3.0) is None
+        # Bowl shoved to (2, 2); block lands there. Cached (1, 1) would never match.
+        goal['xy'] = (2.0, 2.0)
+        logger._scene.refresh_goal()  # the goal thread's periodic re-read
+        _set_poses(logger, block=_pose(x=2.0, y=2.0, z=0.0))
+        assert logger.evaluate_termination(elapsed_sim_s=4.5) is None
+        assert logger.evaluate_termination(elapsed_sim_s=5.6) == 'success_place'
+
+    def test_goal_lookup_never_runs_in_evaluate(self, tmp_path, monkeypatch):
+        logger = self._place_logger(tmp_path, monkeypatch)
+
+        def _fail(*_a, **_k):
+            raise AssertionError('gz call on the control tick')
+        monkeypatch.setattr('sobits_vla_deploy.episode_logger.gz_get_pose', _fail)
+        _set_poses(logger, block=_pose(x=5.0, y=5.0, z=0.5 + 0.10))
+        for t in (3.0, 4.5, 6.0, 7.5):
+            assert logger.evaluate_termination(elapsed_sim_s=t) is None
+
+    def test_summary_success_flag_covers_place(self, tmp_path, monkeypatch):
+        import json
+        logger = self._place_logger(tmp_path, monkeypatch)
+        logger.end_episode('success_place')
+        text = next(tmp_path.glob('episode_*.jsonl')).read_text()
+        lines = [json.loads(ln) for ln in text.splitlines()]
+        summary = [d for d in lines if d.get('type') == 'summary'][0]
+        assert summary['outcome'] == 'success_place' and summary['success'] is True
 
     def test_leaving_goal_resets_settle_timer(self, tmp_path, monkeypatch):
         logger = self._place_logger(tmp_path, monkeypatch)
@@ -603,10 +809,12 @@ class _StubObsBuilder:
 class _StubServoTargets:
     def __init__(self):
         self.engage_calls = []
+        self.engage_stamps = []
         self.disable_calls = 0
 
-    def engage(self, state_vector):
+    def engage(self, state_vector, now_msg=None):
         self.engage_calls.append(state_vector)
+        self.engage_stamps.append(now_msg)
         return bool(state_vector)
 
     def disable_tracking(self):
@@ -624,6 +832,19 @@ class _StubNode:
 
     def get_logger(self):
         return self._logger
+
+    def get_clock(self):
+        return _StubClock()
+
+
+class _StubClock:
+    """Clock whose now().to_msg() is a fixed marker."""
+
+    def now(self):
+        return self
+
+    def to_msg(self):
+        return 'now'
 
 
 class TestRefreshAndEngageServo:
@@ -649,4 +870,89 @@ class TestRefreshAndEngageServo:
         LeRobotDeployNode._refresh_and_engage_servo(node)
 
         assert servo_targets.engage_calls == [state]
+        assert servo_targets.engage_stamps == ['now']  # the seed is broadcast as the target
         assert servo_targets.disable_calls == 0
+
+
+class TestPublishServoStep:
+    """Each servo step bounds its lead by the pose measured at that tick, not at inference."""
+
+    def test_refreshes_ee_state_before_publishing(self):
+        class _MovingObs(_StubObsBuilder):
+            def refresh_ee_state(self, tf_buffer):
+                super().refresh_ee_state(tf_buffer)
+                self.state_vector['ee.right.y'] += 0.1   # the arm moved since the snapshot
+                return True
+
+        class _Recorder:
+            def __init__(self):
+                self.calls = []
+
+            def publish_step(self, step, now, measured=None):
+                self.calls.append((step, now, dict(measured)))
+
+        obs_builder = _MovingObs(refresh_ok=True, state_vector={'ee.right.y': 0.0})
+        servo_targets = _Recorder()
+        node = _StubNode(obs_builder, servo_targets)
+
+        LeRobotDeployNode._publish_servo_step(node, {'ee.right.y': 0.3}, 'now')
+
+        assert obs_builder.refresh_calls == 1
+        assert servo_targets.calls == [({'ee.right.y': 0.3}, 'now', {'ee.right.y': 0.1})]
+
+
+class TestLoggedEeSpec:
+    """logging.ee_name picks the arm the step log (and grasp_radius_m) follows."""
+
+    @staticmethod
+    def _node(name):
+        from types import SimpleNamespace
+        warnings = []
+        specs = [SimpleNamespace(name='left', source_frame='hand_left_end_effector_link'),
+                 SimpleNamespace(name='right', source_frame='hand_right_end_effector_link')]
+        logger = SimpleNamespace(warn=lambda msg, **kw: warnings.append(msg))
+        node = SimpleNamespace(_ee_poses=specs, _log_ee_name=name, get_logger=lambda: logger)
+        return node, warnings
+
+    def test_default_is_first_arm(self):
+        node, warnings = self._node('')
+        assert LeRobotDeployNode._logged_ee_spec(node).name == 'left' and not warnings
+
+    def test_named_arm(self):
+        node, _ = self._node('right')
+        spec = LeRobotDeployNode._logged_ee_spec(node)
+        assert spec.source_frame == 'hand_right_end_effector_link'
+
+    def test_unknown_name_warns_and_falls_back(self):
+        node, warnings = self._node('middle')
+        assert LeRobotDeployNode._logged_ee_spec(node).name == 'left' and warnings
+
+    def test_no_ee_poses(self):
+        node, _ = self._node('right')
+        node._ee_poses = []
+        assert LeRobotDeployNode._logged_ee_spec(node) is None
+
+
+class TestServoParamsFile:
+    """ee_servo.servo_params_file of a deploy config -> the extra servo yaml for the launch."""
+
+    def _cfg(self, tmp_path, extra):
+        cfg = tmp_path / 'deploy.yaml'
+        cfg.write_text('/**:\n  ros__parameters:\n    ee_servo:\n      max_lag_m: 0.1\n' + extra)
+        return str(cfg)
+
+    def test_unset_is_empty(self, tmp_path):
+        from sobits_vla_deploy.launch_helpers import servo_params_file
+        assert servo_params_file(self._cfg(tmp_path, '')) == ''
+        assert servo_params_file('') == ''
+
+    def test_bare_name_resolves_next_to_the_config(self, tmp_path):
+        from sobits_vla_deploy.launch_helpers import servo_params_file
+        (tmp_path / 'servo.yaml').write_text('/**: {}\n')
+        cfg = self._cfg(tmp_path, '      servo_params_file: servo.yaml\n')
+        assert servo_params_file(cfg) == str(tmp_path / 'servo.yaml')
+
+    def test_missing_file_raises(self, tmp_path):
+        from sobits_vla_deploy.launch_helpers import servo_params_file
+        with pytest.raises(FileNotFoundError):
+            servo_params_file(self._cfg(tmp_path, '      servo_params_file: nope.yaml\n'))

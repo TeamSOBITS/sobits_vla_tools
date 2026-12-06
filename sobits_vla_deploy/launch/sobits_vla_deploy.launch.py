@@ -34,12 +34,10 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
-from sobits_vla_common.launch.utils import (
-    default_pixi_manifest, pixi_launch_arguments, pixi_prefix, resolve_pixi_env,
-)
+from sobits_vla_common.launch.utils import default_pixi_manifest, pixi_launch_arguments
 from sobits_vla_deploy.launch_helpers import (
-    controller_and_teleop_actions, resolve_deploy_config, servo_backend_actions,
-    str_to_bool, world_reset_actions, world_reset_config_path,
+    controller_and_teleop_actions, node_prefix, resolve_deploy_config, servo_backend_actions,
+    str_to_bool, world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
 )
 
 # Required for PI05 bfloat16 model loading on CUDA without OOM.
@@ -75,16 +73,16 @@ def _create_deploy_node(context, *args, **kwargs):
     use_sim_time = str_to_bool(LaunchConfiguration('use_sim_time').perform(context))
 
     fake_policy = str_to_bool(LaunchConfiguration('fake_policy').perform(context))
-    # The dry run needs no ML stack, so it runs on the system python without pixi.
-    prefix = '' if fake_policy else pixi_prefix(
-        resolve_pixi_env(context), LaunchConfiguration('pixi_manifest').perform(context))
+    prefix = node_prefix(
+        context, fake_policy, LaunchConfiguration('dream_env').perform(context).strip())
 
     model_repo_id = LaunchConfiguration('model_repo_id').perform(context).strip()
     model_policy_class = LaunchConfiguration('model_policy_class').perform(context).strip()
     model_device = LaunchConfiguration('model_device').perform(context).strip()
     model_use_amp_raw = LaunchConfiguration('model_use_amp').perform(context).strip()
 
-    world_reset_config = world_reset_config_path(robot_name)
+    world_reset_config = world_reset_config_path(
+        robot_name, LaunchConfiguration('world_reset_scene').perform(context).strip())
 
     overrides = {'use_sim_time': use_sim_time}
     if os.path.isfile(world_reset_config):
@@ -127,7 +125,7 @@ def _create_deploy_node(context, *args, **kwargs):
     actions += controller_and_teleop_actions(
         context, robot_name, gamepad_config, use_sim_time,
     )
-    actions += servo_backend_actions(context, robot_name, use_sim_time)
+    actions += servo_backend_actions(context, robot_name, use_sim_time, config_file)
 
     return actions
 
@@ -201,6 +199,11 @@ def generate_launch_description() -> LaunchDescription:
                 ),
             ),
             DeclareLaunchArgument(
+                'world_reset_scene',
+                default_value='',
+                description=WORLD_RESET_SCENE_DESCRIPTION,
+            ),
+            DeclareLaunchArgument(
                 'model_repo_id',
                 default_value='',
                 description='Override model.repo_id when non-empty.',
@@ -226,6 +229,15 @@ def generate_launch_description() -> LaunchDescription:
                 description=(
                     'Dry run with a hold-pose stand-in policy: no pixi, lerobot '
                     'or torch. Pair with deploy_config:=deploy_config_sobit_home_fake.'
+                ),
+            ),
+            DeclareLaunchArgument(
+                'dream_env',
+                default_value='',
+                description=(
+                    'Python venv holding the dream library (e.g. ~/dream-env): runs the '
+                    'node on its interpreter instead of pixi. Pair with '
+                    'deploy_config:=deploy_config_sobit_home_dream.'
                 ),
             ),
             DeclareLaunchArgument(

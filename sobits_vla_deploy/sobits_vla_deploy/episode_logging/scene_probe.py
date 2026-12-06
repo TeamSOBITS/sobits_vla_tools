@@ -26,16 +26,20 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 """
-Gazebo pose polling for EpisodeLogger: background poller, cache, goal lookup.
+Simulator pose polling for EpisodeLogger: background poller, cache, goal lookup.
 
-Wraps sobits_vla_common.gz_utils so log_step()/evaluate_termination() never
-block the control loop on a `gz` subprocess call.
+Wraps sobits_vla_common.gz_utils (or an injected pose_fn, e.g. Isaac Sim) so
+log_step()/evaluate_termination() never block the control loop on a pose read.
 """
 
 import threading
-from typing import Dict, Optional
+from typing import Callable, Dict, Optional
 
 from sobits_vla_common.gz_utils import gz_get_pose
+
+
+# Seconds between goal-pose re-reads (one or two gz CLI calls, ~1.3 s for a static model).
+GOAL_REFRESH_S = 1.0
 
 
 def gz_get_pose_fast(world_name: str, model_name: str) -> Optional[Dict[str, float]]:
@@ -53,17 +57,46 @@ class ScenePoller:
     """
 
     def __init__(self, world_name: str, robot_name: str, block_name: str,
-                 sim_enabled: bool) -> None:
+                 sim_enabled: bool, goal_name: str = '',
+                 goal_lookup_fn: Optional[Callable[[str], Optional[Dict[str, float]]]] = None,
+                 pose_fn: Optional[Callable[[str], Optional[Dict[str, float]]]] = None,
+                 ) -> None:
         self.world_name = world_name
         self.robot_name = robot_name
         self.block_name = block_name
         self.sim_enabled = sim_enabled
+        self.goal_name = goal_name
+        self._goal_lookup_fn = goal_lookup_fn
+        # model name -> pose dict; default reads Gazebo, an Isaac run injects its own.
+        self._pose_fn = pose_fn or (lambda name: gz_get_pose_fast(self.world_name, name))
 
-        self.cached_robot_pose: Optional[Dict[str, float]] = None
+        self._robot_pose: Optional[Dict[str, float]] = None
+        # Bumped on every robot-pose write: the fall check counts distinct readings, not ticks.
+        self.robot_seq = 0
         self.cached_block_pose: Optional[Dict[str, float]] = None
+        # Bumped by seed(): a poll that started before the episode's fresh read is dropped,
+        # else a gz call still in flight from before the reset teleport overwrites it (2026-11-27).
+        self._epoch = 0
+        self.cached_goal_pose: Optional[Dict[str, float]] = None
         self.lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._goal_thread: Optional[threading.Thread] = None
+
+    @property
+    def cached_robot_pose(self) -> Optional[Dict[str, float]]:
+        """Latest robot pose; every write bumps robot_seq."""
+        return self._robot_pose
+
+    @cached_robot_pose.setter
+    def cached_robot_pose(self, value: Optional[Dict[str, float]]) -> None:
+        self._robot_pose = value
+        self.robot_seq += 1
+
+    def read_robot_seq(self) -> int:
+        """Count of robot-pose writes so far; the fall check confirms on new readings only."""
+        with self.lock:
+            return self.robot_seq
 
     def start(self) -> None:
         if not self.sim_enabled:
@@ -71,11 +104,28 @@ class ScenePoller:
         self._stop.clear()
         self._thread = threading.Thread(target=self._poll_loop, daemon=True)
         self._thread.start()
+        if self.goal_name and self._goal_lookup_fn is not None:
+            # Own thread: a slow goal read must not delay the block/robot poses.
+            self._goal_thread = threading.Thread(target=self._goal_loop, daemon=True)
+            self._goal_thread.start()
 
     def shutdown(self) -> None:
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
+        for thread in (self._thread, self._goal_thread):
+            if thread is not None:
+                thread.join(timeout=2.0)
+
+    def read_goal(self) -> Optional[Dict[str, float]]:
+        """Return a copy of the cached goal pose -- never blocks on gz."""
+        with self.lock:
+            return dict(self.cached_goal_pose) if self.cached_goal_pose else None
+
+    def refresh_goal(self) -> None:
+        """Blocking goal read into the cache; the goal thread's loop body."""
+        goal = self._goal_lookup_fn(self.goal_name) if self._goal_lookup_fn else None
+        if goal is not None:
+            with self.lock:
+                self.cached_goal_pose = goal
 
     def read_cached(self) -> tuple:
         """Return (robot_pose, block_pose) copies -- never blocks."""
@@ -89,6 +139,7 @@ class ScenePoller:
     ) -> None:
         """Overwrite the cache with a fresh blocking read (begin_episode)."""
         with self.lock:
+            self._epoch += 1
             if block_pose is not None:
                 self.cached_block_pose = block_pose
             if robot_pose is not None:
@@ -97,11 +148,11 @@ class ScenePoller:
     def fresh_block_and_robot(self) -> tuple:
         """Blocking read of both poses now, bypassing the poller cache."""
         block = (
-            gz_get_pose_fast(self.world_name, self.block_name)
+            self._pose_fn(self.block_name)
             if (self.sim_enabled and self.block_name) else None
         )
         robot = (
-            gz_get_pose_fast(self.world_name, self.robot_name)
+            self._pose_fn(self.robot_name)
             if (self.sim_enabled and self.robot_name) else None
         )
         return robot, block
@@ -109,9 +160,13 @@ class ScenePoller:
     def _poll_loop(self) -> None:
         while not self._stop.is_set():
             try:
-                robot = gz_get_pose_fast(self.world_name, self.robot_name)
-                block = gz_get_pose_fast(self.world_name, self.block_name)
                 with self.lock:
+                    epoch = self._epoch
+                robot = self._pose_fn(self.robot_name)
+                block = self._pose_fn(self.block_name)
+                with self.lock:
+                    if epoch != self._epoch:
+                        continue
                     if robot:
                         self.cached_robot_pose = robot
                     if block:
@@ -119,3 +174,12 @@ class ScenePoller:
             except Exception:
                 pass
             self._stop.wait(timeout=0.2)  # 5 Hz
+
+    def _goal_loop(self) -> None:
+        # Re-read so a shoved bowl/bin is scored where it is now.
+        while not self._stop.is_set():
+            try:
+                self.refresh_goal()
+            except Exception:
+                pass
+            self._stop.wait(timeout=GOAL_REFRESH_S)

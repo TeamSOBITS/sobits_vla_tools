@@ -63,7 +63,7 @@ def _ee_axes(prefix, x=0.0, y=0.0, z=0.0, roll=0.0, pitch=0.0, yaw=0.0):
 
 def _make_servo_publisher(
     max_lin_step_m=0.03, max_ang_step_rad=0.15, arms=None, rotation='rpy',
-    max_lag_m=0.10, max_lag_rad=0.5,
+    max_lag_m=0.10, max_lag_rad=0.5, **ramp,
 ):
     if arms is None:
         arms = [EEControlSpec(
@@ -83,6 +83,7 @@ def _make_servo_publisher(
         max_lag_m=max_lag_m,
         max_lag_rad=max_lag_rad,
         rotation=rotation,
+        **ramp,
     )
     return pub, broadcaster, publishers
 
@@ -319,3 +320,39 @@ class TestServoTargetPublisherSafety:
         n = len(bc.sent)
         pub.publish_step(_ee_axes('ee.left', x=0.9, z=0.3), now_msg='after')
         assert len(bc.sent) == n
+
+
+class TestStartRamp:
+
+    @staticmethod
+    def _dist(t):
+        return (t.x ** 2 + t.y ** 2 + t.z ** 2) ** 0.5
+
+    def test_first_published_steps_use_the_ramp_caps_then_the_normal_ones(self):
+        pub, bc, _ = _make_servo_publisher(
+            max_lin_step_m=0.03, ramp_steps=2, ramp_lin_step_m=0.005, ramp_ang_step_rad=0.02)
+        pub.engage(_ee_axes('ee.left', yaw=0.1))
+        far = _ee_axes('ee.left', x=1.0, yaw=0.1)
+        for _ in range(3):
+            pub.publish_step(far, now_msg='t')
+        steps = [self._dist(m.transform.translation) for m in bc.sent]
+        assert np.allclose(steps, [0.005, 0.010, 0.040])
+
+    def test_ramp_counts_published_steps_and_restarts_on_engage(self):
+        pub, bc, _ = _make_servo_publisher(
+            max_lin_step_m=0.03, ramp_steps=1, ramp_lin_step_m=0.005, ramp_ang_step_rad=0.02)
+        pub.publish_step(_ee_axes('ee.left', x=1.0), now_msg='t')  # not engaged: no step spent
+        pub.engage(_ee_axes('ee.left', yaw=0.1))
+        pub.publish_step({'ee.left.x': 1.0}, now_msg='t')  # incomplete step: nothing published
+        pub.publish_step(_ee_axes('ee.left', x=1.0, yaw=0.1), now_msg='t')
+        assert len(bc.sent) == 1
+        assert abs(self._dist(bc.sent[0].transform.translation) - 0.005) < 1e-9
+        pub.engage(_ee_axes('ee.left', yaw=0.1))
+        pub.publish_step(_ee_axes('ee.left', x=1.0, yaw=0.1), now_msg='t')
+        assert abs(self._dist(bc.sent[1].transform.translation) - 0.005) < 1e-9
+
+    def test_ramp_caps_never_exceed_the_normal_caps(self):
+        pub, _, _ = _make_servo_publisher(
+            max_lin_step_m=0.03, max_ang_step_rad=0.15, ramp_steps=5,
+            ramp_lin_step_m=1.0, ramp_ang_step_rad=1.0)
+        assert pub.ramp_lin_step_m == 0.03 and pub.ramp_ang_step_rad == 0.15

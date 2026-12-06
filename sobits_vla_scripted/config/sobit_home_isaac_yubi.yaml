@@ -1,0 +1,21 @@
+# Overlay on sobit_home_isaac.yaml for hand_left_type / hand_right_type = yubi (YUBI gripper).
+# Use: run_pick --robot-config sobit_home_isaac.yaml,sobit_home_isaac_yubi.yaml
+# Maps merge key by key; a map with `_replace: true` replaces the base map.
+controllers:
+  hand_left:
+    joints: [left_right_finger_joint]      # driven finger; left_left_finger_joint mirrors it
+  hand_right:
+    joints: [right_right_finger_joint]
+
+hand:
+  _replace: true
+  controller: hand_left
+  limit_margin: 1.0e-4
+  open:   {left_right_finger_joint: 0.78}  # [rad] from closed; inside both limits (lab 0.94, official 0.7854)
+  closed: {left_right_finger_joint: 0.0}
+  presets:
+    start: {left_right_finger_joint: 0.78}
+
+start_posture_sym:
+  hand_left: [0.78]
+  hand_right: [0.78]

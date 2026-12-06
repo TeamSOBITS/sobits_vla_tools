@@ -1,0 +1,91 @@
+# Dream-1 (Dream Labs) on SOBIT HOME's left arm, as the dreamlabs-docs page
+# "Your own control loop" / "On another arm" describes: the arm runs as the
+# model's right arm, the model's left is parked, DreamClient solves hand poses
+# to our joints from the arm file (model.dream.arm_file, written by dreamcli tcp).
+# ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py \
+#   deploy_config:=deploy_config_sobit_home_dream dream_env:=~/dream-env robot_name:=sobit_home
+/**:
+  ros__parameters:
+    model:
+      repo_id: "dreamlabs/dream-1-beta"
+      device: "cpu"
+      use_amp: false
+      # The prompt. Name only the right arm in it: that is the arm the model drives.
+      default_task_label: "pick up the pear with the right arm and place it in the bowl"
+      dream:
+        enabled: true
+        checkpoint: "dreamlabs/dream-1-beta"
+        # Relative to this package's source config/ dir. tcp/approach/jaw are
+        # measured by the operator with `dreamcli tcp`, never typed in.
+        arm_file: "dream_arm_sobit_home_left.json"
+        arm_group: arm_left
+        hand_group: hand_left
+        scene_camera: head_camera
+        wrist_camera: hand_left_camera
+        tick_hz: 10.0
+        # hand_left joints in descriptor order (l_mcp, l_pip, l_dip, c_mcp, c_ip,
+        # r_pip, r_dip): sobits_teleop quest.yaml hand_left_open / _close, the
+        # poses the demonstrations were recorded with (l_mcp stays at initial).
+        hand_open:   [-1.5707, 1.571, 0.0, -1.571, 0.0, -1.571, 0.0]
+        hand_closed: [-1.5707, -0.5, -1.571, 0.5, 1.571, 0.5, 1.571]
+        # Sent as the model's parked left arm (arm_left order): SRDF initial_pose.
+        parked_joints: [-0.52, -1.22, 0.0, 1.571, 0.0, 0.52, 0.0]
+
+    runtime:
+      # Rows are played at 20 a second, as Dream Labs' own loop plays them.
+      control_hz: 20.0
+      actions_per_chunk: 48
+      # Refill when 18 rows are left: the reply lands as 30 rows (the client's
+      # execution horizon) of the chunk finish.
+      chunk_size_threshold: 0.375
+      # The client already smooths the seam between chunks: never blend again.
+      aggregate_fn_name: newest
+      async_enabled: true
+      single_step_mode: false
+      action_interpolation_multiplier: 1
+
+    rtc:
+      enabled: false
+
+    logging:
+      enabled: false
+      log_dir: ""
+
+    # Pear -> bowl on the laundry desk (world_reset preset "default"), scored
+    # like deploy_config_sobit_home_left_pear_bowl_*.yaml.
+    task:
+      mode: place
+      common:
+        robot_model_name: "sobit_home"
+        tracked_model_name: "pear"
+        tilt_threshold_deg: 30.0
+        episode_timeout_s: 120.0
+        success_settle_s: 2.0
+        fall_z_drop_m: 0.15
+      place:
+        lift_success_m: 0.05
+        goal_model_name: "bowl"
+        place_radius_m: 0.12
+        place_settle_s: 1.0
+
+    reset:
+      world_service: "world_reset_node/reset_world"
+      preset: "default"
+      timeout_s: 45.0
+
+    robot:
+      descriptor_id: sobit_home
+      # One arm: the left, run as the model's right. Head and body hold their
+      # measured pose; the base is not driven.
+      exclude:
+        groups: ["arm_right", "hand_right"]
+        cameras: ["hand_right_camera"]
+        ee: ["left", "right"]
+        mobile_base: true
+
+    robot_overrides:
+      groups:
+        # Ramp and speed cap from the docs' Safety section: 0.5 rad/s at 20 Hz
+        # per joint, and the gripper at most 0.05 of its ~2 rad travel a row.
+        arm_left:  {max_joint_delta: 0.025}
+        hand_left: {max_joint_delta: 0.10}

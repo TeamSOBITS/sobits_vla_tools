@@ -1,0 +1,79 @@
+# World-reset scene for SOBIT HOME with YUBI grippers in Isaac Sim, laid out like AIRoA's
+# yubi-real2sim cup task (the scene pi05_cup was evaluated in): hands parallel, 34 deg down, tips
+# 0.19 m above the desk; object 0.13 m ahead and 0.05 m right of the right tip, dish to the left.
+#   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac \
+#     world_model:=rcw2026_data_collection hand_left_type:=yubi hand_right_type:=yubi \
+#     enable_moveit:=true robot_coords_x:=-3.0 robot_coords_y:=3.60 robot_coords_Y:=1.5708
+# The robot stands 15 cm closer than in the pear/bowl scenes: the tips start 9 cm over the desk,
+# as the reference hands start over its table (from before the edge the policy descends past it).
+# Select with world_reset_scene:=world_reset_sobit_home_isaac_yubi_pear_cuplike.
+/**:
+  ros__parameters:
+    world_reset:
+      world_name: "rcw2026_data_collection"
+      backend: "isaac"
+      settle_s: 1.0
+      joint_states_topic: "/sobit_home/joint_states"
+      reset_pose:
+        time_from_start: 3.0
+        wait: true
+        wait_s: 10.0
+        groups: ["head", "body", "arm_left", "arm_right", "hand_left", "hand_right"]
+        head:
+          topic: "/sobit_home/head_position_controller/joint_trajectory"
+          joints: ["head_pan_joint", "head_tilt_joint"]
+          positions: [0.0, -0.6]
+        body:
+          topic: "/sobit_home/body_position_controller/joint_trajectory"
+          joints: ["body_lift_joint"]
+          # Raised: at lift 0.3 this pose needs wrist tilt -1.48 (limit -1.57) and Isaac's physics diverged.
+          positions: [0.5]
+        # Pregrasp (MoveIt IK, lift 0.5): tips at base_footprint (0.57, +-0.12, 0.92), 34 deg down,
+        # no yaw: the start pose of yubi-real2sim fr3/flat/grip07 (tips 0.18 m up, 35 deg down).
+        arm_left:
+          topic: "/sobit_home/arm_left_position_controller/joint_trajectory"
+          joints: ["arm_left_shoulder_tilt_joint", "arm_left_upper_roll_joint",
+                   "arm_left_upper_flex_joint", "arm_left_elbow_joint",
+                   "arm_left_lower_flex_joint", "arm_left_wrist_tilt_joint",
+                   "arm_left_wrist_roll_joint"]
+          positions: [-0.2554, -1.3981, -0.4299, 2.3138, -0.384, -1.1342, 0.4802]
+        arm_right:
+          topic: "/sobit_home/arm_right_position_controller/joint_trajectory"
+          joints: ["arm_right_shoulder_tilt_joint", "arm_right_upper_roll_joint",
+                   "arm_right_upper_flex_joint", "arm_right_elbow_joint",
+                   "arm_right_lower_flex_joint", "arm_right_wrist_tilt_joint",
+                   "arm_right_wrist_roll_joint"]
+          positions: [-0.2554, -1.3981, -0.4299, 2.3138, -0.384, -1.1342, 0.4802]
+        # YUBI: the driven finger, 0 closed; A-0 data opens to about 0.785 rad.
+        hand_left:
+          topic: "/sobit_home/hand_left_position_controller/joint_trajectory"
+          joints: ["left_right_finger_joint"]
+          positions: [0.78]
+        hand_right:
+          topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
+          joints: ["right_right_finger_joint"]
+          positions: [0.78]
+      presets: ["pear_bowl"]
+      active_preset: "pear_bowl"
+
+      pear_bowl:
+        # The robot is spawned at y 3.60 and teleported here after the arms are up: posing them
+        # this close to the desk from the home pose sweeps through its edge (Isaac state went NaN).
+        models: ["sobit_home", "pear", "bowl"]
+        sobit_home:
+          pose: {x: -3.0, y: 3.75, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
+        # base_footprint (0.70, -0.17): the cup of the reference scene, 3 cm further out.
+        pear:
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_016_pear/ycb_016_pear.usda"
+          radius: 0.0499
+          pose: {x: -2.83, y: 4.45, z: 0.7337}
+          randomize:
+            x: [-0.02, 0.02]
+            y: [-0.02, 0.02]
+            yaw: [-3.1416, 3.1416]
+        # Bowl centre at base_footprint (0.705, +0.07), the plate's spot; USD origin is
+        # (-0.0148, -0.0437) off the centre.
+        bowl:
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_bowl/ycb_024_bowl.usda"
+          radius: 0.0813
+          pose: {x: -3.0552, y: 4.4987, z: 0.7342}

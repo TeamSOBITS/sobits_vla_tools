@@ -57,6 +57,9 @@ class ServoTargetPublisher:
         max_ang_step_rad: float,
         max_lag_m: float = 0.10,
         max_lag_rad: float = 0.5,
+        ramp_steps: int = 0,
+        ramp_lin_step_m: float = 0.0,
+        ramp_ang_step_rad: float = 0.0,
         rotation: str = EE_ROTATION_DEFAULT,
         logger=None,
     ):
@@ -70,6 +73,12 @@ class ServoTargetPublisher:
         # (collision, IK failure) must not accumulate a chunk's worth of lead.
         self.max_lag_m = max_lag_m
         self.max_lag_rad = max_lag_rad
+        # Start ramp: the first ramp_steps published steps after engage() use the (tighter)
+        # ramp caps, so the arm eases from its measured pose into the first chunk. 0 = off.
+        self.ramp_steps = max(int(ramp_steps), 0)
+        self.ramp_lin_step_m = min(ramp_lin_step_m, max_lin_step_m)
+        self.ramp_ang_step_rad = min(ramp_ang_step_rad, max_ang_step_rad)
+        self._ramp_left = 0
         self.logger = logger
         if rotation not in ('rotvec', 'rpy'):
             raise ValueError(
@@ -95,9 +104,13 @@ class ServoTargetPublisher:
     def _keys(self, spec: EEControlSpec) -> List[str]:
         return [f'ee.{spec.ee_pose}.{ax}' for ax in self._axes]
 
-    def engage(self, state_vector: Dict[str, float]) -> bool:
+    def engage(self, state_vector: Dict[str, float], now_msg=None) -> bool:
         """
         Seed each arm's last-target from state_vector and latch enable=true.
+
+        With now_msg the seed is also broadcast as the target, so the bridge
+        holds the measured pose until the first step (a slow first inference
+        otherwise leaves it chasing the previous episode's target frame).
 
         Seeding from the current measured EE pose prevents a first-step jump
         to whatever stale target a prior episode left behind. Returns whether
@@ -116,11 +129,14 @@ class ServoTargetPublisher:
                     )
                     continue
                 self._last_target[spec.ee_pose] = values
+                if now_msg is not None:
+                    self._broadcast(spec, values, now_msg)
 
                 pub = self.enable_publishers.get(spec.ee_pose)
                 if pub is not None:
                     pub.publish(Bool(data=True))
             self._engaged = bool(self._last_target)
+            self._ramp_left = self.ramp_steps
             return self._engaged
 
     def _pose_from(
@@ -153,6 +169,11 @@ class ServoTargetPublisher:
         with self._lock:
             if not self._engaged:
                 return
+            # Counted in published steps, not time: the first chunk may land seconds after PLAY.
+            ramping = self._ramp_left > 0
+            max_lin = self.ramp_lin_step_m if ramping else self.max_lin_step_m
+            max_ang = self.ramp_ang_step_rad if ramping else self.max_ang_step_rad
+            published = False
             for spec in self.arms:
                 keys = self._keys(spec)
                 if any(k not in step for k in keys):
@@ -169,12 +190,15 @@ class ServoTargetPublisher:
                         '-- step dropped.'.format(target, spec.ee_pose)
                     )
                     continue
-                clamped = self._limit(prev, target, self.max_lin_step_m, self.max_ang_step_rad)
+                clamped = self._limit(prev, target, max_lin, max_ang)
                 anchor = self._pose_from(spec, measured)
                 if anchor is not None:
                     clamped = self._limit(anchor, clamped, self.max_lag_m, self.max_lag_rad)
                 self._last_target[spec.ee_pose] = clamped
                 self._broadcast(spec, clamped, now_msg)
+                published = True
+            if published and ramping:
+                self._ramp_left -= 1
 
     def _limit(
         self, anchor: List[float], target: List[float], max_lin: float, max_ang: float

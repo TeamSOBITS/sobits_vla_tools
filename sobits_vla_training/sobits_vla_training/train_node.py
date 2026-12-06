@@ -66,6 +66,9 @@ def _pd(desc: str) -> ParameterDescriptor:
 _SCHEMA = {
     'policy': P('smolvla', descriptor=_pd(
         'Policy type: smolvla|pi0|pi05|pi0_fast|act|groot|vla_jepa|molmoact2')),
+    'pi05_state_in_prompt': P(True, descriptor=_pd(
+        'pi05 only: discretized state in the prompt (openpi discrete_state_input); '
+        'false = task-only prompt, state unused')),
     'dataset': {
         'repo_id': P('', descriptor=_pd('HF Hub repo_id or local path to LeRobotDataset')),
         'num_workers': P(4, descriptor=_pd('DataLoader worker count')),
@@ -160,6 +163,10 @@ _SCHEMA = {
         'lora_dropout': P(0.05, descriptor=_pd('LoRA dropout probability')),
         'target_modules': P('', descriptor=_pd(
             'LoRA target modules (empty = policy default)')),
+        'rank_pattern': P([''], descriptor=_pd(
+            'Per-module LoRA rank, one "regex=rank" per entry (others use r)')),
+        'alpha_pattern': P([''], descriptor=_pd(
+            'Per-module LoRA alpha, one "regex=alpha" per entry (others use lora_alpha)')),
     },
     'robot': {
         'descriptor_id': P('', descriptor=_pd('Robot descriptor ID')),
@@ -257,6 +264,9 @@ class TrainNode(Node):
                 self.get_logger().warning(f'policy_overrides discovery failed: {exc}')
         # Strip the [''] empty-list sentinel (see param_schema._read_leaf) --
         # this hand-written path bypasses the schema reader's filtering.
+        from sobits_vla_common.robot_overrides import robot_overrides_from_params
+        params['robot_overrides'] = robot_overrides_from_params(
+            getattr(self, '_parameter_overrides', None) or {})
         params['policy_overrides'] = {
             k: [x for x in v if x != ''] if isinstance(v, list) else v
             for k, v in po.items()
@@ -330,13 +340,15 @@ class TrainNode(Node):
         accelerator = build_accelerator(num_gpus=num_gpus, use_amp=use_amp)
 
         if train_cfg.peft is not None and peft_extra:
-            # lora_dropout has no PeftConfig field; inject it dynamically so
-            # asdict(cfg.peft) carries it into wrap_with_peft.
+            # lora_dropout / rank_pattern / alpha_pattern have no PeftConfig field; inject
+            # them so asdict(cfg.peft) carries them into wrap_with_peft (dicts need a factory).
             import dataclasses as _dc
             from sobits_vla_common.lerobot_adapter import PeftConfig as _PeftConfig
             _known = {f.name for f in _dc.fields(train_cfg.peft)}
-            _new_fields = [(k, type(v), _dc.field(default=v))
-                           for k, v in peft_extra.items() if k not in _known]
+            _new_fields = [
+                (k, type(v), _dc.field(default_factory=lambda v=v: dict(v))
+                 if isinstance(v, dict) else _dc.field(default=v))
+                for k, v in peft_extra.items() if k not in _known]
             if _new_fields:
                 _ExtendedPeft = _dc.make_dataclass(
                     'ExtendedPeftConfig',
@@ -356,7 +368,9 @@ class TrainNode(Node):
                 f'LoRA | r={train_cfg.peft.r} '
                 f'alpha={alpha if alpha is not None else "default"} '
                 f'dropout={peft_extra.get("lora_dropout", "default")} '
-                f'targets={targets}'
+                f'targets={targets} '
+                f'rank_pattern={peft_extra.get("rank_pattern", {})} '
+                f'alpha_pattern={peft_extra.get("alpha_pattern", {})}'
             )
 
         self.get_logger().info(
@@ -402,6 +416,10 @@ class TrainNode(Node):
 
         apply_training_patches()
         self._install_relative_training(params, train_cfg)
+        if params.get('policy') == 'pi05' and not params.get('pi05_state_in_prompt', True):
+            from sobits_vla_common.lerobot_compat import install_pi05_task_only_prompt
+            install_pi05_task_only_prompt()
+            self.get_logger().info('pi05_state_in_prompt=false: task-only prompt.')
 
         from sobits_vla_common.lerobot_adapter import train
         train(train_cfg, accelerator=accelerator)

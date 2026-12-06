@@ -1,0 +1,65 @@
+# World-reset scene for SOBIT HOME with official YUBI grippers in MuJoCo (mujoco_ros2_control): the cup-on-plate layout
+# of AIRoA yubi-real2sim's SOBIT HOME run (pi05_cup), same start joints as the Isaac preset. Cup and plate are free
+# bodies of the scene MJCF (sobits_gazebo_worlds/export/mujoco_yubi); export/_staging_mujoco/sim_shim.py serves the
+# simulation_interfaces calls of backend "isaac" (cup / plate poses, fixed base). Rug and room are static visuals.
+#   export/_staging_mujoco/mj_start.sh, then world_reset_scene:=world_reset_sobit_home_mujoco_yubi_cup_floor
+/**:
+  ros__parameters:
+    world_reset:
+      world_name: "empty"
+      backend: "isaac"
+      settle_s: 1.0
+      joint_states_topic: "/sobit_home/joint_states"
+      reset_pose:
+        time_from_start: 3.0
+        wait: true
+        wait_s: 10.0
+        groups: ["head", "body", "arm_left", "arm_right", "hand_left", "hand_right"]
+        head:
+          topic: "/sobit_home/head_position_controller/joint_trajectory"
+          joints: ["head_pan_joint", "head_tilt_joint"]
+          positions: [0.0, -0.6]
+        body:
+          topic: "/sobit_home/body_position_controller/joint_trajectory"
+          joints: ["body_lift_joint"]
+          positions: [0.0]
+        # Start joints of the real2sim SOBIT HOME run (hand_root poses of its FR3 reference start).
+        arm_left:
+          topic: "/sobit_home/arm_left_position_controller/joint_trajectory"
+          joints: ["arm_left_shoulder_tilt_joint", "arm_left_upper_roll_joint",
+                   "arm_left_upper_flex_joint", "arm_left_elbow_joint",
+                   "arm_left_lower_flex_joint", "arm_left_wrist_tilt_joint",
+                   "arm_left_wrist_roll_joint"]
+          positions: [0.52352, -0.761028, -1.180589, 1.788369, -0.203158, -0.873611, 1.30211]
+        arm_right:
+          topic: "/sobit_home/arm_right_position_controller/joint_trajectory"
+          joints: ["arm_right_shoulder_tilt_joint", "arm_right_upper_roll_joint",
+                   "arm_right_upper_flex_joint", "arm_right_elbow_joint",
+                   "arm_right_lower_flex_joint", "arm_right_wrist_tilt_joint",
+                   "arm_right_wrist_roll_joint"]
+          positions: [0.280566, -0.884004, -0.904422, 1.779735, -0.207324, -0.879634, 1.218635]
+        # YUBI: the driven finger, 0 closed; real2sim starts at policy angle 0.70 = joint 0.598 (offset -0.102).
+        hand_left:
+          topic: "/sobit_home/hand_left_position_controller/joint_trajectory"
+          joints: ["left_right_finger_joint"]
+          positions: [0.598]
+        hand_right:
+          topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
+          joints: ["right_right_finger_joint"]
+          positions: [0.598]
+      presets: ["cup_plate"]
+      active_preset: "cup_plate"
+
+      cup_plate:
+        models: ["sobit_home", "cup", "plate"]
+        sobit_home:
+          pose: {x: 0.0, y: 0.0, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 0.0}
+        # real2sim run_01's deterministic init state in the base frame (yaw -90 deg; the cup settles to 3.2 deg tilt).
+        cup:
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_cup_plate/cup.usda"
+          radius: 0.0366
+          pose: {x: 0.7674, y: -0.1693, z: -0.000602, yaw: -1.5708}
+        plate:
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_cup_plate/plate.usda"
+          radius: 0.090
+          pose: {x: 0.7723, y: 0.0683, z: -0.000348, yaw: -1.5708}

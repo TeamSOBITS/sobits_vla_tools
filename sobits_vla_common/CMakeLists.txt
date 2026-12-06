@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.28)
 project(sobits_vla_common)
 
 # Default to C++17
@@ -56,15 +56,15 @@ install(DIRECTORY include/
   DESTINATION include
 )
 
-# Install robot descriptors and gamepad config files
-install(DIRECTORY robots config
+# Install robot overrides, gamepad and world-reset config files
+install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
 )
 
 # Install executable scripts
 install(PROGRAMS
-  scripts/new_robot
   scripts/world_reset_node
+  scripts/recompute_quantile_stats
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -120,6 +120,13 @@ if(BUILD_TESTING)
       get_filename_component(_seam_env_root "${_seam_python}" DIRECTORY)
       get_filename_component(_seam_env_root "${_seam_env_root}" DIRECTORY)
       ament_add_pytest_test(test_lerobot_seam test/test_lerobot_seam.py
+        PYTHON_EXECUTABLE "${_seam_python}"
+        APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+        PREPEND_ENV LD_LIBRARY_PATH=${_seam_env_root}/lib
+        TIMEOUT 120
+      )
+      ament_add_pytest_test(test_quantile_stats test/test_quantile_stats.py
         PYTHON_EXECUTABLE "${_seam_python}"
         APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
           PYTEST_DISABLE_PLUGIN_AUTOLOAD=1

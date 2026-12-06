@@ -1,0 +1,213 @@
+# Stage S7: S6 plus a randomized robot start pose (rejected when colliding in the planning scene).
+object:
+  name: tomato_soup_can
+  entity:
+    path: /tomato_soup_can
+    body: /tomato_soup_can/body        # rigid-body prim that actually moves
+    uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda
+  shape: {type: cylinder, radius: 0.0335, height: 0.1013, origin: base}
+  pose: [-3.717, 0.321, 1.0614, 0.0, 0.0, 0.0]   # world x y z roll pitch yaw; dropped 3 mm onto the board
+  settle_time: 1.0                                # [s]
+
+obstacles:
+  - name: shelf
+    entity: {path: /rcw2026_arena/bookshelf}
+    support: true                     # the object stands on it: object-shelf contact allowed
+    geometry:
+      type: mesh
+      file: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/models/rcw26_shelf/meshes/shelf.glb
+      scale: 2.0178
+      local_pose: [0.0, 0.0, 1.0100, 1.5708, 0.0, 0.0]   # visual pose in the SDF (glb is Y-up)
+  - name: walls                       # fixed structure without a queryable entity
+    geometry:
+      type: world_boxes
+      boxes:                          # [[min xyz], [max xyz]] in world, measured from the world USD
+        - [[-4.50, -1.70, 0.0], [-4.35, 2.646, 2.5]]    # west wall, inner face x -4.35
+        - [[-4.35, -0.075, 0.0], [-2.066, 0.075, 2.5]]  # back wall, inner face y 0.075
+  - name: bin
+    entity: {path: /rcw2026_arena/kitchen_trashbin}
+    geometry: {type: bounds_box, padding: 0.01}
+
+search_cache_cell: 0.05              # [m] reachability cache cell (per run)
+
+randomize:                            # per episode: rng seeded by (run seed, episode)
+  object:
+    # Reachable cells from the reachability probe (walls, yaw alternatives, padding on).
+    cells_file: reach_tomato_shelf_sym.yaml
+    drop: 0.003                       # [m] spawn height above the board top
+    yaw: [-3.14159, 3.14159]
+  robot_start:                        # around robot_start.xy_yaw; robot is placed last in the reset
+    xy_offset: [[-0.20, 0.20], [-0.20, 0.20]]   # [m]
+    yaw_deg: [-20.0, 20.0]
+    candidates: 20                    # tried in order; first collision-free one is used
+  target:
+    start_xyz_yaw: [-2.970, 0.323, 0.0, 0.0]   # world pose (rcw2026_arena), set at run start
+    xy_offset: [[-0.15, 0.15], [-0.15, 0.15]]   # [m] around the start pose
+    yaw_deg: [-20.0, 20.0]
+    margin: 0.03                      # [m] footprint clearance to keep-out boxes
+    keep_out: [shelf]                 # entities whose bounds the target must stay clear of
+    keep_out_boxes:                   # walls, measured from the world USD
+      - [[-4.50, -1.70, 0.0], [-4.35, 2.646, 2.5]]
+      - [[-4.35, -0.075, 0.0], [-2.066, 0.075, 2.5]]
+
+phases: [drive, pregrasp, approach, grasp, lift, retreat, hold, carry, release_move, release, withdraw,
+         settle]
+validity_check: true                  # check_state_validity on measured states at 10 Hz
+validity_group: ''                    # whole robot (the idle arm included), not only the arm group
+
+robot_start:
+  xy_yaw: [-3.5, 1.5, -1.57]          # world; dataset start; base +x = world -y
+  always_teleport: true
+  reset: teleport                     # paused teleport of teleport_entity, else drive back
+  teleport_entity: robot_body
+  teleport_settle_s: 0.5              # [s]
+  max_drift_xy: 0.02                  # [m]
+  max_drift_yaw_deg: 2.0
+start_hand: open                      # open grip (g = 1) or a hand preset name
+start_posture_block: start_posture_sym   # robot config: symmetric arms, head, lift, open hands
+start_posture: {}                     # no task overrides (the block is the single definition)
+
+base_approach:
+  object_in_base: [0.88, 0.10]        # [m] object position in base_footprint at arrival
+  alternatives:                       # ordered by `lateral`; all are tried before another heading
+    - [0.88, 0.05]
+    - [0.88, 0.00]
+    - [0.88, 0.15]
+    - [0.88, -0.05]
+    - [0.88, 0.20]
+    - [0.88, -0.10]
+    - [0.88, -0.15]
+    - [0.88, -0.20]
+    - [0.82, 0.10]
+    - [0.94, 0.10]
+    - [0.82, 0.00]
+    - [0.82, -0.10]
+    - [0.76, 0.10]
+  lateral:                            # preferred base y: nominal - gain * (support centre - object)
+    center_from: shelf                # obstacle whose bounds centre the base is pulled toward
+    gain: 0.5                         # 0.5: base moves half the object's distance from the centre
+  yaw_world: -1.5708                  # base heading at arrival (faces the shelf)
+  yaw_alternatives_deg: [0, -10, 10, -15, 15]   # tried after all offsets (smallest change first)
+  search_budget_s: 20.0                # [s] wall; the search gives up after this (failed episode)
+
+grasp:
+  approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 0.0}   # tilt > 0 points the TCP down
+  search:
+    azimuth_deg: [0, -10, 10, -20, -30]
+    tilt_deg: [0, 10, -5]
+    roll: [up, down]                  # camera side up / down
+    max_candidates: 4
+    collect: 6                        # stop pregrasp IK after this many solutions (0: all)
+  variant_cost:                       # joint distance + penalties away from the nominal approach
+    joint: 1.0
+    tilt_per_10deg: 1.0
+    azimuth_per_10deg: 0.5
+    roll_change: 2.0
+  prereach_extra: 0.10                # [m] pre-reach (reached while driving) behind the pregrasp
+  prereach_after_drive_below_z: 0.30  # [m] lower pregrasp TCP: the arm moves only after the drive
+  max_joint_jump: 1.0                 # [rad] pregrasp -> grasp IK continuity
+  check_lift: true                    # variant needs a plannable lift (hand closed, object attached)
+  check_retreat: true                 # ... and the retreat out of the shelf (object attached)
+  check_carry: true                   # ... and the move to the carry pose (as move_to_carry)
+  approach_margin_s: 1.0              # [s] approach traj must fit budgets.approach minus this
+  retreat_margin_s: 1.0               # [s] retreat + carry traj must fit budgets.retreat minus this
+  search_slack_s: 0.3                 # [s] both limits this much tighter during the base search
+  approach_reselect: 1                # approach plan fails at execution: re-select up to this often
+  approach_exec_margin_s: 0.2         # [s] executed approach traj must fit budgets.approach minus this
+  search_prefilter_azimuth_deg: [0, -30]   # base search: lifts where none of these solve are skipped
+  grasp_ik_check: false               # grasp pose via the approach path, not a separate IK
+  retreat_clear_of: shelf             # retreat at least until the TCP leaves this box ...
+  retreat_clearance: 0.08             # [m] ... by this much (grasp.retreat is the minimum)
+  lift_allow_hand_support: true       # hand-support contact allowed during the 5 cm lift (fingers graze;
+                                      # the validity monitor does not see it in that window)
+  tcp_offset: 0.025                   # [m] TCP beyond the object axis along the approach
+  grasp_height: 0.055                 # [m] TCP above the object base
+  standoff: 0.18                      # [m] pregrasp distance; puts the TCP outside the shelf face
+  lift: 0.05                          # [m]
+  retreat: 0.20                       # [m] horizontal, back out of the shelf
+  grip: 0.15                          # 1 open .. 0 closed
+  grip_duration: 0.5                  # [s]
+  grip_settle: 0.3                    # [s]
+
+carry:
+  tcp_in_base: [0.50, 0.20, 1.00]     # [m] carry TCP (grasp orientation kept), reached at the end of retreat
+
+release_base:
+  target: bin                         # obstacle entity the object goes into
+  # [m] target centre in base_footprint. The mirrored open right hand reaches x 0.49, y -0.25 in
+  # the base: y -0.10 keeps it off the shelf at the release pose (x 0.72 has no release IK).
+  target_in_base: [0.60, -0.10]
+  alternatives:
+    - [0.60, -0.15]
+    - [0.60, -0.05]
+    - [0.64, -0.10]
+    - [0.55, -0.10]
+    - [0.64, -0.15]
+    - [0.60, -0.20]
+  arc_back: 0.30                      # [m] carry path backs off this far from the shelf (arc)
+  yaw_world: -1.5708
+  drive_tol: [0.05, 3.0]             # [m, deg] the bin opening leaves about +-0.1 m
+
+head_aim:
+  track: true                         # head follows the can, then the bin (HeadTracker)
+  switch_after: lift                  # phase after which the gaze moves to the bin
+  rate_hz: 10.0                       # [Hz] gaze update (= dataset fps)
+  speed: 1.0                          # [rad/s] head joint speed for gaze moves
+  deadband: 0.01                      # [rad] smaller target changes are not resent
+  avoid_contact: true                 # back off (tilt or pan) when the head would touch the body
+  free_step: 0.05                     # [rad] back-off step and margin
+  tilt_origin: [0.05, 0.131]          # [m] tilt joint in the pan link (forward, up), from URDF
+  cam_height: 0.0742                  # [m] camera axis above the tilt joint, from URDF
+  tilt_sign: 1.0                      # negative tilt looks down on this robot
+
+release:                              # same fields as grasp; the "object" is the target centre
+  approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 0.0}
+  search:
+    azimuth_deg: [0, -10, 10, -20]
+    tilt_deg: [0, 20, 40]
+    roll: [up, down]
+  variant_cost: {joint: 1.0, tilt_per_10deg: 1.0, azimuth_per_10deg: 0.5, roll_change: 2.0}
+  clearance: 0.10                     # [m] object base above the target rim at release
+  grasp_height: 0.055                 # [m] TCP above the object base (as at grasp)
+  tcp_offset: 0.025                   # [m]
+  open_duration: 0.3                  # [s]
+  withdraw: 0.10                      # [m] TCP up after opening
+
+settle:
+  still_speed: 0.02                   # [m/s]
+  still_time: 1.0                     # [s] at rest this long
+  timeout: 4.0                        # [s]
+
+budgets:                              # [s] sim time per phase; exceeding one is a timeout
+  carry: 20.0                         # includes the release-base search
+  release_move: 6.0
+  release: 2.0
+  withdraw: 3.0
+  settle: 6.0
+  drive: 30.0                         # includes the base-goal search (up to ~20 s when offsets fail)
+  pregrasp: 8.0
+  approach: 4.0
+  grasp: 3.0
+  lift: 3.0
+  retreat: 6.0                        # two segments (out of the shelf, then to the carry pose)
+  hold: 3.0
+
+score:
+  min_lift: 0.04                      # [m] object rise during the whole hold
+  max_tcp_dist: 0.08                  # [m] object centre to TCP during the hold
+  hold_time: 0.3                      # [s]
+  max_tilt_before_grasp_deg: 20.0
+  max_shift_before_grasp: 0.05        # [m]
+  obstacle_tol: 0.005                 # [m] obstacle displacement counted as a collision
+  slip_drift_mm: 10.0                 # object drift in the TCP frame after closing, counted as slip
+  slip_tilt_deg: 10.0
+
+recording:                            # run_pick --record (sobits_vla_rosbag_collection)
+  task_name: "Throw the tomato can into the trash bin"
+  collection_node: /sobit_home/vla_rosbag_collection
+  mirror_prefix: scripted_cmd         # CommandMirror topics (converter action source)
+  mirror_rate_hz: 30.0
+  pre_roll_s: 0.5                     # [s] in the bag: RECORD -> first motion (drive pre-planned)
+  tail_after_withdraw_s: 1.5          # [s] in the bag: end of withdraw -> PAUSE (bag end); settle
+                                      # (success) is decided after it, SAVE / DELETE then
+  cmd_vel_heartbeat_hz: 10.0          # zero cmd_vel while the base is idle (converter interpolates)

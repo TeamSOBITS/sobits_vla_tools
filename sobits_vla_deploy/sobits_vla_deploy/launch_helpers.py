@@ -41,20 +41,29 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
-def world_reset_config_path(robot_name: str) -> str:
+def world_reset_config_path(robot_name: str, scene: str = '') -> str:
     """
     Path to the world_reset scene YAML for *robot_name*.
 
     Same scene the reset node teleports to: the deploy node's episode logger
     derives its lift/fall baselines from it so they cannot drift from the
-    reset targets.
+    reset targets. *scene* (the world_reset_scene launch argument) picks another
+    file: a path, or a stem inside sobits_vla_common's config/.
     """
     from ament_index_python.packages import get_package_share_directory
-    return os.path.join(
-        get_package_share_directory('sobits_vla_common'),
-        'config',
-        'world_reset_' + robot_name + '.yaml',
-    )
+    config_dir = os.path.join(get_package_share_directory('sobits_vla_common'), 'config')
+    if scene:
+        if os.path.isfile(os.path.expanduser(scene)):
+            return os.path.expanduser(scene)
+        stem = scene[:-len('.yaml')] if scene.endswith('.yaml') else scene
+        return os.path.join(config_dir, stem + '.yaml')
+    return os.path.join(config_dir, 'world_reset_' + robot_name + '.yaml')
+
+
+WORLD_RESET_SCENE_DESCRIPTION = (
+    'world_reset scene YAML: a path, or a stem inside sobits_vla_common config/ '
+    '(e.g. world_reset_sobit_home_isaac_yubi). Empty = world_reset_<robot_name>.'
+)
 
 
 def world_reset_actions(
@@ -171,14 +180,40 @@ def controller_and_teleop_actions(
     return actions
 
 
-def servo_backend_actions(context, robot_name: str, use_sim_time: bool) -> list:
+def servo_params_file(config_file: str) -> str:
+    """
+    ``ee_servo.servo_params_file`` of a deploy config as a path ('' when unset).
+
+    A bare name resolves next to the deploy config; the file is applied over
+    sobits_teleop's arm_backend_servo.yaml for this run's servo nodes only.
+    """
+    import yaml
+
+    if not config_file or not os.path.isfile(config_file):
+        return ''
+    with open(config_file) as f:
+        doc = yaml.safe_load(f) or {}
+    for block in doc.values():
+        params = (block or {}).get('ros__parameters', {}) if isinstance(block, dict) else {}
+        name = str((params.get('ee_servo') or {}).get('servo_params_file', '') or '').strip()
+        if name:
+            path = os.path.join(os.path.dirname(config_file), name)  # absolute name wins
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f'ee_servo.servo_params_file not found: {path}')
+            return path
+    return ''
+
+
+def servo_backend_actions(context, robot_name: str, use_sim_time: bool,
+                          config_file: str = '') -> list:
     """
     Bring up sobits_teleop's MoveIt Servo stack for EE action mode.
 
     No-op unless the ``enable_servo_backend`` launch argument is true. The
     included launch file itself waits up to 60 s for
     /<robot_name>/move_group's parameter services and aborts if they never
-    come up -- start move_group first.
+    come up -- start move_group first. The deploy config may name extra
+    servo params (``ee_servo.servo_params_file``).
     """
     if not str_to_bool(LaunchConfiguration('enable_servo_backend').perform(context)):
         return []
@@ -194,8 +229,27 @@ def servo_backend_actions(context, robot_name: str, use_sim_time: bool) -> list:
         launch_arguments={
             'robot_name': robot_name,
             'use_sim_time': 'true' if use_sim_time else 'false',
+            'servo_params_file': servo_params_file(config_file),
         }.items(),
     )]
+
+
+def node_prefix(context, fake_policy: bool, dream_env: str) -> str:
+    """
+    Pick the interpreter the deploy node runs on.
+
+    The fake dry run needs no ML stack (system python, no pixi); the Dream-1
+    backend runs on the dream library's venv, rclpy reaching it via the ROS
+    PYTHONPATH; everything else runs in the pixi env.
+    """
+    from sobits_vla_common.launch.utils import pixi_prefix, resolve_pixi_env
+
+    if fake_policy:
+        return ''
+    if dream_env:
+        return os.path.join(os.path.expanduser(dream_env), 'bin', 'python')
+    manifest = LaunchConfiguration('pixi_manifest').perform(context)
+    return pixi_prefix(resolve_pixi_env(context), manifest)
 
 
 def str_to_bool(value: str) -> bool:

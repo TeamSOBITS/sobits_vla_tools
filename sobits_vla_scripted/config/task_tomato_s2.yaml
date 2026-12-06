@@ -1,0 +1,84 @@
+# Stage S2: drive from the dataset start to the shelf, then pick the tomato can (fixed poses).
+object:
+  name: tomato_soup_can
+  entity:
+    path: /tomato_soup_can
+    body: /tomato_soup_can/body        # rigid-body prim that actually moves
+    uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda
+  shape: {type: cylinder, radius: 0.0335, height: 0.1013, origin: base}
+  pose: [-3.717, 0.321, 1.0614, 0.0, 0.0, 0.0]   # world x y z roll pitch yaw; dropped 3 mm onto the board
+  settle_time: 1.0                                # [s]
+
+obstacles:
+  - name: shelf
+    entity: {path: /rcw2026_arena/bookshelf}
+    support: true                     # the object stands on it: object-shelf contact allowed
+    geometry:
+      type: mesh
+      file: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/models/rcw26_shelf/meshes/shelf.glb
+      scale: 2.0178
+      local_pose: [0.0, 0.0, 1.0100, 1.5708, 0.0, 0.0]   # visual pose in the SDF (glb is Y-up)
+  - name: bin
+    entity: {path: /rcw2026_arena/kitchen_trashbin}
+    geometry: {type: bounds_box, padding: 0.01}
+
+phases: [drive, pregrasp, approach, grasp, lift, retreat, hold]
+validity_check: true                  # check_state_validity on measured states at 10 Hz
+
+robot_start:
+  xy_yaw: [-3.5, 1.5, -1.57]          # world; dataset start; base +x = world -y
+  always_teleport: true
+  reset: teleport                     # paused teleport of teleport_entity, else drive back
+  teleport_entity: robot_body
+  teleport_settle_s: 0.5              # [s]
+  max_drift_xy: 0.02                  # [m]
+  max_drift_yaw_deg: 2.0
+start_hand: open                      # open grip (g = 1) or a hand preset name
+start_posture:                        # overrides of the robot config start posture
+  head: [0.0, -0.4]                   # [pan, tilt] rad (negative looks down): can and board in view
+
+base_approach:
+  object_in_base: [0.88, 0.10]        # [m] object position in base_footprint at arrival
+  yaw_world: -1.5708                  # base heading at arrival (faces the shelf)
+
+grasp:
+  approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 0.0}   # tilt > 0 points the TCP down
+  search:
+    azimuth_deg: [0, -10, 10, -20, -30]
+    tilt_deg: [0, 10, -5]
+    roll: [up, down]                  # camera side up / down
+    max_candidates: 4
+  variant_cost:                       # joint distance + penalties away from the nominal approach
+    joint: 1.0
+    tilt_per_10deg: 1.0
+    azimuth_per_10deg: 0.5
+    roll_change: 2.0
+  prereach_extra: 0.10                # [m] pre-reach (reached while driving) behind the pregrasp
+  max_joint_jump: 1.0                 # [rad] pregrasp -> grasp IK continuity
+  tcp_offset: 0.025                   # [m] TCP beyond the object axis along the approach
+  grasp_height: 0.055                 # [m] TCP above the object base
+  standoff: 0.18                      # [m] pregrasp distance; puts the TCP outside the shelf face
+  lift: 0.05                          # [m]
+  retreat: 0.20                       # [m] horizontal, back out of the shelf
+  grip: 0.15                          # 1 open .. 0 closed
+  grip_duration: 0.5                  # [s]
+  grip_settle: 0.3                    # [s]
+
+budgets:                              # [s] sim time per phase; exceeding one is a timeout
+  drive: 8.0
+  pregrasp: 8.0
+  approach: 4.0
+  grasp: 3.0
+  lift: 3.0
+  retreat: 4.0
+  hold: 3.0
+
+score:
+  min_lift: 0.04                      # [m] object rise during the whole hold
+  max_tcp_dist: 0.08                  # [m] object centre to TCP during the hold
+  hold_time: 1.0                      # [s]
+  max_tilt_before_grasp_deg: 20.0
+  max_shift_before_grasp: 0.05        # [m]
+  obstacle_tol: 0.005                 # [m] obstacle displacement counted as a collision
+  slip_drift_mm: 10.0                 # object drift in the TCP frame after closing, counted as slip
+  slip_tilt_deg: 10.0

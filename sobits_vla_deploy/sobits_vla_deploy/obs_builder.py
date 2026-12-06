@@ -80,6 +80,8 @@ class ObsBuilder:
         self.images: Dict[str, Optional[np.ndarray]] = {
             cam_name: None for cam_name in self.camera_names
         }
+        # Capture time (header stamp, seconds) of each image in self.images; 0.0 = unknown.
+        self.image_stamps: Dict[str, float] = {cam_name: 0.0 for cam_name in self.camera_names}
         self.obs_features = None
         # Prev pose of the ee.{name}.* state channels, used only to unwrap rpy.
         self._prev_ee_state_pose: Dict[str, np.ndarray] = {}
@@ -96,13 +98,24 @@ class ObsBuilder:
             if feature in self.state_vector:
                 self.state_vector[feature] = value
 
-    def update_image(self, cam_name: str, image: np.ndarray):
+    def update_image(self, cam_name: str, image: np.ndarray, stamp: float = 0.0):
         with self.lock:
             self.images[cam_name] = image
+            self.image_stamps[cam_name] = float(stamp)
+
+    def snapshot_stamps(self) -> Dict[str, float]:
+        """Return each camera's capture time (seconds, 0.0 when the message had none)."""
+        with self.lock:
+            return dict(self.image_stamps)
 
     def clear_prev_ee_pose(self):
         with self.lock:
             self._prev_ee_state_pose = {}
+
+    def snapshot_raw(self) -> Tuple[Dict[str, Optional[np.ndarray]], Dict[str, float]]:
+        """Return the newest images (same arrays, so a repeat is visible) and state, unframed."""
+        with self.lock:
+            return dict(self.images), dict(self.state_vector)
 
     def get_ee_pose(
         self, tf_buffer, base_frame, target_frame

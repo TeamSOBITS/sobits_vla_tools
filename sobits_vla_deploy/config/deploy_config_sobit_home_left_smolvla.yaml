@@ -19,8 +19,7 @@
       # Must match dataset fps (10).
       control_hz: 10.0
       actions_per_chunk: 50
-      # SmolVLA inference is fast (~50-150 ms for 450M fp32) — the queue
-      # refills quickly; 0.5 gives frequent replans with large margin.
+      # SmolVLA inference ~0.4 s in Gazebo (450M fp32); 0.5 replans with a 25-step margin.
       chunk_size_threshold: 0.5
       aggregate_fn_name: newest
       async_enabled: true
@@ -36,12 +35,12 @@
       # init_rtc_processor, predict_action_chunk with inference_delay /
       # prev_chunk_left_over).
       enabled: true
-      # Low latency -> small frozen prefix; ~2-3 steps cover 150-300 ms.
       execution_horizon: 10
       max_guidance_weight: 10.0
       prefix_attention_schedule: EXP
-      # Floor; the LatencyTracker adapts upward from measurements.
-      inference_delay: 2
+      # Floor of the forecast (max of the last 20 latencies adapts upward). Measured 363-418 ms
+      # in Gazebo = 4 steps at 10 Hz; 5 ran the pear and tomato evals (tomato 76-77/100).
+      inference_delay: 5
       debug: false
 
     logging:
@@ -74,7 +73,7 @@
     robot:
       # Morphology (joint groups, command topics, joints, max_joint_delta,
       # mobile_base, cameras) is loaded from the shared robot descriptor:
-      #   sobits_vla_common/robots/sobit_home.robot.yaml
+      #   sobit_home_description/config/sobit_home.robot.yaml
       # exclude trims it to the subset this task uses (left-arm pickup)
       # without re-listing joints/topics. Unknown names raise.
       # body and the mobile base MUST NOT be excluded: this model has no

@@ -1,0 +1,154 @@
+# T-sort on the RCJO2026 long table (top 0.40 m): tomato can -> right container.
+# Same as task_tsort_floor.yaml except support surface, heights and container poses.
+# Object overlays: tsort_obj_<name>.yaml (run_pick --task-config <this>,<overlay>).
+# Containers are placed before each run (target starts from its simulator pose).
+object:
+  name: tomato_soup_can
+  entity: {path: /tomato_soup_can, body: /tomato_soup_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda}
+  shape: {type: cylinder, radius: 0.0335, height: 0.1013, origin: base}
+  pose: [-2.4, 2.7, 0.403, 0.0, 0.0, 0.0]
+  settle_time: 1.0
+obstacles:
+- name: table
+  entity: {path: /tsort_table}
+  support: true
+  geometry: {type: bounds_box, padding: 0.0}
+- name: container_left
+  entity: {path: /container_left}
+  geometry: {type: bounds_box, padding: 0.01}
+- name: container_right
+  entity: {path: /container_right}
+  geometry: {type: bounds_box, padding: 0.01}
+search_cache_cell: 0.05
+randomize:
+  seed_by_object: true
+  object:
+    cells_file: reach_tsort_table.yaml
+    # Object centre at least `margin` from the container boxes (hand hits the container closer).
+    keep_out: {names: [container_left, container_right], margin: 0.2}
+    drop: 0.003
+    yaw: [-3.14159, 3.14159]
+  robot_start:
+    xy_offset:
+    - [-0.2, 0.2]
+    - [-0.15, 0.15]
+    yaw_deg: [-20.0, 20.0]
+    candidates: 20
+  target:
+    xy_offset:
+    - [-0.03, 0.03]
+    - [-0.03, 0.03]
+    yaw_deg: [-10.0, 10.0]
+    margin: 0.03
+    keep_out: []
+    keep_out_boxes: []
+phases: [drive, pregrasp, approach, grasp, lift, retreat, hold, carry, release_move, release, withdraw, settle]
+validity_check: true
+validity_group: ''
+robot_start:
+  xy_yaw: [-2.4, 1.6, 1.5708]
+  always_teleport: true
+  reset: teleport
+  teleport_entity: robot_body
+  teleport_settle_s: 0.5
+  max_drift_xy: 0.02
+  max_drift_yaw_deg: 2.0
+start_hand: open
+start_posture_block: start_posture_sym
+start_posture: {}
+base_approach:
+  object_in_base: [0.65, 0.2]
+  alternatives:
+  - [0.65, 0.1]
+  - [0.65, 0.3]
+  - [0.58, 0.2]
+  - [0.72, 0.2]
+  - [0.58, 0.1]
+  - [0.72, 0.1]
+  - [0.65, 0.0]
+  lateral:
+    center_world: [-2.4, 2.7]
+    gain: 0.0
+  yaw_world: 1.5708
+  yaw_alternatives_deg: [0, -10, 10, -20, 20]
+  search_budget_s: 20.0
+grasp:
+  approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 70.0}
+  search:
+    azimuth_deg: [0, -15, 15, -30, 30]
+    tilt_deg: [0, -10, 10]
+    roll: [up, down]
+    max_candidates: 4
+    collect: 6
+  variant_cost: {joint: 1.0, tilt_per_10deg: 1.0, azimuth_per_10deg: 0.5, roll_change: 2.0}
+  prereach_extra: 0.05
+  prereach_after_drive_below_z: 0.3
+  max_joint_jump: 1.0
+  check_lift: true
+  check_retreat: true
+  check_carry: true
+  approach_margin_s: 1.0
+  retreat_margin_s: 1.0
+  search_slack_s: 0.3
+  approach_reselect: 1
+  approach_exec_margin_s: 0.2
+  search_prefilter_azimuth_deg: null
+  grasp_ik_check: false
+  lift_allow_hand_support: true
+  tcp_offset: 0.0
+  grasp_height: 0.06
+  standoff: 0.12
+  lift: 0.12
+  retreat: 0.05
+  grip: 0.15
+  grip_duration: 0.5
+  grip_settle: 0.3
+# Joint-space arm moves (to carry, release move): up to tries plans, longer than max_s [s] rejected.
+joint_move: {max_s: 3.5, tries: 8}
+carry:
+  tcp_in_base: [0.5, 0.2, 0.95]
+  # [m] carry pose raised by these when it has no IK without lowering the body
+  raise_alternatives: [0.15]
+  # [m] base-frame offsets of the carry pose tried when the move to it has no short plan
+  alternatives: [[0.0, 0.1, 0.0], [-0.1, 0.0, 0.0], [0.0, 0.0, 0.1], [-0.1, 0.1, 0.1]]
+release_base:
+  target: container_right
+  target_in_base: [0.65, 0.15]
+  alternatives:
+  - [0.65, 0.05]
+  - [0.65, 0.25]
+  - [0.58, 0.15]
+  - [0.72, 0.15]
+  arc_back: 0.1
+  yaw_world: 1.5708
+  drive_tol: [0.03, 3.0]
+head_aim:
+  track: true
+  switch_after: lift
+  rate_hz: 10.0
+  speed: 1.0
+  deadband: 0.01
+  avoid_contact: true
+  free_step: 0.05
+  tilt_origin: [0.05, 0.131]
+  cam_height: 0.0742
+  tilt_sign: 1.0
+release:
+  approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 70.0}
+  search:
+    azimuth_deg: [0, -15, 15, -30]
+    tilt_deg: [0, -10, 10, -20]
+    roll: [up, down]
+  variant_cost: {joint: 1.0, tilt_per_10deg: 1.0, azimuth_per_10deg: 0.5, roll_change: 2.0}
+  clearance: 0.05
+  grasp_height: 0.06
+  tcp_offset: 0.0
+  open_duration: 0.3
+  withdraw: 0.1
+settle: {still_speed: 0.02, still_time: 1.0, timeout: 4.0}
+budgets: {carry: 20.0, release_move: 8.0, release: 2.0, withdraw: 3.0, settle: 6.0, drive: 30.0, pregrasp: 8.0,
+  approach: 4.0, grasp: 3.0, lift: 3.0, retreat: 8.0, hold: 3.0}
+score: {min_lift: 0.04, max_tcp_dist: 0.08, hold_time: 0.3, max_tilt_before_grasp_deg: 20.0, max_shift_before_grasp: 0.05,
+  obstacle_tol: 0.005, slip_drift_mm: 10.0, slip_tilt_deg: 10.0}
+recording: {task_name: Put the tomato can in the right container, collection_node: /sobit_home/vla_rosbag_collection,
+  mirror_prefix: scripted_cmd, mirror_rate_hz: 30.0, pre_roll_s: 0.5, tail_after_withdraw_s: 1.5, cmd_vel_heartbeat_hz: 10.0}

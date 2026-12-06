@@ -1,0 +1,33 @@
+# Conversion of scripted pilot bags (copy of conversion_config_sobit_home_left.yaml adapted).
+# Joint actions come from the CommandMirror topics (scripted descriptor copy in this package),
+# the base action from cmd_vel (base_drive), the base state from odom, as in the reference.
+/**:
+  ros__parameters:
+    rosbag_directory: ""            # set per batch: -p rosbag_directory:=...
+    recorded_bags_meta_file: ""
+    dataset_name: "local/sobit_home_left_sim-pnp_tomato_trash-scripted-pilot10"   # <N>ep for runs
+    output_directory: ""            # set per batch: -p output_directory:=...
+    fps: 10
+    vcodec: "auto"
+    sync_threshold: 0.1
+    downsample_tolerance: 0.015
+    push_to_hub: false            # never upload from here
+    hub_private: true
+    overwrite: true
+    use_relative_actions: false
+    skip_static_threshold: 0.0
+    # Run with SOBITS_ROBOT_DESCRIPTOR_PATH=<this package share>/config/sobit_home.robot.yaml
+    # (the env path wins over <id>_description; robot_overrides.descriptor_package does not).
+    robot_descriptor_id: sobit_home
+    robot_overrides:
+      cameras:
+        # Isaac publishes .../compressed as an H.264 stream (format 'h264'): not decodable
+        # per frame by the converter, so the raw rgb8 topics are used.
+        head_camera: {compressed: false}
+        hand_left_camera: {compressed: false}
+    exclude:
+      groups: ["arm_right", "hand_right"]
+      cameras: ["hand_right_camera"]
+      ee: ["left", "right"]
+    cameras:
+      primary: "head_camera"

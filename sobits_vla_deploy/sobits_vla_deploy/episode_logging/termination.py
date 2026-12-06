@@ -44,7 +44,6 @@ class TerminationLogic:
         self,
         scene_probe,
         step_log,
-        goal_lookup_fn,
         tilt_threshold_deg: float,
         episode_timeout_s: float,
         lift_success_m: float,
@@ -56,12 +55,12 @@ class TerminationLogic:
         place_z_max_m: float,
         drop_abort_s: float,
         drop_abort_z_max_m: float,
+        lift_hold_s: float = 0.0,
+        grasp_radius_m: float = 0.0,
+        fall_confirm_readings: int = 2,
     ) -> None:
         self._scene = scene_probe
         self._log = step_log
-        # Injected so tests can monkeypatch the facade's module-level
-        # gz_get_pose and have this call see the patch.
-        self._goal_lookup_fn = goal_lookup_fn
         self._tilt_rad = math.radians(tilt_threshold_deg)
         self._episode_timeout_s = episode_timeout_s
         self._lift_success_m = lift_success_m
@@ -73,6 +72,16 @@ class TerminationLogic:
         self._place_z_max_m = place_z_max_m
         self._drop_abort_s = drop_abort_s
         self._drop_abort_z_max_m = drop_abort_z_max_m
+        # Pick mode: the object must stay above lift_success_m this long (sim s); 0 keeps
+        # the single-crossing rule. A bounce off the hand lifted an orange 6.8 cm for a
+        # moment and scored success_lift (2026-10-28).
+        self._lift_hold_s = lift_hold_s
+        # Pick mode: a lift counts only while the object is within this distance of the EE
+        # (0 = no check). An orange riding on the closed fingers scored success_lift.
+        self._grasp_radius_m = grasp_radius_m
+        # A fall must hold on this many consecutive distinct pose readings: single readings of
+        # 140-153 deg tilt on a standing robot ended 10 of 4102 Gazebo episodes at 0.2-1.2 s.
+        self._fall_confirm = max(1, int(fall_confirm_readings))
         self.reset_episode_state()
 
     def reset_episode_state(self) -> None:
@@ -81,6 +90,10 @@ class TerminationLogic:
         self._goal_reached_at: Optional[float] = None
         self._dropped_since: Optional[float] = None
         self._lifted = False
+        self._lift_above_since: Optional[float] = None
+        self._fall_streak = 0
+        self._fall_seq = -1
+        self._fall_pending_tilt = 0.0
 
     def evaluate(
         self, elapsed_sim_s: float, baseline_block_z: float, baseline_robot_z: float,
@@ -102,7 +115,8 @@ class TerminationLogic:
             if outcome is not None:
                 return outcome
 
-        if robot_pose is not None and self._evaluate_fall(robot_pose, baseline_robot_z):
+        if robot_pose is not None and self._evaluate_fall(
+                robot_pose, baseline_robot_z, self._scene.read_robot_seq()):
             return 'fallen'
 
         if elapsed_sim_s >= self._episode_timeout_s:
@@ -119,7 +133,21 @@ class TerminationLogic:
         settled = elapsed_sim_s >= self._success_settle_s
         # Use the running MAX lift: a shelf -> floor-bin placement ends far
         # below its start height, so instantaneous lift is negative by goal.
-        if self._log.max_block_lift > self._lift_success_m and settled:
+        crossed = self._log.max_block_lift > self._lift_success_m
+        in_hand = True
+        if self._grasp_radius_m > 0.0:
+            d = self._log.last_ee_block_dist
+            in_hand = d is not None and d <= self._grasp_radius_m
+            crossed = crossed and in_hand
+        if self._lift_hold_s > 0.0:
+            if lift > self._lift_success_m and in_hand:
+                if self._lift_above_since is None:
+                    self._lift_above_since = elapsed_sim_s
+                crossed = elapsed_sim_s - self._lift_above_since >= self._lift_hold_s
+            else:
+                self._lift_above_since = None
+                crossed = False
+        if crossed and settled:
             self._lifted = True
             if not self._goal_name:
                 if self._log.time_to_success is None:
@@ -131,10 +159,11 @@ class TerminationLogic:
         return None
 
     def _evaluate_place(self, elapsed_sim_s, block_pose) -> Optional[str]:
-        if self._goal_xy is None:
-            goal = self._goal_lookup_fn(self._goal_name)
-            if goal is not None:
-                self._goal_xy = (goal['x'], goal['y'])
+        # Goal pose comes from ScenePoller's goal thread: a gz read here stalled the
+        # control tick ~1.3 s per call (post-lift control fell to ~2.3 Hz).
+        goal = self._scene.read_goal()
+        if goal is not None:
+            self._goal_xy = (goal['x'], goal['y'])
         if self._goal_xy is None:
             return None
 
@@ -162,11 +191,22 @@ class TerminationLogic:
                 self._dropped_since = None
         return None
 
-    def _evaluate_fall(self, robot_pose, baseline_robot_z) -> bool:
+    def _evaluate_fall(self, robot_pose, baseline_robot_z, seq: int = 0) -> bool:
         tilt = max(abs(robot_pose['roll']), abs(robot_pose['pitch']))
         z_drop = baseline_robot_z - robot_pose['z']
-        if tilt > self._log.max_robot_tilt:
-            self._log.max_robot_tilt = tilt
-        if robot_pose['z'] < self._log.min_robot_z:
-            self._log.min_robot_z = robot_pose['z']
-        return tilt > self._tilt_rad or z_drop > self._fall_z_drop_m
+        if not (tilt > self._tilt_rad or z_drop > self._fall_z_drop_m):
+            if self._fall_streak:
+                self._log.fall_readings_rejected += self._fall_streak
+            self._fall_streak, self._fall_pending_tilt = 0, 0.0
+            self._log.max_robot_tilt = max(self._log.max_robot_tilt, tilt)
+            self._log.min_robot_z = min(self._log.min_robot_z, robot_pose['z'])
+            return False
+        if seq != self._fall_seq:  # evaluate runs every tick; count each new reading once
+            self._fall_seq = seq
+            self._fall_streak += 1
+            self._fall_pending_tilt = max(self._fall_pending_tilt, tilt)
+        if self._fall_streak < self._fall_confirm:
+            return False
+        self._log.max_robot_tilt = max(self._log.max_robot_tilt, self._fall_pending_tilt)
+        self._log.min_robot_z = min(self._log.min_robot_z, robot_pose['z'])
+        return True

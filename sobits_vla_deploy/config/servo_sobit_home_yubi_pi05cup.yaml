@@ -1,0 +1,27 @@
+# MoveIt Servo overrides for deploy_config_sobit_home_yubi_pi05cup_cup (ee_servo.servo_params_file),
+# applied over sobits_teleop's arm_backend_servo.yaml for this run's servo nodes only.
+/**:
+  ros__parameters:
+    moveit_servo:
+      # Servo schedules each joint command max_expected_latency ahead (teleop: 0.1 s), so the hand
+      # trailed the 10 Hz rows by ~0.1 s. Servo needs publish_period < latency / 3.
+      publish_period: 0.01
+      max_expected_latency: 0.04
+    # Chosen to reproduce real2sim run_01's achieved hand path (Ruckig, 0.7 rad/s synchronised): Servo's
+    # uniform scaling at 0.7 trailed it in the carry; 1.0 gave carry error <= 14 mm, release z 2 mm.
+    robot_description_planning:
+      joint_limits:
+        arm_left_shoulder_tilt_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_left_upper_roll_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_left_upper_flex_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_left_elbow_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_left_lower_flex_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_left_wrist_tilt_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_left_wrist_roll_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_right_shoulder_tilt_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_right_upper_roll_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_right_upper_flex_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_right_elbow_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_right_lower_flex_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_right_wrist_tilt_joint: {has_velocity_limits: true, max_velocity: 1.0}
+        arm_right_wrist_roll_joint: {has_velocity_limits: true, max_velocity: 1.0}

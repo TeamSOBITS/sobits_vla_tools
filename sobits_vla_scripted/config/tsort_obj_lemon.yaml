@@ -1,0 +1,12 @@
+# T-sort object overlay: lemon (ycb_014_lemon) -> left container. Planning shape = bounding cylinder.
+object:
+  name: lemon
+  entity: {path: /lemon, body: /lemon/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_014_lemon/ycb_014_lemon.usda}
+  shape: {type: cylinder, radius: 0.035, height: 0.053, origin: base}
+grasp:
+  approach: {frame: object, axis_yaw_deg: -141.0, tilt_deg: 70.0, _replace: true}
+  grasp_height: 0.027
+  grip: 0.1
+release: {grasp_height: 0.027}
+release_base: {target: container_left}
+recording: {task_name: Put the lemon in the left container}

@@ -59,15 +59,16 @@ def synthesize_action(
     """
     Commanded joint action via zero-order hold.
 
-    Falls back to future measured state before the first command
-    arrives (see core.hold_dict).
+    Before a feature's first command arrives, its first command is used (no step
+    from state to command at the start); future measured state only when the
+    feature has no command at all (see core.hold_dict).
     """
     action = []
     for feat in action_features:
         cmd_series_for_feat = cmd_series_by_feature[feat]
-        if cmd_series_for_feat and t_sec >= cmd_series_for_feat[0][0]:
+        if cmd_series_for_feat:
             cmd_val = hold_dict(
-                cmd_series_for_feat, t_sec, [feat],
+                cmd_series_for_feat, max(t_sec, cmd_series_for_feat[0][0]), [feat],
                 times=cmd_series_by_feature_times[feat],
             )[feat]
             action.append(cmd_val)

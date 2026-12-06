@@ -26,6 +26,8 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+# refactor-exempt: file over 600 lines, one node owns the reset service (robot pose + scene)
+
 """
 World reset node: the single owner of scene-reset logic for both deploy and collection.
 
@@ -40,6 +42,9 @@ the executor.
 Parameters are flat because ROS cannot express a list of dicts:
 
   world_reset.world_name       str
+  world_reset.backend          str     'gz' (default) or 'isaac' (simulation_interfaces)
+  world_reset.asset_root       str     isaac: dir holding usd/ ('' = SOBITS_SIM_ASSET_ROOT
+                                       or sobits_sim_worlds export/)
   world_reset.settle_s         float
   world_reset.presets          str[]   preset names
   world_reset.active_preset    str     preset used when a call sends ""
@@ -51,6 +56,12 @@ Parameters are flat because ROS cannot express a list of dicts:
                                                             offset bounds
   world_reset.<preset>.<model>.radius             float     clearance for
                                                             overlap rejection
+  world_reset.<preset>.<model>.uri                str       optional; spawned
+                                                            from it if absent,
+                                                            removed when unused
+  world_reset.<preset>.pool                       str[]     candidate models,
+                                                            same blocks as models
+  world_reset.<preset>.pool_count                 int[2]    [lo, hi] drawn per reset
   world_reset.reset_pose.wait                     bool      wait for the arm to
                                                             settle before the
                                                             teleports
@@ -63,11 +74,13 @@ Parameters are flat because ROS cannot express a list of dicts:
 
 from __future__ import annotations
 
+import math
 from threading import Event, Lock
 import time
 from typing import Any, Dict, Optional
 
 from builtin_interfaces.msg import Duration
+from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -88,6 +101,8 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 _SCHEMA = {
     'world_reset': {
         'world_name': P(''),
+        'backend': P('gz'),
+        'asset_root': P(''),
         'settle_s': P(0.5),
         'presets': P(['default']),
         # Preset applied when a caller sends preset:"" -- which every caller
@@ -108,11 +123,21 @@ _SCHEMA = {
             # faster, but a still-moving base gets shoved by arm reaction torque.
             'wait': P(True),
         },
+        # Swerve steering is not part of the reset pose and keeps the last episode's
+        # angle; a tiny forward cmd_vel turns the wheels straight. Empty topic disables.
+        'straighten_wheels': {
+            'cmd_vel_topic': P(''),
+            'joints': P(['']),
+            'wait_s': P(4.0),
+            'tol_rad': P(0.05),
+        },
         # Absolute: this node runs un-namespaced, so a relative name would
         # resolve to /joint_states where the robot publishes nothing.
         'joint_states_topic': P('/sobit_home/joint_states'),
         'still_eps_rad': P(0.002),
         'still_hold_s': P(0.4),
+        # Max joint error to the reset pose before teleporting [rad / m].
+        'target_tol': P(0.05),
     },
 }
 
@@ -134,11 +159,28 @@ class WorldResetNode(Node):
         self._joint_states_topic = str(params.joint_states_topic)
         self._still_eps = float(params.still_eps_rad)
         self._still_hold_s = float(params.still_hold_s)
+        self._target_tol = float(params.target_tol)
         self._max_placement_tries = int(params.max_placement_tries)
         self._joint_lock = Lock()
         self._reset_lock = Lock()
         self._last_joint_positions: Optional[Dict[str, float]] = None
+        # Model name -> SDF uri; spawned on first reset, then only teleported.
+        self._uris: Dict[str, str] = {}
+        self._spawned: set = set()
+        self._existing: Optional[set] = None
+        self._spawn_client = None
+        self._remove_client = None
         self._scene = self._load_scene(params)
+        self._backend = str(params.backend)
+        self._isaac = None
+        if self._backend == 'isaac':
+            from sobits_vla_common.isaac_scene import default_asset_root, IsaacScene
+            self._isaac = IsaacScene(
+                self, self._cb_group, str(params.asset_root) or default_asset_root(),
+                self._uris, self._wait_future)
+        elif self._backend != 'gz':
+            raise RuntimeError("world_reset.backend must be 'gz' or 'isaac', got {!r}".format(
+                self._backend))
         if not self._scene['presets']:
             raise RuntimeError(
                 'No world_reset presets resolved -- pass a scene config to this '
@@ -149,11 +191,13 @@ class WorldResetNode(Node):
         self._sim_enabled = bool(self.get_parameter('use_sim_time').value)
 
         self._resetter = WorldResetter(
-            self._scene, self._set_entity_pose, logger=self.get_logger(),
+            self._scene, self._place_entity, logger=self.get_logger(),
             max_placement_tries=self._max_placement_tries,
+            remove_fn=self._remove_entity,
         )
 
         self._pose_groups = self._load_reset_pose(params)
+        self._init_straighten_wheels(params.straighten_wheels)
         if self._pose_groups:
             self.create_subscription(
                 JointState,
@@ -172,9 +216,9 @@ class WorldResetNode(Node):
         )
 
         self.get_logger().info(
-            'World reset node ready: world={!r}, sim_enabled={}, presets={}, '
+            'World reset node ready: backend={}, world={!r}, sim_enabled={}, presets={}, '
             'reset_pose_groups={}.'.format(
-                self._world_name, self._sim_enabled,
+                self._backend, self._world_name, self._sim_enabled,
                 sorted(self._scene['presets']),
                 [g['name'] for g in self._pose_groups] or '<none>',
             )
@@ -184,6 +228,9 @@ class WorldResetNode(Node):
         """Read the reset_pose block: one trajectory publisher per joint group."""
         groups = []
         for name in params.reset_pose.groups:
+            # '' is the schema default: no robot to pose.
+            if not name:
+                continue
             base = 'world_reset.reset_pose.{}'.format(name)
             self.declare_parameter(base + '.topic', '')
             self._declare_array(base + '.joints')
@@ -223,6 +270,14 @@ class WorldResetNode(Node):
         if not self._pose_groups:
             return True
 
+        # One re-send: a stray controller command can preempt the first trajectory.
+        for attempt in range(2):
+            self._publish_reset_pose()
+            if self._wait_until_still():
+                return True
+        return False
+
+    def _publish_reset_pose(self) -> None:
         stamp = rclpy.time.Time().to_msg()
         for group in self._pose_groups:
             traj = JointTrajectory()
@@ -244,7 +299,48 @@ class WorldResetNode(Node):
                 len(self._pose_groups), self._pose_time_from_start
             )
         )
-        return self._wait_until_still()
+
+    def _init_straighten_wheels(self, sw) -> None:
+        self._wheel_joints = [j for j in sw.joints if j]
+        self._wheel_wait_s = float(sw.wait_s)
+        self._wheel_tol = float(sw.tol_rad)
+        self._cmd_vel_pub = (
+            self.create_publisher(Twist, sw.cmd_vel_topic, 10)
+            if sw.cmd_vel_topic and self._wheel_joints else None
+        )
+
+    def _straighten_wheels(self) -> bool:
+        """
+        Turn the swerve wheels straight before the teleport.
+
+        The swerve controller re-publishes its own steering goal every cycle,
+        so a direct steer command is overwritten; a 1e-4 m/s forward cmd_vel
+        (translational mode) sets that goal to straight instead. Straight
+        means 0 or pi: the controller may flip a wheel and drive it reversed.
+        """
+        if self._cmd_vel_pub is None:
+            return True
+        creep, stop = Twist(), Twist()
+        creep.linear.x = 1e-4
+        deadline = time.monotonic() + self._wheel_wait_s
+        ok = False
+        while time.monotonic() < deadline:
+            self._cmd_vel_pub.publish(creep)
+            time.sleep(0.1)
+            with self._joint_lock:
+                cur = dict(self._last_joint_positions or {})
+            angles = [cur[j] for j in self._wheel_joints if j in cur]
+            if len(angles) == len(self._wheel_joints) and wheels_straight(angles, self._wheel_tol):
+                ok = True
+                break
+        for _ in range(3):
+            self._cmd_vel_pub.publish(stop)
+            time.sleep(0.05)
+        if not ok:
+            self.get_logger().warning(
+                'Wheels not straight after {:.1f}s.'.format(self._wheel_wait_s)
+            )
+        return ok
 
     def _on_joint_states(self, msg: JointState) -> None:
         # Keyed by name: several controllers publish this topic with the same
@@ -266,6 +362,7 @@ class WorldResetNode(Node):
         if not self._pose_wait or self._pose_wait_s <= 0.0:
             return True
         deadline = time.monotonic() + self._pose_wait_s
+        target = {j: p for g in self._pose_groups for j, p in zip(g['joints'], g['positions'])}
         prev = None
         still_since = None
         while time.monotonic() < deadline:
@@ -275,7 +372,12 @@ class WorldResetNode(Node):
             if not cur:
                 continue
             shared = cur.keys() & prev.keys() if prev else set()
-            if shared:
+            # Still alone passes before the trajectory starts, or after a stray
+            # command preempts it: also require the pose to be reached.
+            at_target = all(
+                abs(cur[j] - p) < self._target_tol for j, p in target.items() if j in cur
+            )
+            if shared and at_target:
                 moved = max(abs(cur[j] - prev[j]) for j in shared)
                 if moved < self._still_eps:
                     if still_since is None:
@@ -286,11 +388,9 @@ class WorldResetNode(Node):
                     still_since = None
             prev = cur
         self.get_logger().warning(
-            'Robot still moving after {:.1f}s -- teleporting anyway.'.format(
-                self._pose_wait_s
-            )
+            'Robot not at the reset pose after {:.1f}s.'.format(self._pose_wait_s)
         )
-        return True
+        return False
 
     def _declare_array(self, name: str) -> None:
         """Declare an array param that may be absent; [] alone carries no type."""
@@ -307,22 +407,44 @@ class WorldResetNode(Node):
         }
         for preset in params.presets:
             base = 'world_reset.{}'.format(preset)
-            self._declare_array(base + '.models')
-            models = []
-            for model in self.get_parameter(base + '.models').value or []:
-                pose = self._load_pose(base + '.' + model)
-                if pose is None:
-                    continue
-                entry = {'name': model, 'pose': pose}
-                randomize = self._load_randomize(base + '.' + model)
-                if randomize:
-                    entry['randomize'] = randomize
-                radius_name = '{}.{}.radius'.format(base, model)
-                self.declare_parameter(radius_name, 0.0)
-                entry['radius'] = float(self.get_parameter(radius_name).value)
-                models.append(entry)
-            scene['presets'][preset] = {'models': models}
+            data = {
+                'models': self._load_models(base, 'models'),
+                'pool': self._load_models(base, 'pool'),
+            }
+            self._declare_array(base + '.pool_count')
+            count = list(self.get_parameter(base + '.pool_count').value or [])
+            if count:
+                data['pool_count'] = count
+            scene['presets'][preset] = data
         return scene
+
+    def _load_models(self, base: str, key: str) -> list:
+        """Read the model blocks named by <base>.<key> (models or pool)."""
+        self._declare_array('{}.{}'.format(base, key))
+        models = []
+        for model in self.get_parameter('{}.{}'.format(base, key)).value or []:
+            pose = self._load_pose(base + '.' + model)
+            if pose is None:
+                continue
+            entry = {'name': model, 'pose': pose}
+            randomize = self._load_randomize(base + '.' + model)
+            if randomize:
+                entry['randomize'] = randomize
+            radius_name = '{}.{}.radius'.format(base, model)
+            self.declare_parameter(radius_name, 0.0)
+            entry['radius'] = float(self.get_parameter(radius_name).value)
+            uri_name = '{}.{}.uri'.format(base, model)
+            self.declare_parameter(uri_name, '')
+            uri = str(self.get_parameter(uri_name).value)
+            if uri:
+                entry['uri'] = uri
+                if self._uris.get(model, uri) != uri:
+                    self.get_logger().warning(
+                        'Model {!r} has two uris; keeping {!r}.'.format(
+                            model, self._uris[model]))
+                self._uris.setdefault(model, uri)
+            models.append(entry)
+        return models
 
     def _load_pose(self, base: str) -> Optional[Dict[str, float]]:
         """Read the pose block: x/y/z required, roll/pitch/yaw default to 0."""
@@ -368,6 +490,102 @@ class WorldResetNode(Node):
         done = Event()
         future.add_done_callback(lambda _f: done.set())
         return done.wait(timeout=timeout_s)
+
+    def _place_entity(
+        self, name: str,
+        x: float, y: float, z: float,
+        qx: float, qy: float, qz: float, qw: float,
+    ) -> bool:
+        """Spawn a model with a uri the first time, teleport it afterwards."""
+        uri = self._uris.get(name)
+        if self._isaac is not None:
+            if uri and name not in self._spawned:
+                ok = self._isaac.spawn(name, uri, x, y, z, qx, qy, qz, qw)
+                if ok:
+                    self._spawned.add(name)
+                return ok
+            return self._isaac.set_pose(name, x, y, z, qx, qy, qz, qw)
+        if uri and name not in self._spawned:
+            # create replies true even for a taken name (queued async), so ask
+            # the sim once which models exist: a restarted node must not respawn.
+            if self._existing is None:
+                self._existing = set(gz_utils.gz_list_models() or [])
+            if name in self._existing:
+                self._spawned.add(name)
+            elif self._spawn_entity(name, uri, x, y, z, qx, qy, qz, qw):
+                self._spawned.add(name)
+                return True
+        ok = self._set_entity_pose(name, x, y, z, qx, qy, qz, qw)
+        if ok and uri:
+            self._spawned.add(name)
+        return ok
+
+    def _remove_entity(self, name: str) -> bool:
+        """Delete a spawned model; a no-op for one this sim does not hold."""
+        if self._isaac is not None:
+            # Parked, not deleted (see isaac_scene); the next draw teleports it back.
+            return self._isaac.park(name)
+        if self._existing is None:
+            self._existing = set(gz_utils.gz_list_models() or [])
+        if name not in self._spawned and name not in self._existing:
+            return True
+        self._spawned.discard(name)
+        self._existing.discard(name)
+        try:
+            from ros_gz_interfaces.msg import Entity
+            from ros_gz_interfaces.srv import DeleteEntity
+
+            if self._remove_client is None:
+                self._remove_client = self.create_client(
+                    DeleteEntity,
+                    '/world/{}/remove'.format(self._world_name),
+                    callback_group=self._cb_group,
+                )
+            if self._remove_client.wait_for_service(timeout_sec=1.0):
+                req = DeleteEntity.Request()
+                req.entity = Entity(name=name, type=Entity.MODEL)
+                fut = self._remove_client.call_async(req)
+                if self._wait_future(fut, timeout_s=3.0) and fut.result() is not None:
+                    return bool(fut.result().success)
+        except ImportError:
+            pass
+        return gz_utils.gz_remove_model(self._world_name, name)
+
+    def _spawn_entity(
+        self, name: str, uri: str,
+        x: float, y: float, z: float,
+        qx: float, qy: float, qz: float, qw: float,
+    ) -> bool:
+        """Spawn via the bridged /world/<world>/create, else the gz CLI."""
+        try:
+            from ros_gz_interfaces.srv import SpawnEntity
+
+            if self._spawn_client is None:
+                self._spawn_client = self.create_client(
+                    SpawnEntity,
+                    '/world/{}/create'.format(self._world_name),
+                    callback_group=self._cb_group,
+                )
+            if self._spawn_client.wait_for_service(timeout_sec=1.0):
+                req = SpawnEntity.Request()
+                req.entity_factory.name = name
+                req.entity_factory.sdf_filename = uri
+                req.entity_factory.allow_renaming = False
+                p = req.entity_factory.pose
+                p.position.x, p.position.y, p.position.z = float(x), float(y), float(z)
+                o = p.orientation
+                o.x, o.y, o.z, o.w = float(qx), float(qy), float(qz), float(qw)
+                fut = self._spawn_client.call_async(req)
+                if self._wait_future(fut, timeout_s=10.0) and fut.result() is not None:
+                    return bool(fut.result().success)
+                self.get_logger().warning(
+                    'SpawnEntity call timed out — falling back to gz CLI.'
+                )
+        except ImportError:
+            pass
+        return gz_utils.gz_spawn_model(
+            self._world_name, name, uri, x, y, z, qx, qy, qz, qw
+        )
 
     def _set_entity_pose(
         self, name: str,
@@ -429,6 +647,7 @@ class WorldResetNode(Node):
         # Pose BEFORE the teleports: arm reaction torque shoves the brake-less
         # mobile base, so posing afterwards would push it off the target.
         pose_ok = self._send_reset_pose()
+        pose_ok = self._straighten_wheels() and pose_ok
 
         if self._sim_enabled:
             result = self._resetter.reset(preset=request.preset)
@@ -450,6 +669,11 @@ class WorldResetNode(Node):
         if not pose_ok:
             response.message += ' Reset pose failed.'
         return response
+
+
+def wheels_straight(angles, tol: float) -> bool:
+    """Return True when every steer angle is within tol of 0 or +-pi (flipped = straight)."""
+    return all(abs((a + math.pi / 2) % math.pi - math.pi / 2) < tol for a in angles)
 
 
 def main(args: Optional[Any] = None) -> None:

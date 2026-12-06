@@ -1,0 +1,71 @@
+# World-reset scene for SOBIT HOME with YUBI grippers in Isaac Sim (rcw2026_arena):
+# tomato can on the bookshelf, robot parked in front of it. Used by the AIRoA-0 evals
+# (deploy_config_sobit_home_yubi_airoa0*): the policy drives the grippers only, so the
+# base is never teleported and the robot is spawned at its stance by the bringup:
+#   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac \
+#     world_model:=rcw2026_arena world_closed:=true hand_left_type:=yubi hand_right_type:=yubi \
+#     enable_moveit:=true robot_coords_x:=-3.817 robot_coords_y:=1.201 robot_coords_Y:=-1.5708
+# Select with world_reset_scene:=world_reset_sobit_home_isaac_yubi.
+/**:
+  ros__parameters:
+    world_reset:
+      world_name: "rcw2026_arena"
+      backend: "isaac"
+      settle_s: 1.0
+      joint_states_topic: "/sobit_home/joint_states"
+      reset_pose:
+        time_from_start: 3.0
+        wait: true
+        wait_s: 6.0
+        groups: ["head", "body", "arm_left", "arm_right", "hand_left", "hand_right"]
+        head:
+          topic: "/sobit_home/head_position_controller/joint_trajectory"
+          joints: ["head_pan_joint", "head_tilt_joint"]
+          positions: [0.0, -0.4]
+        body:
+          topic: "/sobit_home/body_position_controller/joint_trajectory"
+          joints: ["body_lift_joint"]
+          positions: [0.3]
+        # Pregrasp (MoveIt IK, lift 0.298): each tip level at base_footprint (0.60, +-0.10, 1.133),
+        # 28 cm before the nominal can, so both wrist cameras see it. A-0 has no other view.
+        arm_left:
+          topic: "/sobit_home/arm_left_position_controller/joint_trajectory"
+          joints: ["arm_left_shoulder_tilt_joint", "arm_left_upper_roll_joint",
+                   "arm_left_upper_flex_joint", "arm_left_elbow_joint",
+                   "arm_left_lower_flex_joint", "arm_left_wrist_tilt_joint",
+                   "arm_left_wrist_roll_joint"]
+          positions: [0.4387, -1.5708, -0.4386, 2.2504, -0.4267, -1.1912, 0.3636]
+        arm_right:
+          topic: "/sobit_home/arm_right_position_controller/joint_trajectory"
+          joints: ["arm_right_shoulder_tilt_joint", "arm_right_upper_roll_joint",
+                   "arm_right_upper_flex_joint", "arm_right_elbow_joint",
+                   "arm_right_lower_flex_joint", "arm_right_wrist_tilt_joint",
+                   "arm_right_wrist_roll_joint"]
+          positions: [0.4387, -1.5708, -0.4386, 2.2504, -0.4267, -1.1912, 0.3636]
+        # YUBI: the driven finger, 0 closed; A-0 data opens to about 0.785 rad.
+        hand_left:
+          topic: "/sobit_home/hand_left_position_controller/joint_trajectory"
+          joints: ["left_right_finger_joint"]
+          positions: [0.78]
+        hand_right:
+          topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
+          joints: ["right_right_finger_joint"]
+          positions: [0.78]
+      presets: ["can_simple"]
+      active_preset: "can_simple"
+
+      # Easy platform: the middle shelf board (top z 1.058), can within +-3 cm of the
+      # scripted S5 nominal pose, any yaw. Robot pose listed for the logger baseline only.
+      can_simple:
+        models: ["tomato_soup_can"]
+        sobit_home:
+          pose: {x: -3.817, y: 1.201, z: 0.0, roll: 0.0, pitch: 0.0, yaw: -1.5708}
+        tomato_soup_can:
+          # Simplified cylinder collider (r 0.0335, mu 2), the can of the scripted YUBI dataset.
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda"
+          radius: 0.034
+          pose: {x: -3.717, y: 0.321, z: 1.0614}
+          randomize:
+            x: [-0.03, 0.03]
+            y: [-0.03, 0.03]
+            yaw: [-3.1416, 3.1416]

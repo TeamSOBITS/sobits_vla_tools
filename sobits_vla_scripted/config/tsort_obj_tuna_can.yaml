@@ -1,0 +1,16 @@
+# T-sort object overlay: tuna_can (ycb_007_tuna_fish_can) -> right container. Planning shape = bounding cylinder.
+object:
+  name: tuna_can
+  entity: {path: /tuna_can, body: /tuna_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_007_tuna_fish_can/ycb_007_tuna_fish_can.usda}
+  shape: {type: cylinder, radius: 0.043, height: 0.033, origin: base}
+grasp:
+  approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 90.0, _replace: true}
+  grasp_height: 0.012
+  grip: 0.1
+  # Top-down: 0 drops in 20 grasps (70 deg: 30 in 108). -30 / 30 deg azimuth always dropped.
+  search: {azimuth_deg: [0, -15, 15], tilt_deg: [0, -10]}
+# Carry at the grasp lift: a lower carry pose makes the body drop with the object near the table.
+carry: {tcp_in_base: [0.5, 0.2, 1.10]}
+release: {grasp_height: 0.018}
+release_base: {target: container_right}
+recording: {task_name: Put the tuna can in the right container}
