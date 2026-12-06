@@ -59,7 +59,7 @@
         sobit_home:
           pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
         pear:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_016_pear/ycb_016_pear.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_016_pear/ycb_016_pear.usda"
           radius: 0.0499
           pose: {x: -3.0, y: 4.35, z: 0.7337}
           randomize:
@@ -69,7 +69,7 @@
         # sobits_isaaclab YCB bowl (flattened to ASCII, convex decomposition): its origin is (-0.0148, -0.0437) off the bowl centre, so the
         # pose is shifted to put the centre at (-2.84, 4.35), 0.16 m right of the pear.
         bowl:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_bowl/ycb_024_bowl.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_bowl/ycb_024_bowl.usda"
           radius: 0.0813
           pose: {x: -2.8252, y: 4.3937, z: 0.7342}
           randomize:

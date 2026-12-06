@@ -1,6 +1,6 @@
 # World-reset scene for SOBIT HOME with YUBI grippers in Isaac Sim: the layout of the SOBIT HOME run in
 # AIRoA's yubi-real2sim (cup-on-plate, pi05_cup 9/10): cup and plate on the floor in front of the robot,
-# lift 0, arm start joints of that run. Cup/plate USD: sobits_gazebo_worlds/export/_staging_cup_plate.
+# lift 0, arm start joints of that run. Cup/plate USD: sobits_sim_worlds/export/_staging_cup_plate.
 #   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac world_model:=empty \
 #     hand_left_type:=yubi hand_right_type:=yubi yubi_model:=official enable_moveit:=true
 # Select with world_reset_scene:=world_reset_sobit_home_isaac_yubi_cup_floor.
@@ -58,16 +58,16 @@
         # Visual-only floor baked from real2sim's 3DGS room (build_rug_usd.py): with the white ground the
         # wrist images send pi05_cup's first chunks backwards (offline: background swap restores them).
         rug:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_cup_plate/rug.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_cup_plate/rug.usda"
           radius: 0.0
           pose: {x: 0.0, y: 0.0, z: 0.0005}
         # real2sim table frame (0.1693, 0.2674) seen from the base at (0, -0.5) yaw 90 deg; the objects'
         # table yaw 0 is base yaw -90 deg (the cup rests tilted 3.2 deg, so its yaw moves the rim ~6 mm).
         cup:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_cup_plate/cup.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_cup_plate/cup.usda"
           radius: 0.0366
           pose: {x: 0.7674, y: -0.1693, z: 0.002, yaw: -1.5708}
         plate:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_cup_plate/plate.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_cup_plate/plate.usda"
           radius: 0.090
           pose: {x: 0.7723, y: 0.0683, z: 0.002, yaw: -1.5708}
