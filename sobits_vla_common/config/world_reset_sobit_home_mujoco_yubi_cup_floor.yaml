@@ -1,6 +1,6 @@
 # World-reset scene for SOBIT HOME with official YUBI grippers in MuJoCo (mujoco_ros2_control): the cup-on-plate layout
 # of AIRoA yubi-real2sim's SOBIT HOME run (pi05_cup), same start joints as the Isaac preset. Cup and plate are free
-# bodies of the scene MJCF (sobits_gazebo_worlds/export/mujoco_yubi); export/_staging_mujoco/sim_shim.py serves the
+# bodies of the scene MJCF (sobits_sim_worlds/export/mujoco_yubi); export/_staging_mujoco/sim_shim.py serves the
 # simulation_interfaces calls of backend "isaac" (cup / plate poses, fixed base). Rug and room are static visuals.
 #   export/_staging_mujoco/mj_start.sh, then world_reset_scene:=world_reset_sobit_home_mujoco_yubi_cup_floor
 /**:
@@ -56,10 +56,10 @@
           pose: {x: 0.0, y: 0.0, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 0.0}
         # real2sim run_01's deterministic init state in the base frame (yaw -90 deg; the cup settles to 3.2 deg tilt).
         cup:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_cup_plate/cup.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_cup_plate/cup.usda"
           radius: 0.0366
           pose: {x: 0.7674, y: -0.1693, z: -0.000602, yaw: -1.5708}
         plate:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_cup_plate/plate.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_cup_plate/plate.usda"
           radius: 0.090
           pose: {x: 0.7723, y: 0.0683, z: -0.000348, yaw: -1.5708}

@@ -62,7 +62,7 @@
           pose: {x: -3.817, y: 1.201, z: 0.0, roll: 0.0, pitch: 0.0, yaw: -1.5708}
         tomato_soup_can:
           # Simplified cylinder collider (r 0.0335, mu 2), the can of the scripted YUBI dataset.
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda"
           radius: 0.034
           pose: {x: -3.717, y: 0.321, z: 1.0614}
           randomize:

@@ -64,7 +64,7 @@
           pose: {x: -3.0, y: 3.75, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
         # base_footprint (0.70, -0.17): the cup of the reference scene, 3 cm further out.
         pear:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_016_pear/ycb_016_pear.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_016_pear/ycb_016_pear.usda"
           radius: 0.0499
           pose: {x: -2.83, y: 4.45, z: 0.7337}
           randomize:
@@ -74,6 +74,6 @@
         # Bowl centre at base_footprint (0.705, +0.07), the plate's spot; USD origin is
         # (-0.0148, -0.0437) off the centre.
         bowl:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_bowl/ycb_024_bowl.usda"
+          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_bowl/ycb_024_bowl.usda"
           radius: 0.0813
           pose: {x: -3.0552, y: 4.4987, z: 0.7342}

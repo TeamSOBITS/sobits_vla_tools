@@ -1,7 +1,7 @@
 # T-sort object overlay: pudding_box (ycb_008_pudding_box) -> right container. Planning shape = bounding cylinder.
 object:
   name: pudding_box
-  entity: {path: /pudding_box, body: /pudding_box/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_008_pudding_box/ycb_008_pudding_box.usda}
+  entity: {path: /pudding_box, body: /pudding_box/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_008_pudding_box/ycb_008_pudding_box.usda}
   shape: {type: cylinder, radius: 0.06, height: 0.039, origin: base}
 grasp:
   approach: {frame: object, axis_yaw_deg: -147.0, tilt_deg: 90.0, _replace: true}
