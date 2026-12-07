@@ -1182,9 +1182,9 @@ class LeRobotDeployNode(Node):
 
     def _load_scene_baselines(self) -> None:
         """
-        Read world name and rest heights from the world_reset scene YAML.
+        Read world name and rest heights from the scene of the world_reset YAML.
 
-        Sharing that file with world_reset_node keeps the lift/fall baselines
+        Sharing that scene with world_reset_node keeps the lift/fall baselines
         pinned to the same poses the reset teleports to. Required whenever
         episode logging runs against Gazebo: a guessed baseline silently
         mis-scores lift-success and fall termination for every episode.
@@ -1213,20 +1213,28 @@ class LeRobotDeployNode(Node):
             return
 
         import yaml
+        from sobits_sim_worlds.scene import spec as scene_spec
         with open(path, 'r') as f:
             params = (yaml.safe_load(f) or {}).get('/**', {}).get(
                 'ros__parameters', {})
-        scene = params.get('world_reset', {})
-        self._log_world_name = str(scene.get('world_name', self._log_world_name))
+        # The world_reset YAML names its scene file (sobits_sim_worlds config/scenes, ADR 0003).
+        scene_name = str(params.get('world_reset', {}).get('scene') or '')
+        if not scene_name:
+            if scoring_required:
+                raise RuntimeError(
+                    '{} has no world_reset.scene -- cannot derive lift/fall baselines.'.format(
+                        os.path.basename(path)))
+            return
+        scene = scene_spec.load(scene_name)
+        self._log_world_name = scene.world or self._log_world_name
 
         preset_name = str(self.get_parameter('logging.scene_preset').value)
-        preset = scene.get(preset_name, {})
         for name, attr in (
             (self._log_tracked_model, '_log_tracked_z'),
             (self._log_robot_model, '_log_robot_spawn_z'),
         ):
-            pose = (preset.get(name) or {}).get('pose') if name else None
-            if pose is None or 'z' not in pose:
+            pose = scene.model_pose(preset_name, name) if name else None
+            if pose is None:
                 if scoring_required and name:
                     raise RuntimeError(
                         'Model {!r} has no pose.z in scene preset {!r} of {} -- '

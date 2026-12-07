@@ -22,6 +22,7 @@
   <depend>sobits_vla_common</depend>
   <!-- controller:=... bring-up includes the teleop input-driver launch -->
   <exec_depend>sobits_teleop</exec_depend>
+  <exec_depend>sobits_sim_worlds</exec_depend>  <!-- scene.spec: logger baselines from the world_reset scene -->
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
