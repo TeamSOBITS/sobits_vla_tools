@@ -31,9 +31,10 @@
 """
 World reset node: the single owner of scene-reset logic for both deploy and collection.
 
-Reads the scene from ROS parameters (world_reset.*) and teleports every model it lists
--- position and orientation -- via ros_gz SetEntityPose, falling back to the gz CLI.
-Teleports run only when use_sim_time is true. The robot re-pose is published straight
+Reads the scene from ROS parameters (world_reset.*) and places every model it lists
+-- position and orientation -- through sobits_sim_worlds' SceneClient (simulation_interfaces,
+ADR 0002 of sobits_sim_worlds): spawn-or-teleport, and remove = delete (Gazebo) or park
+(Isaac Sim, MuJoCo). Teleports run only when use_sim_time is true. The robot re-pose is published straight
 to the joint controllers from the same scene YAML, so no teleop node is required.
 Advertises ~/reset_world (VlaResetWorld). Blocking work runs on a
 ReentrantCallbackGroup under a MultiThreadedExecutor so the reset never deadlocks
@@ -42,7 +43,9 @@ the executor.
 Parameters are flat because ROS cannot express a list of dicts:
 
   world_reset.world_name       str
-  world_reset.backend          str     'gz' (default) or 'isaac' (simulation_interfaces)
+  world_reset.backend          str     simulator: 'gz' (default; needs ros_gz_sim gzserver,
+                                       sim_minimal gz_server_node:=true), 'isaac' (urdf2usd_ros
+                                       runner) or 'mujoco' (sim_minimal sim_server:=true)
   world_reset.asset_root       str     isaac: dir holding usd/ ('' = SOBITS_SIM_ASSET_ROOT
                                        or sobits_sim_worlds export/)
   world_reset.settle_s         float
@@ -75,7 +78,7 @@ Parameters are flat because ROS cannot express a list of dicts:
 from __future__ import annotations
 
 import math
-from threading import Event, Lock
+from threading import Lock
 import time
 from typing import Any, Dict, Optional
 
@@ -89,9 +92,10 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile
 from sensor_msgs.msg import JointState
 from sobits_interfaces.srv import VlaResetWorld
-from sobits_vla_common import gz_utils
 from sobits_vla_common.param_schema import declare_from_schema, P, read_schema
 from sobits_vla_common.world_reset import POSE_FIELDS, ResetResult, WorldResetter
+from sobits_sim_worlds.sim_control import profiles as sim_profiles
+from sobits_sim_worlds.sim_control.scene_client import SceneClient
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 
@@ -164,23 +168,18 @@ class WorldResetNode(Node):
         self._joint_lock = Lock()
         self._reset_lock = Lock()
         self._last_joint_positions: Optional[Dict[str, float]] = None
-        # Model name -> SDF uri; spawned on first reset, then only teleported.
+        # Model name -> uri; spawned on first reset, then only teleported.
         self._uris: Dict[str, str] = {}
         self._spawned: set = set()
-        self._existing: Optional[set] = None
-        self._spawn_client = None
-        self._remove_client = None
         self._scene = self._load_scene(params)
         self._backend = str(params.backend)
-        self._isaac = None
-        if self._backend == 'isaac':
-            from sobits_vla_common.isaac_scene import default_asset_root, IsaacScene
-            self._isaac = IsaacScene(
-                self, self._cb_group, str(params.asset_root) or default_asset_root(),
-                self._uris, self._wait_future)
-        elif self._backend != 'gz':
-            raise RuntimeError("world_reset.backend must be 'gz' or 'isaac', got {!r}".format(
-                self._backend))
+        if self._backend not in sim_profiles.PROFILES:
+            raise RuntimeError('world_reset.backend must be one of {}, got {!r}'.format(
+                sorted(sim_profiles.PROFILES), self._backend))
+        self._client = SceneClient(self, self._backend, asset_root=str(params.asset_root) or None,
+                                   callback_group=self._cb_group)
+        for name, uri in self._uris.items():  # models a previous run spawned move as objects too
+            self._client.register(name, uri)
         if not self._scene['presets']:
             raise RuntimeError(
                 'No world_reset presets resolved -- pass a scene config to this '
@@ -207,7 +206,6 @@ class WorldResetNode(Node):
                 callback_group=self._cb_group,
             )
 
-        self._set_pose_client = None
         self._reset_srv = self.create_service(
             VlaResetWorld,
             '~/reset_world',
@@ -484,150 +482,26 @@ class WorldResetNode(Node):
                 )
         return randomize
 
-    @staticmethod
-    def _wait_future(future, timeout_s: float) -> bool:
-        """Block a worker thread until an rclpy future resolves (executor spins it)."""
-        done = Event()
-        future.add_done_callback(lambda _f: done.set())
-        return done.wait(timeout=timeout_s)
-
     def _place_entity(
         self, name: str,
         x: float, y: float, z: float,
         qx: float, qy: float, qz: float, qw: float,
     ) -> bool:
-        """Spawn a model with a uri the first time, teleport it afterwards."""
+        """Spawn a model with a uri the first time (teleported if it is already there), teleport afterwards."""
+        pose = (x, y, z, qx, qy, qz, qw)
         uri = self._uris.get(name)
-        if self._isaac is not None:
-            if uri and name not in self._spawned:
-                ok = self._isaac.spawn(name, uri, x, y, z, qx, qy, qz, qw)
-                if ok:
-                    self._spawned.add(name)
-                return ok
-            return self._isaac.set_pose(name, x, y, z, qx, qy, qz, qw)
         if uri and name not in self._spawned:
-            # create replies true even for a taken name (queued async), so ask
-            # the sim once which models exist: a restarted node must not respawn.
-            if self._existing is None:
-                self._existing = set(gz_utils.gz_list_models() or [])
-            if name in self._existing:
+            ok = self._client.spawn(name, uri, pose)
+            if ok:
                 self._spawned.add(name)
-            elif self._spawn_entity(name, uri, x, y, z, qx, qy, qz, qw):
-                self._spawned.add(name)
-                return True
-        ok = self._set_entity_pose(name, x, y, z, qx, qy, qz, qw)
-        if ok and uri:
-            self._spawned.add(name)
-        return ok
+            return ok
+        return self._client.set_pose(name, pose)
 
     def _remove_entity(self, name: str) -> bool:
-        """Delete a spawned model; a no-op for one this sim does not hold."""
-        if self._isaac is not None:
-            # Parked, not deleted (see isaac_scene); the next draw teleports it back.
-            return self._isaac.park(name)
-        if self._existing is None:
-            self._existing = set(gz_utils.gz_list_models() or [])
-        if name not in self._spawned and name not in self._existing:
-            return True
+        """Take an unused model out of the scene (deleted in Gazebo, parked in Isaac Sim / MuJoCo); a no-op
+        for one the sim does not hold. The next draw spawns or teleports it back."""
         self._spawned.discard(name)
-        self._existing.discard(name)
-        try:
-            from ros_gz_interfaces.msg import Entity
-            from ros_gz_interfaces.srv import DeleteEntity
-
-            if self._remove_client is None:
-                self._remove_client = self.create_client(
-                    DeleteEntity,
-                    '/world/{}/remove'.format(self._world_name),
-                    callback_group=self._cb_group,
-                )
-            if self._remove_client.wait_for_service(timeout_sec=1.0):
-                req = DeleteEntity.Request()
-                req.entity = Entity(name=name, type=Entity.MODEL)
-                fut = self._remove_client.call_async(req)
-                if self._wait_future(fut, timeout_s=3.0) and fut.result() is not None:
-                    return bool(fut.result().success)
-        except ImportError:
-            pass
-        return gz_utils.gz_remove_model(self._world_name, name)
-
-    def _spawn_entity(
-        self, name: str, uri: str,
-        x: float, y: float, z: float,
-        qx: float, qy: float, qz: float, qw: float,
-    ) -> bool:
-        """Spawn via the bridged /world/<world>/create, else the gz CLI."""
-        try:
-            from ros_gz_interfaces.srv import SpawnEntity
-
-            if self._spawn_client is None:
-                self._spawn_client = self.create_client(
-                    SpawnEntity,
-                    '/world/{}/create'.format(self._world_name),
-                    callback_group=self._cb_group,
-                )
-            if self._spawn_client.wait_for_service(timeout_sec=1.0):
-                req = SpawnEntity.Request()
-                req.entity_factory.name = name
-                req.entity_factory.sdf_filename = uri
-                req.entity_factory.allow_renaming = False
-                p = req.entity_factory.pose
-                p.position.x, p.position.y, p.position.z = float(x), float(y), float(z)
-                o = p.orientation
-                o.x, o.y, o.z, o.w = float(qx), float(qy), float(qz), float(qw)
-                fut = self._spawn_client.call_async(req)
-                if self._wait_future(fut, timeout_s=10.0) and fut.result() is not None:
-                    return bool(fut.result().success)
-                self.get_logger().warning(
-                    'SpawnEntity call timed out — falling back to gz CLI.'
-                )
-        except ImportError:
-            pass
-        return gz_utils.gz_spawn_model(
-            self._world_name, name, uri, x, y, z, qx, qy, qz, qw
-        )
-
-    def _set_entity_pose(
-        self, name: str,
-        x: float, y: float, z: float,
-        qx: float, qy: float, qz: float, qw: float,
-    ) -> bool:
-        """
-        Teleport a Gazebo entity.
-
-        Prefers the bridged ros_gz SetEntityPose service
-        (/world/<world>/set_pose); falls back to the `gz service` CLI when
-        the bridge does not expose it.
-        """
-        try:
-            from ros_gz_interfaces.msg import Entity
-            from ros_gz_interfaces.srv import SetEntityPose
-
-            if self._set_pose_client is None:
-                self._set_pose_client = self.create_client(
-                    SetEntityPose,
-                    '/world/{}/set_pose'.format(self._world_name),
-                    callback_group=self._cb_group,
-                )
-            if self._set_pose_client.wait_for_service(timeout_sec=1.0):
-                req = SetEntityPose.Request()
-                req.entity = Entity(name=name, type=Entity.MODEL)
-                req.pose.position.x = float(x)
-                req.pose.position.y = float(y)
-                req.pose.position.z = float(z)
-                req.pose.orientation.x = float(qx)
-                req.pose.orientation.y = float(qy)
-                req.pose.orientation.z = float(qz)
-                req.pose.orientation.w = float(qw)
-                fut = self._set_pose_client.call_async(req)
-                if self._wait_future(fut, timeout_s=3.0) and fut.result() is not None:
-                    return bool(fut.result().success)
-                self.get_logger().warning(
-                    'SetEntityPose service call timed out — falling back to gz CLI.'
-                )
-        except ImportError:
-            pass
-        return gz_utils.gz_set_pose(self._world_name, name, x, y, z, qx, qy, qz, qw)
+        return self._client.remove(name)
 
     def _on_reset_world(
         self,
