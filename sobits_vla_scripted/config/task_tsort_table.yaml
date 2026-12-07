@@ -150,5 +150,5 @@ budgets: {carry: 20.0, release_move: 8.0, release: 2.0, withdraw: 3.0, settle: 6
   approach: 4.0, grasp: 3.0, lift: 3.0, retreat: 8.0, hold: 3.0}
 score: {min_lift: 0.04, max_tcp_dist: 0.08, hold_time: 0.3, max_tilt_before_grasp_deg: 20.0, max_shift_before_grasp: 0.05,
   obstacle_tol: 0.005, slip_drift_mm: 10.0, slip_tilt_deg: 10.0}
-recording: {task_name: Put the tomato can in the right container, collection_node: /sobit_home/vla_rosbag_collection,
+recording: {task_name: Put the tomato can in the right container,
   mirror_prefix: scripted_cmd, mirror_rate_hz: 30.0, pre_roll_s: 0.5, tail_after_withdraw_s: 1.5, cmd_vel_heartbeat_hz: 10.0}

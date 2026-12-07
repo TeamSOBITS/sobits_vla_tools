@@ -1,0 +1,36 @@
+# Collection config for scripted SOBIT LIGHT episodes (sobits_vla_scripted run_pick --record).
+# As the SOBIT HOME scripted config: CommandMirror topics and the ground-truth base pose are
+# recorded as additional topics. Cameras: head + hand colour (base cameras and depth are off in
+# robot_overrides_sobit_light.yaml).
+/**:
+  ros__parameters:
+    robot_descriptor_id: "sobit_light"
+
+    user_info:
+      name: "Keith Valentin"
+      location: "Soka University, Japan"
+      email: "kvalentincardenas@hotmail.com"
+
+    rosbag_config:
+      record_directory: ""
+      min_episode_duration: 5.0
+      max_episode_duration: 0.0
+      timestamp_jump_threshold: 1.0
+      min_disk_space_mb: 2048
+      expected_sensor_fps: 10
+      additional_topics:
+        - /tf
+        - /tf_static
+        - /sobit_light/scripted_cmd/head_position_controller/joint_trajectory
+        - /sobit_light/scripted_cmd/arm_position_controller/joint_trajectory
+        - /sobit_light/scripted_cmd/hand_position_controller/joint_trajectory
+        - /sobit_light/isaac/ground_truth
+      additional_services:
+        - ""
+      additional_actions:
+        - ""
+      conversion_format: "mcap"
+      compression_mode: "none"
+      compression_format: "zstd"
+      rmw_serialization_format: "cdr"
+      world_reset_service: "world_reset_node/reset_world"

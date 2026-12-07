@@ -204,7 +204,6 @@ score:
 
 recording:                            # run_pick --record (sobits_vla_rosbag_collection)
   task_name: "Throw the tomato can into the trash bin"
-  collection_node: /sobit_home/vla_rosbag_collection
   mirror_prefix: scripted_cmd         # CommandMirror topics (converter action source)
   mirror_rate_hz: 30.0
   pre_roll_s: 0.5                     # [s] in the bag: RECORD -> first motion (drive pre-planned)

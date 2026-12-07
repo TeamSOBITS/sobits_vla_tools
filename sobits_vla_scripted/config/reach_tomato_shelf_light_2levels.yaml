@@ -1,0 +1,15 @@
+# SOBIT LIGHT, the two lowest boards of the rcw26 shelf: the bottom board (top z 0.093) and the board
+# above it (top z 0.4331), same x/y cells on both (x -4.075..-3.299, front edge y 0.454), so cells
+# are drawn 50/50 per level. Bottom level (2026-12-01, MuJoCo trials): the base stops 0.54-0.56 m
+# from the can (arm near full reach), so only the front of the compartment (can centre y >= 0.32,
+# at most 0.13 m behind the board edge) is reachable; deeper cans had no grasp IK.
+complete: true
+cells:
+- {level: 0.4331, x: [-3.95, -3.80], y: [0.26, 0.40], group: arm}
+- {level: 0.4331, x: [-3.80, -3.65], y: [0.26, 0.40], group: arm}
+- {level: 0.4331, x: [-3.65, -3.50], y: [0.26, 0.40], group: arm}
+- {level: 0.4331, x: [-3.50, -3.42], y: [0.26, 0.40], group: arm}
+- {level: 0.093, x: [-3.95, -3.80], y: [0.32, 0.40], group: arm}
+- {level: 0.093, x: [-3.80, -3.65], y: [0.32, 0.40], group: arm}
+- {level: 0.093, x: [-3.65, -3.50], y: [0.32, 0.40], group: arm}
+- {level: 0.093, x: [-3.50, -3.42], y: [0.32, 0.40], group: arm}

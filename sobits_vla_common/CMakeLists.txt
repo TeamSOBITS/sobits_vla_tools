@@ -65,6 +65,7 @@ install(DIRECTORY config
 install(PROGRAMS
   scripts/world_reset_node
   scripts/recompute_quantile_stats
+  scripts/mujoco_sim_interfaces
   DESTINATION lib/${PROJECT_NAME}
 )
 

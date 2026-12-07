@@ -1,0 +1,10 @@
+# Overlay on task_tomato_s7.yaml,task_tomato_s7_light.yaml,task_tomato_s7_light_2levels.yaml: the
+# can is placed on the bottom board only (dataset sobit_light_sim-pnp_tomato_trash_bottom).
+randomize:
+  object:
+    cells_file: reach_tomato_shelf_light_bottom.yaml
+
+budgets:
+  # The base-goal search takes ~14 s on a cell's first visit (cached after): 40 s cut one
+  # Isaac gate episode at 40.6 s.
+  drive: 60.0

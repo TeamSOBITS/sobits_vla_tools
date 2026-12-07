@@ -84,7 +84,7 @@ class CommandMirror:
 class RecorderClient:
     """Task / RECORD / SAVE / DELETE through the collection node; status kept from its feed."""
 
-    def __init__(self, sn, node_path: str = '/sobit_home/vla_rosbag_collection') -> None:
+    def __init__(self, sn, node_path: str) -> None:
         self.sn = sn
         n = sn.node
         self._cmd = n.create_client(VlaCommand, node_path + '/command', callback_group=sn.cb)

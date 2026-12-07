@@ -220,6 +220,9 @@ class PickPlaceTask:
         self.tcp = robot_cfg['arm']['tcp_link']
         self.obj = task_cfg['object']['name']
         self.T_pw = np.eye(4)
+        # T_pw the planning-scene obstacles were last placed with: the validity monitor uses it,
+        # so a sample taken while refresh_obstacles() re-places them is not off by the odom drift.
+        self.T_pw_scene = np.eye(4)
         self.on_grasp: Optional[Callable[[], None]] = None
         self.on_release: Optional[Callable[[], None]] = None
         self.on_landed: Optional[Callable[[], None]] = None
@@ -251,9 +254,9 @@ class PickPlaceTask:
         T = self.robot_pose()
         return float(T[0, 3]), float(T[1, 3]), yaw_of(T)
 
-    def plan_base(self, T_world_base: np.ndarray) -> tuple:
-        """(x, y, yaw) of a world base pose in the planning frame."""
-        T = self.T_pw @ T_world_base
+    def plan_base(self, T_world_base: np.ndarray, scene: bool = False) -> tuple:
+        """(x, y, yaw) of a world base pose in the planning frame (scene: as obstacles sit)."""
+        T = (self.T_pw_scene if scene else self.T_pw) @ T_world_base
         return float(T[0, 3]), float(T[1, 3]), yaw_of(T)
 
     def base_goal(self, T_obj: np.ndarray, offset=None, spec: Optional[dict] = None,
@@ -355,6 +358,45 @@ class PickPlaceTask:
             self._centers[name] = (np.asarray(lo[:2]) + np.asarray(hi[:2])) / 2.0
         return self._centers[name]
 
+    def off_limits(self, sol: Dict[str, float], group: str) -> bool:
+        """
+        No full-turn group joint (range >= 2 pi) within arm.ik_limit_margin of its limit.
+
+        KDL also returns flipped wrists (SOBIT LIGHT: forearm roll at +-pi) that reach the same
+        pose but leave no room for the Cartesian lift after it. Joints with a shorter range sit
+        near their limits in normal reaches (SOBIT LIGHT shoulder pitch). No margin: True.
+        arm.ik_joint_max bounds single joints outright (SOBIT LIGHT forearm roll |q| <= 2).
+        """
+        jmax = self.rc['arm'].get('ik_joint_max') or {}
+        if any(abs(sol[j]) > float(v) for j, v in jmax.items() if j in sol):
+            return False            # arm.ik_joint_max {joint: |q| bound}: the flipped branch
+        m = float(self.rc['arm'].get('ik_limit_margin', 0.0))
+        if m <= 0.0:
+            return True
+        for j in self._group_joints(group):
+            lim = self.mc.urdf.limits.get(j)
+            if lim and j in sol and lim[1] - lim[0] >= 2 * math.pi - 1e-3 and \
+                    not lim[0] + m <= sol[j] <= lim[1] - m:
+                return False
+        return True
+
+    @staticmethod
+    def base_back(T_base: np.ndarray, dist: float) -> np.ndarray:
+        """Base pose dist behind T_base along its own x (heading kept)."""
+        return T_base @ make_T((-float(dist), 0.0, 0.0))
+
+    def retreat_base(self, dist: float) -> dict:
+        """Back the base straight out by dist (arm and grip held); re-place the obstacles."""
+        if self.driver is None:
+            raise PhaseFailure('other', 'grasp.retreat_by_base without a base driver')
+        res = self.driver.drive_to(self.base_back(self.robot_pose(), dist),
+                                   self.tc['grasp'].get('retreat_drive_tol'))
+        info = {k: res[k] for k in ('ok', 'err_xy', 'err_yaw_deg', 'drive_s')}
+        info.update(self.refresh_obstacles())
+        if not res['ok']:
+            raise PhaseFailure('timeout', 'base retreat did not converge: {}'.format(res))
+        return info
+
     def retreat_dist(self, v: 'GraspVariant', T_lifted: np.ndarray) -> float:
         """
         grasp.retreat, or longer: until the TCP is outside the support's bounds box along the
@@ -416,6 +458,27 @@ class PickPlaceTask:
             self._self_free[key] = res is not None and not any(
                 c.body_type_1 == robot and c.body_type_2 == robot for c in res.contacts)
         return self._self_free[key]
+
+    def posture_ik(self, group: str, T: np.ndarray, seed: Dict[str, float], timeout: float,
+                   base=None) -> Optional[Dict[str, float]]:
+        """
+        IK outside the flipped branch (off_limits): the given seed, then the start posture.
+
+        From a low grasp KDL seeded with the measured joints finds only the flipped wrist for
+        the carry pose (SOBIT LIGHT bottom board); the folded start posture seeds the normal one.
+        """
+        lj = self.rc['arm'].get('lift', {}).get('joint')
+        posture = {}
+        for ctrl, vals in self.rc.get('start_posture', {}).items():
+            names = self.rc.get('controllers', {}).get(ctrl, {}).get('joints', [])
+            posture.update({n: q for n, q in zip(names, vals)
+                            if n in self._group_joints(group) and n != lj})
+        for s in (seed, dict(seed or {}, **posture)):
+            sol = self.mc.compute_ik(group, self.tcp, self.stamped(T), seed=s or None,
+                                     avoid_collisions=True, timeout_s=timeout, base=base)
+            if sol is not None and self.off_limits(sol, group):
+                return sol
+        return None
 
     def ik_configs(self, z_tcp: float, seed: Optional[Dict[str, float]] = None) -> List[tuple]:
         """
@@ -526,6 +589,7 @@ class PickPlaceTask:
         T_c[:3, 3] = self.object_center(T_obj)
         if not self.ps.add_cylinder(self.obj, s['height'], s['radius'], self.to_plan(T_c)):
             raise PhaseFailure('other', 'planning scene: adding object failed')
+        self.T_pw_scene = self.T_pw.copy()
         return poses
 
     def add_world_boxes(self, name: str, geo: dict) -> None:
@@ -624,10 +688,13 @@ class PickPlaceTask:
                           and v.roll == roll0) else 1, self.variant_cost(v)) for v in vs]
             vs = [v for _, v in sorted(zip(key, vs), key=lambda kv: kv[0])]
             n_pre = sum(1 for k in key if k[0] == 0)
+            # search_prefilter_fallback: past the prefilter, try the rest (e.g. tilted grasps).
+            fallback = bool(g.get('search_prefilter_fallback', False))
             for k, v in enumerate(vs):
                 if pre_az and k == n_pre and not found:
                     rj['prefilter'] = rj.get('prefilter', 0) + 1
-                    break
+                    if not fallback:
+                        break
                 if collect and len(found) >= collect:
                     break                   # enough solutions to choose from
                 sol = self.mc.compute_ik(group, self.tcp, self.stamped(v.pregrasp_T),
@@ -636,6 +703,13 @@ class PickPlaceTask:
                 if sol is None:
                     rj['pregrasp_ik'] = rj.get('pregrasp_ik', 0) + 1
                     continue
+                if not self.off_limits(sol, group):
+                    rj['ik_at_limit'] = rj.get('ik_at_limit', 0) + 1
+                    # grasp.search.posture_retry: once more from the start posture (normal branch).
+                    sol = (self.posture_ik(group, v.pregrasp_T, {}, timeout, base=pb)
+                           if g.get('search', {}).get('posture_retry') else None)
+                    if sol is None:
+                        continue
                 names = [n for n in sol if n in self._group_joints(group)]
                 v.group, v.extra = group, dict(extra)
                 v.pre_joints = {n: sol[n] for n in names}
@@ -739,6 +813,23 @@ class PickPlaceTask:
                 break                       # blocked early: more tries will not help
         return best
 
+    def path_in_bounds(self, res) -> bool:
+        """Check that every planned point is within arm.ik_joint_max (RRT can swing past it)."""
+        jmax = self.rc['arm'].get('ik_joint_max') or {}
+        if not jmax or res is None or not res.ok or res.trajectory is None:
+            return True
+        jt = res.trajectory.joint_trajectory
+        idx = [(jt.joint_names.index(j), float(v)) for j, v in jmax.items() if j in jt.joint_names]
+        return all(abs(p.positions[i]) <= v for p in jt.points for i, v in idx)
+
+    def _bounded(self, res):
+        """Mark a plan whose path leaves arm.ik_joint_max as failed (a retry re-plans)."""
+        if not self.path_in_bounds(res):
+            res.ok = False
+            res.error = 'path leaves arm.ik_joint_max'
+            self.rejects['path_bounds'] = self.rejects.get('path_bounds', 0) + 1
+        return res
+
     def _joint_plan(self, group: str, goal: Dict[str, float], start=None, good_s: float = 1e9):
         """
         plan_joints up to moveit.joint_tries times (RRT paths vary): as _cart, fastest wins.
@@ -754,11 +845,10 @@ class PickPlaceTask:
         good_s = min(good_s, max_s)
         best = None
         for _ in range(tries):
-            res = self.mc.plan_joints(group, goal, start=start, pipeline=m['pipeline'],
-                                      planner=m['planner'], vel=m['velocity_scaling'],
-                                      acc=m['acceleration_scaling'],
-                                      planning_time=m['planning_time'],
-                                      attempts=m['planning_attempts'])
+            res = self._bounded(self.mc.plan_joints(
+                group, goal, start=start, pipeline=m['pipeline'], planner=m['planner'],
+                vel=m['velocity_scaling'], acc=m['acceleration_scaling'],
+                planning_time=m['planning_time'], attempts=m['planning_attempts']))
             if best is None or (res.ok and (not best.ok or res.duration < best.duration)):
                 best = res
             if res.ok and (res.duration <= good_s or tries <= 1):
@@ -820,9 +910,20 @@ class PickPlaceTask:
             limit = float(self.tc.get('budgets', {}).get('retreat', 1e9)) - float(
                 g.get('retreat_margin_s', 0.0)) - (
                 float(g.get('search_slack_s', 0.0)) if base is not None else 0.0)
-            res = self._exec_cartesian(v.group, back, state(lifted), limit, search=base is not None)
-            v.retreat_fraction, v.retreat_s = round(res.fraction, 3), round(res.duration, 3)
-            if not res.ok:
+            base_T = base if base is not None else self.robot_pose()
+            if g.get('retreat_by_base', False):
+                # The base backs out (arm still): the carry move is checked from there.
+                base_T = self.base_back(base_T, v.retreat_m)
+                pb = self.plan_base(base_T)
+                back = make_T(lifted_T[:3, 3] + base_T[:3, 3] - (
+                    base if base is not None else self.robot_pose())[:3, 3], lifted_T[:3, :3])
+                v.retreat_s = round(v.retreat_m / (0.5 * float(self.rc['base']['max_lin'])), 3)
+                v.retreat_fraction, res = 1.0, None
+            else:
+                res = self._exec_cartesian(v.group, back, state(lifted), limit,
+                                           search=base is not None)
+                v.retreat_fraction, v.retreat_s = round(res.fraction, 3), round(res.duration, 3)
+            if res is not None and not res.ok:
                 self.last_retreat_fail = {'fraction': v.retreat_fraction, 'error': res.error,
                                           'retreat_m': v.retreat_m,
                                           'back_xyz': [round(float(x), 3) for x in back[:3, 3]]}
@@ -840,11 +941,11 @@ class PickPlaceTask:
                                                        c.depth) for c in r.contacts})[:6]]
                             break
                 return 'retreat'
-            jt = res.trajectory.joint_trajectory
-            back_j = dict(lifted, **dict(zip(jt.joint_names, jt.points[-1].positions)))
+            back_j = dict(lifted) if res is None else dict(lifted, **dict(zip(
+                res.trajectory.joint_trajectory.joint_names,
+                res.trajectory.joint_trajectory.points[-1].positions)))
             if not g.get('check_carry', False) or 'carry' not in self.tc:
                 return None
-            base_T = base if base is not None else self.robot_pose()
             carry_T = make_T((base_T @ np.array([*self.tc['carry']['tcp_in_base'], 1.0]))[:3],
                              back[:3, :3])
             res = self._exec_cartesian(v.group, carry_T, state(back_j), limit - v.retreat_s,
@@ -854,13 +955,12 @@ class PickPlaceTask:
                 # As move_to_carry: joint space over the lift candidates (body moved first).
                 res, carry_s = None, None
                 for gr, gseed, extra in self.ik_configs(float(carry_T[2, 3]), back_j):
-                    sol = self.mc.compute_ik(gr, self.tcp, self.stamped(carry_T), seed=gseed,
-                                             avoid_collisions=True, timeout_s=0.1, base=pb)
+                    sol = self.posture_ik(gr, carry_T, gseed, 0.1, base=pb)
                     if sol is None:
                         continue
                     goal = {n: sol[n] for n in sol if n in self._group_joints(gr)}
                     travel = sum(abs(extra[j] - back_j.get(j, extra[j])) for j in extra) / float(
-                        self.rc['controllers']['body'].get('speed', 0.3))
+                        self.rc['controllers']['body'].get('speed', 0.3)) if extra else 0.0
                     res = self._joint_plan(gr, goal, state(dict(back_j, **extra)),
                                            limit - v.retreat_s - travel)
                     if res.ok:
@@ -1032,9 +1132,7 @@ class PickPlaceTask:
                 for gr, gseed, extra in self.ik_configs(float(T[2, 3]), self.mc.joints()):
                     if extra.get(lj, cur) < cur - 0.01:
                         continue
-                    sol = self.mc.compute_ik(gr, self.tcp, self.stamped(T), seed=gseed,
-                                             avoid_collisions=True,
-                                             timeout_s=float(m.get('retry_ik_timeout', 0.2)))
+                    sol = self.posture_ik(gr, T, gseed, float(m.get('retry_ik_timeout', 0.2)))
                     if sol is not None:
                         group = gr
                         break
@@ -1087,7 +1185,7 @@ class PickPlaceTask:
             vm = ValidityMonitor(self.sn, self.mc,
                                  self.tc.get('validity_group', self.rc['arm']['groups'][0]['name']),
                                  [o['name'] for o in self.tc.get('obstacles', [])],
-                                 base_fn=lambda: self.plan_base(self.robot_pose()),
+                                 base_fn=lambda: self.plan_base(self.robot_pose(), scene=True),
                                  padding=float(self.rc['arm'].get('link_padding', 0.0)),
                                  trace_fn=self._world_base if os.environ.get(
                                      'SCRIPTED_VALIDITY_TRACE') else None)
@@ -1136,10 +1234,10 @@ class PickPlaceTask:
                         rec['recheck_after_lift_move'] = 'ok'
                     out['variant'] = v.describe()
                     for k in range(int(m.get('planning_retries', 1))):
-                        res = self.mc.plan_joints(
+                        res = self._bounded(self.mc.plan_joints(
                             v.group, v.pre_joints, pipeline=m['pipeline'], planner=m['planner'],
                             vel=m['velocity_scaling'], acc=m['acceleration_scaling'],
-                            planning_time=m['planning_time'], attempts=m['planning_attempts'])
+                            planning_time=m['planning_time'], attempts=m['planning_attempts']))
                         rec['plan_tries'] = k + 1
                         if res.ok:
                             break
@@ -1207,11 +1305,14 @@ class PickPlaceTask:
                 elif phase == 'retreat':
                     T = v.grasp_T @ _up(g['lift'], v.grasp_T)
                     rec['retreat_m'] = round(self.retreat_dist(v, T), 3)
-                    back = make_T(T[:3, 3] - _horizontal(v.approach) * rec['retreat_m'],
-                                  T[:3, :3])
-                    # Straight out of the shelf first, then to the carry pose: two checked paths.
-                    self._cartesian(rec, v.group, [back], 'retreat', 'lift_error',
-                                    good_s=getattr(v, 'retreat_s', 1e9) + 0.3)
+                    if g.get('retreat_by_base', False):
+                        rec['retreat_by_base'] = self.retreat_base(rec['retreat_m'])
+                    else:
+                        back = make_T(T[:3, 3] - _horizontal(v.approach) * rec['retreat_m'],
+                                      T[:3, :3])
+                        # Straight out of the shelf, then to the carry pose: two checked paths.
+                        self._cartesian(rec, v.group, [back], 'retreat', 'lift_error',
+                                        good_s=getattr(v, 'retreat_s', 1e9) + 0.3)
                     if 'carry' in self.tc:
                         sub_rec = rec.setdefault('to_carry', {})
                         # Carry pose, then carry.alternatives (offsets in the base frame).
@@ -1468,8 +1569,8 @@ class PickPlaceTask:
     def head_free(self, pan: float, tilt: float) -> bool:
         """No contact of a head link with the robot at this head pose (cached on a grid)."""
         # The head rides on the lift, the body below it does not: the result depends on the lift too.
-        lj = self.rc['arm']['lift']['joint']
-        key = (round(pan, 2), round(tilt, 2), round(self.mc.joints([lj])[lj], 2))
+        lj = self.rc['arm'].get('lift', {}).get('joint')
+        key = (round(pan, 2), round(tilt, 2), round(self.mc.joints([lj])[lj], 2) if lj else 0.0)
         if key not in self._head_free:
             joints = self.rc['controllers']['head']['joints']
             res = self.mc.check_validity('', self.mc.current_state(dict(zip(joints, key[:2]))))
@@ -1527,6 +1628,7 @@ class PickPlaceTask:
                 lo, hi = self.sim.get_bounds(name)
                 pad = float(geo.get('padding', 0.0))
                 self.ps.add_box(name, hi - lo + 2 * pad, self.to_plan(make_T((lo + hi) / 2.0)))
+        self.T_pw_scene = self.T_pw.copy()
         d = self.T_pw @ inv(old)
         return {'odom_drift_xy': round(float(np.linalg.norm(d[:2, 3])), 4),
                 'odom_drift_yaw_deg': round(math.degrees(yaw_of(d)), 3)}
@@ -1579,7 +1681,7 @@ class PickPlaceTask:
             for v in self.variants(T_tgt, self.robot_pose() if base is None else base, rel):
                 sol = self.mc.compute_ik(group, self.tcp, self.stamped(v.grasp_T), seed=gseed,
                                          avoid_collisions=True, timeout_s=timeout, base=pb)
-                if sol is None:
+                if sol is None or not self.off_limits(sol, group):
                     continue
                 names = [n for n in sol if n in self._group_joints(group)]
                 v.group, v.pre_joints, v.extra = group, {n: sol[n] for n in names}, dict(extra)

@@ -1,0 +1,41 @@
+# Overlay on task_tomato_s7.yaml,task_tomato_s7_light.yaml: the can is placed on the bottom board
+# (top z 0.093) as well as the board above it, 50/50. The bottom level needs the can farther ahead
+# (level grasps found from 0.54-0.56 m in the MuJoCo trials): those base goals come after the
+# existing ones, so the upper level plans as before.
+randomize:
+  object:
+    cells_file: reach_tomato_shelf_light_2levels.yaml
+
+base_approach:
+  alternatives:
+    - [0.46, 0.03]
+    - [0.46, -0.03]
+    - [0.44, 0.0]
+    - [0.48, 0.0]
+    - [0.44, 0.03]
+    - [0.44, -0.03]
+    - [0.48, 0.03]
+    - [0.48, -0.03]
+    - [0.50, 0.0]
+    - [0.52, 0.0]
+    - [0.50, 0.03]
+    - [0.50, -0.03]
+    - [0.54, 0.0]
+    - [0.56, 0.0]
+    - [0.54, 0.03]
+    - [0.54, -0.03]
+    - [0.56, 0.03]
+    - [0.56, -0.03]
+    - [0.58, 0.0]
+
+grasp:
+  search:
+    # The bottom level needs the TCP pitched down (pregrasp 7 cm back along the approach at TCP
+    # z 0.16 is reachable only from about 30 deg); appended, so the upper level keeps its order.
+    tilt_deg: [0, 10, -10, 20, 30, 40]
+    # A flipped-wrist pregrasp IK (forearm roll beyond arm.ik_joint_max) is retried once from the
+    # start posture: from the bottom board KDL seeded with the current joints often flips.
+    posture_retry: true
+  # The base-goal search tries only level grasps first; at the bottom level none exist, so it
+  # goes on to the tilted ones instead of rejecting the goal.
+  search_prefilter_fallback: true

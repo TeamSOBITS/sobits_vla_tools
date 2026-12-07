@@ -26,10 +26,12 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 """
-Simulator-agnostic ground-truth scene access, with an Isaac Sim backend.
+Simulator-agnostic ground-truth scene access over simulation_interfaces.
 
-Entities are addressed by a logical name from the config; each backend maps it to
-its own identifiers. A Gazebo backend only has to implement SimScene.
+Entities are addressed by a logical name from the config; each backend maps it to its own
+identifiers. One client serves Isaac Sim (isaacsim.ros2.sim_control), Gazebo (ros_gz_sim
+gzserver) and MuJoCo (sobits_vla_common mujoco_sim_interfaces). What a simulator cannot answer
+(Gazebo has no bounds service, MuJoCo no static-body poses) comes from sim.static.
 
 Isaac: any state/bounds query of a prim inside a robot articulation makes Isaac re-parse
 the robot and kills its ros2_control physics view, so such paths are refused (guard).
@@ -43,7 +45,7 @@ from typing import Dict, Optional, Sequence, Tuple
 import numpy as np
 
 from .ros_util import call_service
-from .transforms import make_T, mat_to_quat
+from .transforms import make_T, mat_to_quat, rpy_to_mat
 
 # Off-arena parking slots; deleting a physics prim while playing breaks Isaac's views.
 PARK_XYZ, PARK_STEP = (20.0, 20.0, 0.05), 0.3
@@ -87,22 +89,31 @@ class SimScene(abc.ABC):
         return self.set_pose(name, make_T((x + slot * PARK_STEP, y, z)))
 
 
-class IsaacSimScene(SimScene):
+class SimInterfacesScene(SimScene):
     """
-    Isaac Sim 6.1 over simulation_interfaces (global services).
+    A simulator over simulation_interfaces (global services).
 
-    Config per entity: path (prim of the model), body (rigid-body prim that moves;
-    defaults to path) and uri (USD file, only needed to spawn).
+    Config per entity: path (the model), body (the body that moves; defaults to path) and
+    uri (only needed to spawn). static {name: {pose: [x y z roll pitch yaw], bounds:
+    [[min], [max]]}} answers for fixed entities; local_bounds (box in the entity frame) gives the
+    world box of a movable entity from its live pose. gz_set_pose (Gazebo world set_pose service):
+    poses are set there instead, since gzserver's set_entity_state leaves a velocity command on
+    the model that makes the wheels slip afterwards. pause_teleport: pause around robot teleports
+    (Isaac: the only teleport that keeps the articulation intact).
     """
 
     def __init__(self, sn, entities: Dict[str, dict], service_ns: str = '',
-                 guard_prefixes: Sequence[str] = (), teleport_only: Sequence[str] = ()) -> None:
+                 guard_prefixes: Sequence[str] = (), teleport_only: Sequence[str] = (),
+                 static: Optional[Dict[str, dict]] = None, pause_teleport: bool = True,
+                 gz_set_pose: str = '') -> None:
         from simulation_interfaces.srv import (GetEntities, GetEntityBounds, GetEntityState,
                                                SetEntityState, SetSimulationState, SpawnEntity)
         self.node = sn.node
         self.entities = entities
         self.guard = tuple(guard_prefixes)
         self.teleport_only = set(teleport_only)
+        self.static = dict(static or {})
+        self.pause_teleport = pause_teleport
         ns = service_ns.rstrip('/')
         mk = self.node.create_client
         self._get = mk(GetEntityState, ns + '/get_entity_state', callback_group=sn.cb)
@@ -112,6 +123,10 @@ class IsaacSimScene(SimScene):
         self._list = mk(GetEntities, ns + '/get_entities', callback_group=sn.cb)
         self._sim_state = mk(SetSimulationState, ns + '/set_simulation_state',
                              callback_group=sn.cb)
+        self._gz_pose = None
+        if gz_set_pose:
+            from ros_gz_interfaces.srv import SetEntityPose
+            self._gz_pose = mk(SetEntityPose, gz_set_pose, callback_group=sn.cb)
 
     def _check(self, path: str, teleport: bool = False) -> None:
         """Refuse articulation-internal prims (only the paused teleport paths are allowed)."""
@@ -137,6 +152,9 @@ class IsaacSimScene(SimScene):
         return res.state
 
     def get_pose(self, name: str) -> Optional[np.ndarray]:
+        if 'pose' in self.static.get(name, {}):
+            x, y, z, r, p, yw = self.static[name]['pose']
+            return make_T((x, y, z), rpy_to_mat(r, p, yw))
         st = self._state(name)
         if st is None:
             return None
@@ -151,6 +169,18 @@ class IsaacSimScene(SimScene):
         return np.array([lin.x, lin.y, lin.z]), np.array([ang.x, ang.y, ang.z])
 
     def get_bounds(self, name: str):
+        if 'bounds' in self.static.get(name, {}):
+            lo, hi = self.static[name]['bounds']
+            return np.array(lo, dtype=float), np.array(hi, dtype=float)
+        if 'local_bounds' in self.static.get(name, {}):
+            T = self.get_pose(name)
+            if T is None:
+                return None
+            lo, hi = (np.array(v, dtype=float) for v in self.static[name]['local_bounds'])
+            corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                                for z in (lo[2], hi[2])])
+            w = corners @ T[:3, :3].T + T[:3, 3]
+            return w.min(axis=0), w.max(axis=0)
         from simulation_interfaces.msg import Bounds, Result
         from simulation_interfaces.srv import GetEntityBounds
         self._check(self._path(name))
@@ -166,6 +196,8 @@ class IsaacSimScene(SimScene):
         from simulation_interfaces.msg import Result
         from simulation_interfaces.srv import SetEntityState
         self._check(self._body(name), _teleport)
+        if self._gz_pose is not None:
+            return self._set_pose_gz(self._body(name), T)
         req = SetEntityState.Request(entity=self._body(name))
         req.state.header.frame_id = 'world'
         p, o = req.state.pose.position, req.state.pose.orientation
@@ -175,6 +207,19 @@ class IsaacSimScene(SimScene):
         if res is None or res.result.result != Result.RESULT_OK:
             msg = 'no response' if res is None else res.result.error_message
             self.node.get_logger().error('set_entity_state {}: {}'.format(req.entity, msg))
+            return False
+        return True
+
+    def _set_pose_gz(self, entity: str, T: np.ndarray) -> bool:
+        from ros_gz_interfaces.msg import Entity
+        from ros_gz_interfaces.srv import SetEntityPose
+        req = SetEntityPose.Request(entity=Entity(name=entity, type=Entity.MODEL))
+        p, o = req.pose.position, req.pose.orientation
+        p.x, p.y, p.z = (float(v) for v in T[:3, 3])
+        o.x, o.y, o.z, o.w = mat_to_quat(T[:3, :3])
+        res = call_service(self.node, self._gz_pose, req, 5.0)
+        if res is None or not res.success:
+            self.node.get_logger().error('gz set_pose {} failed'.format(entity))
             return False
         return True
 
@@ -188,6 +233,8 @@ class IsaacSimScene(SimScene):
 
     def teleport_paused(self, name: str, T: np.ndarray) -> bool:
         """Pause, set the pose, play; the only teleport that keeps a robot articulation intact."""
+        if not self.pause_teleport:
+            return self.set_pose(name, T, _teleport=True)
         if not self.set_playing(False):
             return False
         try:
@@ -197,6 +244,8 @@ class IsaacSimScene(SimScene):
 
     def exists(self, name: str) -> bool:
         from simulation_interfaces.srv import GetEntities
+        if name in self.static:
+            return True
         res = call_service(self.node, self._list, GetEntities.Request(), 5.0)
         return res is not None and self._path(name) in res.entities
 
@@ -221,10 +270,19 @@ class IsaacSimScene(SimScene):
         return True
 
 
+IsaacSimScene = SimInterfacesScene        # name before the Gazebo / MuJoCo backends
+
+# backend -> pause around robot teleports (gzserver and the MuJoCo adapter teleport while running)
+BACKENDS = {'isaac': True, 'gz': False, 'mujoco': False, 'simulation_interfaces': True}
+
+
 def make_scene(sn, cfg: dict) -> SimScene:
-    """Build the backend named by cfg['backend']; only 'isaac' exists so far."""
+    """Build the backend named by cfg['backend'] (isaac | gz | mujoco | simulation_interfaces)."""
     backend = cfg.get('backend', 'isaac')
-    if backend == 'isaac':
-        return IsaacSimScene(sn, cfg['entities'], cfg.get('service_namespace', ''),
-                             cfg.get('guard_prefixes', ()), cfg.get('teleport_only', ()))
-    raise ValueError('unknown sim backend {!r}'.format(backend))
+    if backend not in BACKENDS:
+        raise ValueError('unknown sim backend {!r}'.format(backend))
+    return SimInterfacesScene(sn, cfg['entities'], cfg.get('service_namespace', ''),
+                              cfg.get('guard_prefixes', ()), cfg.get('teleport_only', ()),
+                              cfg.get('static'), bool(cfg.get('pause_teleport',
+                                                              BACKENDS[backend])),
+                              cfg.get('gz_set_pose', ''))

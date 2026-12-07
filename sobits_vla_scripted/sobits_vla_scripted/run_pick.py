@@ -57,8 +57,8 @@ from sensor_msgs.msg import Image
 from tf2_ros import Buffer, TransformListener
 import yaml
 
-from .base_drive import BaseDriver, ChassisPose
-from .moveit_client import MoveItClient
+from .base_drive import ChassisPose, make_driver
+from .moveit_client import MoveItClient, NonFiniteState
 from .pick_place_task import PickPlaceTask
 from .robot_io import RobotIO
 from .ros_util import SpinningNode
@@ -205,14 +205,36 @@ def posture_errors(mc, robot_cfg: dict, targets: dict) -> dict:
     return out
 
 
+def recording_config(robot_cfg: dict, task_cfg: dict) -> dict:
+    """
+    Recording block: the robot config's recording, then the task's.
+
+    Defaults: collection node <ns>/vla_rosbag_collection; mirrored controllers = the
+    controllers of the head, the arm groups and the hand (names from their action paths).
+    """
+    rec = _overlay(_overlay({}, robot_cfg.get('recording') or {}), task_cfg.get('recording') or {})
+    ns = robot_cfg['moveit']['namespace'].rstrip('/')
+    rec.setdefault('collection_node', ns + '/vla_rosbag_collection')
+    if 'mirror_controllers' not in rec:
+        ctrls = robot_cfg['controllers']
+        used = (['head'] if 'head' in ctrls else []) + [
+            c for g in robot_cfg['arm']['groups'] for c in g['controllers']] + [
+            robot_cfg['hand']['controller']]
+        rec['mirror_controllers'] = list(dict.fromkeys(
+            ctrls[c]['action'].rstrip('/').split('/')[-2] for c in used))
+    return rec
+
+
 def entities(robot_cfg: dict, task_cfg: dict) -> dict:
-    ents = dict(robot_cfg['sim']['entities'])
-    ents[task_cfg['object']['name']] = task_cfg['object']['entity']
+    """Return the task entities, each overlaid by the robot config's simulator paths."""
+    ents = {task_cfg['object']['name']: dict(task_cfg['object']['entity'])}
     for ob in task_cfg.get('obstacles', []):
         if 'entity' in ob:
-            ents[ob['name']] = ob['entity']
+            ents[ob['name']] = dict(ob['entity'])
     for name, ent in task_cfg.get('clutter', {}).get('pool', {}).items():
-        ents.setdefault(name, ent)
+        ents.setdefault(name, dict(ent))
+    for name, ent in robot_cfg['sim']['entities'].items():
+        ents[name] = {**ents.get(name, {}), **ent}
     return ents
 
 
@@ -237,8 +259,10 @@ class Runner:
         self.tfl = TransformListener(self.tf, self.sn.node, spin_thread=False)
         self.driver, self.chassis = None, None
         if 'base' in self.rc:
-            self.chassis = ChassisPose(self.sn, self.rc['base']['chassis_pose'])
-            self.driver = BaseDriver(self.sn, self.chassis.pose, self.rc['base'], self.mc)
+            cp = self.rc['base']['chassis_pose']
+            self.chassis = ChassisPose(self.sn, cp, lambda: self.sim.get_pose(
+                cp.get('entity', self.rc['sim']['robot_entity'])))
+            self.driver = make_driver(self.sn, self.chassis.pose, self.rc['base'], self.mc)
         self.task = PickPlaceTask(self.sn, self.mc, self.io, self.sim, self.tf, self.rc, self.tc,
                                   self.driver)
         self.cams = CameraGrabber(self.sn, self.rc.get('cameras', {}))
@@ -250,14 +274,10 @@ class Runner:
         self.recorder = self.mirror = None
         if args.record:
             from .recorder import CommandMirror, RecorderClient
-            rec_cfg = self.tc.get('recording', {})
-            self.recorder = RecorderClient(self.sn, rec_cfg.get(
-                'collection_node', '/sobit_home/vla_rosbag_collection'))
+            rec_cfg = recording_config(self.rc, self.tc)
+            self.recorder = RecorderClient(self.sn, rec_cfg['collection_node'])
             self.mirror = CommandMirror(
-                self.sn, self.rc['moveit']['namespace'], rec_cfg.get(
-                    'mirror_controllers', ['head_position_controller', 'body_position_controller',
-                                           'arm_left_position_controller',
-                                           'hand_left_position_controller']),
+                self.sn, self.rc['moveit']['namespace'], rec_cfg['mirror_controllers'],
                 rec_cfg.get('mirror_prefix', 'scripted_cmd'),
                 float(rec_cfg.get('mirror_rate_hz', 30.0)))
             self.bag_root = args.bag_dir or args.out_dir
@@ -418,10 +438,17 @@ class Runner:
             self.driver.stop()
         self.io.grip(1.0, duration=0.4)
         targets = start_posture(self.rc, self.tc)
+        back = float(self.tc['robot_start'].get('back_off', 0.0))
+        if back > 0.0 and self.driver and max(posture_errors(
+                self.mc, self.rc, targets).values()) > 0.3:
+            # A failed pick leaves the hand in the shelf; the posture move is not planned and
+            # swung the arm through the board (physics blew up): back the base out first.
+            info['back_off'] = self.driver.drive_to(
+                self.task.base_back(self.task.robot_pose(), back)).get('ok')
         ok = self.io.move_many(targets, tol=0.03)
         info['posture_ok'] = all(ok.values())
         hand = self.tc.get('start_hand', 'start')
-        if 'hand_left' in targets:
+        if self.rc['hand']['controller'] in targets:
             pass                        # the posture block holds the hand values
         elif hand == 'open':
             self.io.grip(1.0, duration=0.4)
@@ -431,6 +458,11 @@ class Runner:
         robot_last = bool(s and s.get('robot_candidates'))
         if not robot_last:
             info.update(self.reset_robot())
+        elif s.get('target'):
+            # The target is teleported next: the robot leaves its old release pose first (nominal
+            # start, clear of everything); a target landing in the robot blew up the physics.
+            s.pop('robot_start', None)
+            info['robot_cleared'] = self.reset_robot().get('robot_reset')
         obj = self.task.obj
         if self.tc.get('clutter'):
             # Old distractors leave the table before the object lands.
@@ -510,7 +542,7 @@ class Runner:
                 info['robot_reset'] += '+drive'
                 dxy, dyaw = err()
         info['robot_after_reset_err'] = [round(dxy, 4), round(dyaw, 2)]
-        if self.driver:
+        if self.driver and 'straighten' in self.rc['base']:   # swerve wheels only
             info['wheels'] = self.driver.straighten()
         return info
 
@@ -653,6 +685,8 @@ class Runner:
         self.cams.frozen = {}
         try:
             poses0 = self.task.build_scene()
+        except NonFiniteState:
+            raise
         except Exception as e:  # noqa: B902 - a broken scene is an episode failure, not a crash
             rec.update(success=False, failure_type='other', note='scene: {}'.format(e))
             return rec
@@ -909,8 +943,18 @@ class Runner:
         n_exc = 0
         for ep in range(first, self.args.first_episode + self.args.episodes):
             if self.chassis and not np.all(np.isfinite(self.chassis.rel())):
-                self.log('chassis transform is not finite (physics blew up); stopping')
-                break
+                (self._progress if self.recorder is not None else self.log)(
+                    'chassis transform is not finite: physics invalid, stopping (6)')
+                return 6
+            if self.chassis:
+                # Finite but flung: off the floor or far from the arena (seen after a stalled push).
+                T = self.chassis.pose()
+                far = float(np.linalg.norm(T[:2, 3] - self.robot_T(0.0)[:2, 3]))
+                if abs(float(T[2, 3])) > 0.2 or far > 20.0:
+                    (self._progress if self.recorder is not None else self.log)(
+                        'robot at z {:.2f} m, {:.1f} m from the start: physics invalid, '
+                        'stopping (6)'.format(float(T[2, 3]), far))
+                    return 6
             watchdog = None
             if self.recorder is not None:
                 if not self.recorder.alive():
@@ -928,6 +972,12 @@ class Runner:
             try:
                 rec = self.episode(ep)
                 n_exc = 0
+            except NonFiniteState as e:
+                # Physics blew up mid-episode; the batch driver restarts the simulator on 6.
+                self._abort_recording('non-finite state')
+                (self._progress if self.recorder is not None else self.log)(
+                    'ep {}: {}: physics invalid, stopping (6)'.format(ep, e))
+                return 6
             except Exception as e:  # noqa: B902 - one broken episode must not end a long run
                 self._abort_recording('exception')
                 rec = {'episode': ep, 'success': False, 'failure_type': 'other',
@@ -972,10 +1022,31 @@ class Runner:
         self.summary(results)
         self.task.ps.clear(self.task.object_ids())
         self.task.apply_padding(False)
-        if getattr(self, 'target_start', None) is not None and self.tc.get('randomize'):
-            # Leave the target where the next run expects its unrotated start pose.
-            self.sim.set_pose(self.task.target_name(), self.target_start)
+        self.restore_target()
         return 0
+
+    def restore_target(self) -> None:
+        """
+        Leave the target at its run-start pose for the next run; a dropped object goes along.
+
+        With randomize.target.start_xyz_yaw the next run places the target itself, so the last
+        episode's scene is left untouched (moving only the bin left the can on its rim).
+        """
+        rz = self.tc.get('randomize', {})
+        if getattr(self, 'target_start', None) is None or not rz:
+            return
+        if rz.get('target', {}).get('start_xyz_yaw'):
+            return
+        name = self.task.target_name()
+        obj = self.tc['object']['name']
+        T_now, T_obj = self.sim.get_pose(name), self.sim.get_pose(obj)
+        box = self.sim.get_bounds(name)
+        inside = (T_now is not None and T_obj is not None and box is not None
+                  and bool(np.all((T_obj[:3, 3] >= box[0] - 0.02)
+                                  & (T_obj[:3, 3] <= box[1] + 0.02))))
+        self.sim.set_pose(name, self.target_start)
+        if inside:
+            self.sim.set_pose(obj, self.target_start @ inv(T_now) @ T_obj)
 
     def summary(self, results: list) -> None:
         n = len(results)
