@@ -44,7 +44,7 @@ Parameters are flat because ROS cannot express a list of dicts:
 
   world_reset.world_name       str
   world_reset.backend          str     simulator: 'gz' (default; needs ros_gz_sim gzserver,
-                                       sim_minimal gz_server_node:=true), 'isaac' (urdf2usd_ros
+                                       sim_minimal simulator:=gz), 'isaac' (urdf2usd_ros
                                        runner) or 'mujoco' (sim_minimal sim_server:=true)
   world_reset.asset_root       str     isaac: dir holding usd/ ('' = SOBITS_SIM_ASSET_ROOT
                                        or sobits_sim_worlds export/)
