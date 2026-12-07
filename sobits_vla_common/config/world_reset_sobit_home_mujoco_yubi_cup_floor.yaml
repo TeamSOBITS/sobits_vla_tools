@@ -7,7 +7,8 @@
 /**:
   ros__parameters:
     world_reset:
-      world_name: "empty"
+      # Scene (presets, models, world): sobits_sim_worlds config/scenes/sobit_home_mujoco_yubi_cup_floor.yaml (ADR 0003).
+      scene: "sobit_home_mujoco_yubi_cup_floor"
       backend: "mujoco"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"
@@ -48,19 +49,3 @@
           topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
           joints: ["right_right_finger_joint"]
           positions: [0.598]
-      presets: ["cup_plate"]
-      active_preset: "cup_plate"
-
-      cup_plate:
-        models: ["sobit_home", "cup", "plate"]
-        sobit_home:
-          pose: {x: 0.0, y: 0.0, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 0.0}
-        # real2sim run_01's deterministic init state in the base frame (yaw -90 deg; the cup settles to 3.2 deg tilt).
-        cup:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_cup_plate/cup.usda"
-          radius: 0.0366
-          pose: {x: 0.7674, y: -0.1693, z: -0.000602, yaw: -1.5708}
-        plate:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_cup_plate/plate.usda"
-          radius: 0.090
-          pose: {x: 0.7723, y: 0.0683, z: -0.000348, yaw: -1.5708}

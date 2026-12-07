@@ -9,7 +9,8 @@
 /**:
   ros__parameters:
     world_reset:
-      world_name: "rcw2026_arena"
+      # Scene (presets, models, world): sobits_sim_worlds config/scenes/sobit_home_isaac_yubi.yaml (ADR 0003).
+      scene: "sobit_home_isaac_yubi"
       backend: "isaac"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"
@@ -51,21 +52,3 @@
           topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
           joints: ["right_right_finger_joint"]
           positions: [0.78]
-      presets: ["can_simple"]
-      active_preset: "can_simple"
-
-      # Easy platform: the middle shelf board (top z 1.058), can within +-3 cm of the
-      # scripted S5 nominal pose, any yaw. Robot pose listed for the logger baseline only.
-      can_simple:
-        models: ["tomato_soup_can"]
-        sobit_home:
-          pose: {x: -3.817, y: 1.201, z: 0.0, roll: 0.0, pitch: 0.0, yaw: -1.5708}
-        tomato_soup_can:
-          # Simplified cylinder collider (r 0.0335, mu 2), the can of the scripted YUBI dataset.
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda"
-          radius: 0.034
-          pose: {x: -3.717, y: 0.321, z: 1.0614}
-          randomize:
-            x: [-0.03, 0.03]
-            y: [-0.03, 0.03]
-            yaw: [-3.1416, 3.1416]

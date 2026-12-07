@@ -15,7 +15,7 @@ supplying the config/robot-descriptor plumbing every stage reads.
 | Executable | Language | Role |
 |---|---|---|
 | `gamepad_clt_node` | C++ | Translates `/joy` button presses into `sobits_interfaces/srv/VlaCommand` requests against the collection or deploy stage. |
-| `world_reset_node` | Python (`scripts/world_reset_node`) | Teleports the scene/robot back to a preset between episodes in Gazebo. |
+| `world_reset_node` | Python (`scripts/world_reset_node`) | Puts the robot and a scene preset back between episodes (Gazebo, Isaac Sim, MuJoCo). |
 
 None of these are meant to be run standalone in production — they are
 brought up by the collection/deploy launch files (see those packages'
@@ -54,9 +54,9 @@ nodes:
   `gamepad.command_service`, `gamepad.controller`,
   `gamepad.button_cooldown_duration`, `gamepad.deploy_service_match`, plus a
   per-controller `gamepad.<controller>.button_mapping.*` tree.
-- `world_reset_node.py` — scene/model names, reset presets, and the
-  `robot.*` tree (joint reset poses) read from
-  `sobits_vla_common/config/world_reset_<robot>.yaml`.
+- `world_reset_node.py` — the robot side (joint reset poses, wheel straightening, backend) read from
+  `sobits_vla_common/config/world_reset_<robot>.yaml`; `world_reset.scene` names the scene file (presets, models,
+  randomize ranges) in sobits_sim_worlds `config/scenes/` (its ADR 0003), sampled and placed by its SceneResetter.
 
 ## Topics / services
 

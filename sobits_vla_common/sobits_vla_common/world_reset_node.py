@@ -26,45 +26,30 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# refactor-exempt: file over 600 lines, one node owns the reset service (robot pose + scene)
+# Robot side of the reset; the scene comes from sobits_sim_worlds (ADR 0003).
 
 """
 World reset node: the single owner of scene-reset logic for both deploy and collection.
 
-Reads the scene from ROS parameters (world_reset.*) and places every model it lists
--- position and orientation -- through sobits_sim_worlds' SceneClient (simulation_interfaces,
-ADR 0002 of sobits_sim_worlds): spawn-or-teleport, and remove = delete (Gazebo) or park
+Loads the scene file named by world_reset.scene (sobits_sim_worlds config/scenes, ADR 0003) and places every
+model of a preset -- position and orientation -- through sobits_sim_worlds' SceneResetter (SceneClient,
+simulation_interfaces, ADR 0002): spawn-or-teleport, and remove = delete (Gazebo) or park
 (Isaac Sim, MuJoCo). Teleports run only when use_sim_time is true. The robot re-pose is published straight
 to the joint controllers from the same scene YAML, so no teleop node is required.
 Advertises ~/reset_world (VlaResetWorld). Blocking work runs on a
 ReentrantCallbackGroup under a MultiThreadedExecutor so the reset never deadlocks
 the executor.
 
-Parameters are flat because ROS cannot express a list of dicts:
+Parameters:
 
-  world_reset.world_name       str
+  world_reset.scene            str     scene name (sobits_sim_worlds config/scenes/<name>.yaml) or path
   world_reset.backend          str     simulator: 'gz' (default; needs ros_gz_sim gzserver,
                                        sim_minimal simulator:=gz), 'isaac' (urdf2usd_ros
                                        runner) or 'mujoco' (sim_minimal sim_server:=true)
   world_reset.asset_root       str     isaac: dir holding usd/ ('' = SOBITS_SIM_ASSET_ROOT
                                        or sobits_sim_worlds export/)
   world_reset.settle_s         float
-  world_reset.presets          str[]   preset names
-  world_reset.active_preset    str     preset used when a call sends ""
-  world_reset.<preset>.models  str[]   Gazebo model names in that preset
-  world_reset.<preset>.<model>.pose.<field>       float     x/y/z required,
-                                                            roll/pitch/yaw
-                                                            (radians) default 0
-  world_reset.<preset>.<model>.randomize.<field>  float[2]  optional [lo, hi]
-                                                            offset bounds
-  world_reset.<preset>.<model>.radius             float     clearance for
-                                                            overlap rejection
-  world_reset.<preset>.<model>.uri                str       optional; spawned
-                                                            from it if absent,
-                                                            removed when unused
-  world_reset.<preset>.pool                       str[]     candidate models,
-                                                            same blocks as models
-  world_reset.<preset>.pool_count                 int[2]    [lo, hi] drawn per reset
+  world_reset.active_preset    str     preset used when a call sends "" ('' = the scene's)
   world_reset.reset_pose.wait                     bool      wait for the arm to
                                                             settle before the
                                                             teleports
@@ -93,24 +78,23 @@ from rclpy.qos import QoSProfile
 from sensor_msgs.msg import JointState
 from sobits_interfaces.srv import VlaResetWorld
 from sobits_vla_common.param_schema import declare_from_schema, P, read_schema
-from sobits_vla_common.world_reset import POSE_FIELDS, ResetResult, WorldResetter
+from sobits_sim_worlds.randomization.scene_reset import ResetResult, SceneResetter
+from sobits_sim_worlds.scene import spec as scene_spec
 from sobits_sim_worlds.sim_control import profiles as sim_profiles
-from sobits_sim_worlds.sim_control.scene_client import SceneClient
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 
-# Fixed-name params only. Presets/models/reset_pose groups are keyed by list
-# params resolved at runtime (Template can't nest a dynamic key inside
-# another dynamic key), so that scene-loading stays hand-written below.
+# Fixed-name params only. reset_pose groups are keyed by a list param resolved
+# at runtime (Template can't nest a dynamic key inside another dynamic key).
 _SCHEMA = {
     'world_reset': {
-        'world_name': P(''),
+        # Scene file: a name in sobits_sim_worlds config/scenes/ or a path (ADR 0003).
+        'scene': P(''),
         'backend': P('gz'),
         'asset_root': P(''),
         'settle_s': P(0.5),
-        'presets': P(['default']),
         # Preset applied when a caller sends preset:"" -- which every caller
-        # does unless it sets the field. Switches scenes without code changes.
+        # does unless it sets the field. '' = the scene file's active_preset.
         'active_preset': P(''),
         # Redraw budget when a randomized pose lands inside another model's
         # radius. Exceeding it accepts an overlap rather than skipping a reset.
@@ -155,7 +139,6 @@ class WorldResetNode(Node):
         declare_from_schema(self, _SCHEMA)
         params = read_schema(self, _SCHEMA).world_reset
 
-        self._world_name = str(params.world_name)
         self._settle_s = float(params.settle_s)
         self._pose_time_from_start = float(params.reset_pose.time_from_start)
         self._pose_wait_s = float(params.reset_pose.wait_s)
@@ -168,31 +151,27 @@ class WorldResetNode(Node):
         self._joint_lock = Lock()
         self._reset_lock = Lock()
         self._last_joint_positions: Optional[Dict[str, float]] = None
-        # Model name -> uri; spawned on first reset, then only teleported.
-        self._uris: Dict[str, str] = {}
-        self._spawned: set = set()
-        self._scene = self._load_scene(params)
+        if not str(params.scene):
+            raise RuntimeError(
+                'world_reset.scene is unset -- pass a world_reset config to this node '
+                '(see sobits_vla_common/config/world_reset_<robot>.yaml).'
+            )
+        self._scene = scene_spec.load(str(params.scene))
+        if params.active_preset:
+            self._scene.active_preset = str(params.active_preset)
+        if not self._scene.presets:
+            raise RuntimeError('Scene {} has no presets.'.format(self._scene.path))
         self._backend = str(params.backend)
         if self._backend not in sim_profiles.PROFILES:
             raise RuntimeError('world_reset.backend must be one of {}, got {!r}'.format(
                 sorted(sim_profiles.PROFILES), self._backend))
-        self._client = SceneClient(self, self._backend, asset_root=str(params.asset_root) or None,
-                                   callback_group=self._cb_group)
-        for name, uri in self._uris.items():  # models a previous run spawned move as objects too
-            self._client.register(name, uri)
-        if not self._scene['presets']:
-            raise RuntimeError(
-                'No world_reset presets resolved -- pass a scene config to this '
-                'node (see sobits_vla_common/config/world_reset_<robot>.yaml).'
-            )
 
         # rclpy declares use_sim_time on every node; the launcher sets it.
         self._sim_enabled = bool(self.get_parameter('use_sim_time').value)
 
-        self._resetter = WorldResetter(
-            self._scene, self._place_entity, logger=self.get_logger(),
-            max_placement_tries=self._max_placement_tries,
-            remove_fn=self._remove_entity,
+        self._resetter = SceneResetter(
+            self, self._backend, self._scene, asset_root=str(params.asset_root) or None,
+            callback_group=self._cb_group, max_placement_tries=self._max_placement_tries,
         )
 
         self._pose_groups = self._load_reset_pose(params)
@@ -214,10 +193,10 @@ class WorldResetNode(Node):
         )
 
         self.get_logger().info(
-            'World reset node ready: backend={}, world={!r}, sim_enabled={}, presets={}, '
+            'World reset node ready: backend={}, scene={}, world={!r}, sim_enabled={}, presets={}, '
             'reset_pose_groups={}.'.format(
-                self._backend, self._world_name, self._sim_enabled,
-                sorted(self._scene['presets']),
+                self._backend, self._scene.path.stem, self._scene.world, self._sim_enabled,
+                sorted(self._scene.presets),
                 [g['name'] for g in self._pose_groups] or '<none>',
             )
         )
@@ -396,113 +375,6 @@ class WorldResetNode(Node):
             name, None, ParameterDescriptor(dynamic_typing=True)
         )
 
-    def _load_scene(self, params: Any) -> Dict[str, Any]:
-        """Build the WorldResetter scene dict from the flat world_reset.* params."""
-        scene: Dict[str, Any] = {
-            'presets': {},
-            # Used when a caller sends preset:"". Empty -> 'default'.
-            'active_preset': str(params.active_preset or ''),
-        }
-        for preset in params.presets:
-            base = 'world_reset.{}'.format(preset)
-            data = {
-                'models': self._load_models(base, 'models'),
-                'pool': self._load_models(base, 'pool'),
-            }
-            self._declare_array(base + '.pool_count')
-            count = list(self.get_parameter(base + '.pool_count').value or [])
-            if count:
-                data['pool_count'] = count
-            scene['presets'][preset] = data
-        return scene
-
-    def _load_models(self, base: str, key: str) -> list:
-        """Read the model blocks named by <base>.<key> (models or pool)."""
-        self._declare_array('{}.{}'.format(base, key))
-        models = []
-        for model in self.get_parameter('{}.{}'.format(base, key)).value or []:
-            pose = self._load_pose(base + '.' + model)
-            if pose is None:
-                continue
-            entry = {'name': model, 'pose': pose}
-            randomize = self._load_randomize(base + '.' + model)
-            if randomize:
-                entry['randomize'] = randomize
-            radius_name = '{}.{}.radius'.format(base, model)
-            self.declare_parameter(radius_name, 0.0)
-            entry['radius'] = float(self.get_parameter(radius_name).value)
-            uri_name = '{}.{}.uri'.format(base, model)
-            self.declare_parameter(uri_name, '')
-            uri = str(self.get_parameter(uri_name).value)
-            if uri:
-                entry['uri'] = uri
-                if self._uris.get(model, uri) != uri:
-                    self.get_logger().warning(
-                        'Model {!r} has two uris; keeping {!r}.'.format(
-                            model, self._uris[model]))
-                self._uris.setdefault(model, uri)
-            models.append(entry)
-        return models
-
-    def _load_pose(self, base: str) -> Optional[Dict[str, float]]:
-        """Read the pose block: x/y/z required, roll/pitch/yaw default to 0."""
-        pose = {}
-        for key in ('x', 'y', 'z'):
-            name = '{}.pose.{}'.format(base, key)
-            self.declare_parameter(name, float('nan'))
-            value = float(self.get_parameter(name).value)
-            if value != value:
-                self.get_logger().error(
-                    'Model {!r}: {} is unset -- skipping this model.'.format(
-                        base.rsplit('.', 1)[-1], name
-                    )
-                )
-                return None
-            pose[key] = value
-        for key in ('roll', 'pitch', 'yaw'):
-            name = '{}.pose.{}'.format(base, key)
-            self.declare_parameter(name, 0.0)
-            pose[key] = float(self.get_parameter(name).value)
-        return pose
-
-    def _load_randomize(self, base: str) -> Dict[str, Any]:
-        """Read the optional randomize block: per-field [lo, hi] bounds."""
-        randomize = {}
-        for field in POSE_FIELDS:
-            name = '{}.randomize.{}'.format(base, field)
-            self._declare_array(name)
-            bounds = list(self.get_parameter(name).value or [])
-            if len(bounds) == 2:
-                randomize[field] = bounds
-            elif bounds:
-                self.get_logger().warning(
-                    '{} needs exactly 2 values, got {} -- ignoring.'.format(
-                        name, len(bounds)
-                    )
-                )
-        return randomize
-
-    def _place_entity(
-        self, name: str,
-        x: float, y: float, z: float,
-        qx: float, qy: float, qz: float, qw: float,
-    ) -> bool:
-        """Spawn a model with a uri the first time (teleported if it is already there), teleport afterwards."""
-        pose = (x, y, z, qx, qy, qz, qw)
-        uri = self._uris.get(name)
-        if uri and name not in self._spawned:
-            ok = self._client.spawn(name, uri, pose)
-            if ok:
-                self._spawned.add(name)
-            return ok
-        return self._client.set_pose(name, pose)
-
-    def _remove_entity(self, name: str) -> bool:
-        """Take an unused model out of the scene (deleted in Gazebo, parked in Isaac Sim / MuJoCo); a no-op
-        for one the sim does not hold. The next draw spawns or teleports it back."""
-        self._spawned.discard(name)
-        return self._client.remove(name)
-
     def _on_reset_world(
         self,
         request: VlaResetWorld.Request,
@@ -527,7 +399,7 @@ class WorldResetNode(Node):
             result = self._resetter.reset(preset=request.preset)
             # Empty request defers to the scene's active_preset; log the one
             # actually applied, not a misleading 'default' literal.
-            effective = request.preset or self._scene.get('active_preset') or 'default'
+            effective = self._resetter.effective_preset(request.preset)
             self.get_logger().info(
                 'World reset (preset={!r}): {}'.format(effective, result.message)
             )
