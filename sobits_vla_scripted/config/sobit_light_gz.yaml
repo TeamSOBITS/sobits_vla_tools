@@ -1,6 +1,6 @@
 # Overlay on sobit_light_isaac.yaml for Gazebo (gz sim 8, ros_gz_sim gzserver):
 #   --robot-config sobit_light_isaac.yaml,sobit_light_gz.yaml
-# Bring up with sim_minimal.launch.py simulator:=gz gz_server_node:=true (serves simulation_interfaces
+# Bring up with sim_minimal.launch.py simulator:=gz (gzserver serves simulation_interfaces
 # under /gzserver). Entities are top-level model names; gzserver has no bounds service.
 base:
   chassis_pose:
@@ -18,7 +18,7 @@ sim:
   backend: gz
   service_namespace: /gzserver
   # gzserver's set_entity_state leaves a velocity command on the model (wheels slip afterwards):
-  # every pose goes through the world set_pose service instead (bridged by world.launch.py).
+  # every pose goes through Gazebo's own gz-transport world set_pose service instead (no bridge).
   gz_set_pose: /world/rcw2026_arena/set_pose
   guard_prefixes: []              # model-level calls only: no articulation prims to protect
   teleport_only: []

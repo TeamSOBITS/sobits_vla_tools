@@ -40,6 +40,7 @@ the robot and kills its ros2_control physics view, so such paths are refused (gu
 from __future__ import annotations
 
 import abc
+import re
 from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
@@ -96,7 +97,8 @@ class SimInterfacesScene(SimScene):
     Config per entity: path (the model), body (the body that moves; defaults to path) and
     uri (only needed to spawn). static {name: {pose: [x y z roll pitch yaw], bounds:
     [[min], [max]]}} answers for fixed entities; local_bounds (box in the entity frame) gives the
-    world box of a movable entity from its live pose. gz_set_pose (Gazebo world set_pose service):
+    world box of a movable entity from its live pose. gz_set_pose (Gazebo's gz-transport
+    /world/<world>/set_pose, called directly; any other non-empty value finds the running world):
     poses are set there instead, since gzserver's set_entity_state leaves a velocity command on
     the model that makes the wheels slip afterwards. pause_teleport: pause around robot teleports
     (Isaac: the only teleport that keeps the articulation intact).
@@ -123,10 +125,10 @@ class SimInterfacesScene(SimScene):
         self._list = mk(GetEntities, ns + '/get_entities', callback_group=sn.cb)
         self._sim_state = mk(SetSimulationState, ns + '/set_simulation_state',
                              callback_group=sn.cb)
-        self._gz_pose = None
+        self._gz_pose = None    # world name of Gazebo's native set_pose ('' = the one running)
         if gz_set_pose:
-            from ros_gz_interfaces.srv import SetEntityPose
-            self._gz_pose = mk(SetEntityPose, gz_set_pose, callback_group=sn.cb)
+            m = re.match(r'^/world/([^/]+)/set_pose$', gz_set_pose)
+            self._gz_pose = m.group(1) if m else ''
 
     def _check(self, path: str, teleport: bool = False) -> None:
         """Refuse articulation-internal prims (only the paused teleport paths are allowed)."""
@@ -211,17 +213,17 @@ class SimInterfacesScene(SimScene):
         return True
 
     def _set_pose_gz(self, entity: str, T: np.ndarray) -> bool:
-        from ros_gz_interfaces.msg import Entity
-        from ros_gz_interfaces.srv import SetEntityPose
-        req = SetEntityPose.Request(entity=Entity(name=entity, type=Entity.MODEL))
-        p, o = req.pose.position, req.pose.orientation
-        p.x, p.y, p.z = (float(v) for v in T[:3, 3])
-        o.x, o.y, o.z, o.w = mat_to_quat(T[:3, :3])
-        res = call_service(self.node, self._gz_pose, req, 5.0)
-        if res is None or not res.success:
-            self.node.get_logger().error('gz set_pose {} failed'.format(entity))
+        """Gazebo's own gz-transport /world/<world>/set_pose (no ROS bridge)."""
+        from sobits_sim_worlds.sim_control import gz_native
+        pose = tuple(float(v) for v in T[:3, 3]) + tuple(mat_to_quat(T[:3, :3]))
+        try:
+            ok = gz_native.set_pose(entity, pose, self._gz_pose or None, timeout_ms=5000)
+        except RuntimeError as e:
+            self.node.get_logger().error('gz set_pose {}: {}'.format(entity, e))
             return False
-        return True
+        if not ok:
+            self.node.get_logger().error('gz set_pose {} failed'.format(entity))
+        return ok
 
     def set_playing(self, playing: bool) -> bool:
         from simulation_interfaces.msg import Result, SimulationState
