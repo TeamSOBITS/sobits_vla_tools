@@ -72,7 +72,7 @@ Automatic termination (evaluate_termination, polled by the deploy node):
                   goal for drop_abort_s (0 = disabled)
 
 World reset between episodes is performed by the shared world_reset_node
-(sobits_vla_common); the spawn/block poses here only seed the lift and fall
+(sobits_sim_worlds); the spawn/block poses here only seed the lift and fall
 baselines below.
 """
 
@@ -101,8 +101,8 @@ class EpisodeLogger:
 
     Thread-safe: log_step() may be called from the control timer thread.
     begin_episode() and end_episode() are called from the joy/play callbacks.
-    reset_world() is called from end_episode() in a background thread so it
-    does not block the ROS spin.
+    The world reset (deploy_node, through the shared world_reset_node) runs
+    in a background thread so it does not block the ROS spin.
 
     Parameters
     ----------

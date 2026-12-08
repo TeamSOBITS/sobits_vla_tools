@@ -49,7 +49,9 @@ from rclpy.qos import (  # noqa: E402
     DurabilityPolicy, QoSProfile, ReliabilityPolicy,
 )
 from sensor_msgs.msg import CompressedImage, Image, JointState, Joy  # noqa: E402
-from sobits_interfaces.srv import VlaCommand, VlaResetWorld, VlaUpdateTask  # noqa: E402
+from simulation_interfaces.msg import Result as SimResult  # noqa: E402
+from simulation_interfaces.srv import ResetSimulation  # noqa: E402
+from sobits_interfaces.srv import VlaCommand, VlaUpdateTask  # noqa: E402
 from sobits_vla_common import runtime_deps  # noqa: E402
 from sobits_vla_common.image_codec import decode_image_message  # noqa: E402
 from sobits_vla_common.lerobot_compat import apply_deploy_patches  # noqa: E402
@@ -270,8 +272,9 @@ _SCHEMA = {
         'ee_frame': P('base_footprint'),
         # Descriptor ee[].name logged (and scored by grasp_radius_m); '' = the first arm.
         'ee_name': P(''),
+        # world_reset config YAML: its world_reset.task gives the world
+        # and the rest poses (logger baselines).
         'scene_config': P(''),
-        'scene_preset': P('default'),
         # Pose source for scoring: gz (CLI) or isaac (simulation_interfaces).
         'scene_backend': P('gz'),
         # isaac: "model=/prim/path" of each scored object's moving body, and the
@@ -313,10 +316,9 @@ _SCHEMA = {
         },
     },
     'reset': {
-        'world_service': P('world_reset_node/reset_world'),
-        # Scene preset to request. Empty defers to the reset node's
-        # world_reset.active_preset; set this only to override it here.
-        'preset': P(''),
+        # sobits_sim_worlds world_reset_node (ResetSimulation, SCOPE_STATE:
+        # robot to its reset pose, task re-drawn); its world_reset.task.
+        'world_service': P('world_reset_node/reset_simulation'),
         # Keep above the reset node's worst case, else resets overlap.
         'timeout_s': P(45.0),
     },
@@ -883,7 +885,7 @@ class LeRobotDeployNode(Node):
         # world_reset_node owns teleports + arm reset-pose. Callback runs on
         # the reentrant group so the reset worker thread can block safely.
         self._reset_world_client = self.create_client(
-            VlaResetWorld, self._reset_world_service,
+            ResetSimulation, self._reset_world_service,
             callback_group=self._cb_group,
         )
 
@@ -1003,7 +1005,6 @@ class LeRobotDeployNode(Node):
         # the logger polls gz poses; on real hardware the operator re-stages it.
         self._sim_enabled = bool(self.get_parameter('use_sim_time').value)
         self._reset_world_service = str(params.reset.world_service)
-        self._reset_preset = str(params.reset.preset or '')
         self._reset_timeout_s = float(params.reset.timeout_s)
         # Template-expanded: safety lives under the controller name Template
         # resolved (gamepad.<controller>.button_mapping.deploy.safety).
@@ -1182,7 +1183,7 @@ class LeRobotDeployNode(Node):
 
     def _load_scene_baselines(self) -> None:
         """
-        Read world name and rest heights from the scene of the world_reset YAML.
+        Read world name and rest heights from the task of the world_reset YAML.
 
         Sharing that scene with world_reset_node keeps the lift/fall baselines
         pinned to the same poses the reset teleports to. Required whenever
@@ -1217,29 +1218,30 @@ class LeRobotDeployNode(Node):
         with open(path, 'r') as f:
             params = (yaml.safe_load(f) or {}).get('/**', {}).get(
                 'ros__parameters', {})
-        # The world_reset YAML names its scene file (sobits_sim_worlds config/tasks or <package>/<name>, ADR 0003).
-        scene_name = str(params.get('world_reset', {}).get('scene') or '')
-        if not scene_name:
+        # The world_reset YAML names its task (sobits_sim_worlds
+        # config/tasks or <package>/<name>, ADR 0003).
+        task_name = str(params.get('world_reset', {}).get('task') or '')
+        if not task_name:
             if scoring_required:
                 raise RuntimeError(
-                    '{} has no world_reset.scene -- cannot derive lift/fall baselines.'.format(
+                    '{} has no world_reset.task -- cannot derive '
+                    'lift/fall baselines.'.format(
                         os.path.basename(path)))
             return
-        scene = scene_spec.load(scene_name)
+        scene = scene_spec.load(task_name)
         self._log_world_name = scene.world or self._log_world_name
 
-        preset_name = str(self.get_parameter('logging.scene_preset').value)
         for name, attr in (
             (self._log_tracked_model, '_log_tracked_z'),
             (self._log_robot_model, '_log_robot_spawn_z'),
         ):
-            pose = scene.model_pose(preset_name, name) if name else None
+            pose = scene.model_pose(name) if name else None
             if pose is None:
                 if scoring_required and name:
                     raise RuntimeError(
-                        'Model {!r} has no pose.z in scene preset {!r} of {} -- '
+                        'Model {!r} has no pose.z in task {} of {} -- '
                         'cannot derive a lift/fall baseline.'.format(
-                            name, preset_name, os.path.basename(path)
+                            name, scene.name, os.path.basename(path)
                         )
                     )
                 continue
@@ -1398,7 +1400,7 @@ class LeRobotDeployNode(Node):
                 self._status.reset_done()
 
     def _run_world_reset(self) -> None:
-        """Call VlaResetWorld on the shared reset node; blocking."""
+        """Call ResetSimulation (SCOPE_STATE) on the reset node; blocking."""
         if not self._reset_world_client.wait_for_service(timeout_sec=3.0):
             self.get_logger().error(
                 'World reset service {!r} unavailable — scene NOT reset.'.format(
@@ -1407,9 +1409,10 @@ class LeRobotDeployNode(Node):
             )
             return
 
-        req = VlaResetWorld.Request()
-        # Empty -> the reset node's world_reset.active_preset decides.
-        req.preset = self._reset_preset
+        # SCOPE_STATE: robot to its reset pose, the reset node's
+        # world_reset.task re-drawn.
+        req = ResetSimulation.Request(
+            scope=ResetSimulation.Request.SCOPE_STATE)
         fut = self._reset_world_client.call_async(req)
         # Must exceed the reset node's own budget (pose call + settle wait +
         # teleports); a shorter timeout here just starts a competing reset.
@@ -1427,7 +1430,9 @@ class LeRobotDeployNode(Node):
             return
         self.get_logger().info(
             'World reset: {} ({})'.format(
-                'OK' if result.success else 'FAIL', result.message
+                ('OK' if result.result.result == SimResult.RESULT_OK
+                 else 'FAIL'),
+                result.result.error_message,
             )
         )
 

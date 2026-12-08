@@ -3,7 +3,8 @@
 # model's right arm, the model's left is parked, DreamClient solves hand poses
 # to our joints from the arm file (model.dream.arm_file, written by dreamcli tcp).
 # ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py \
-#   deploy_config:=deploy_config_sobit_home_dream dream_env:=~/dream-env robot_name:=sobit_home
+#   deploy_config:=deploy_config_sobit_home_dream dream_env:=~/dream-env robot_name:=sobit_home \
+#   world_reset_scene:=world_reset_sobit_home_pear_bowl
 /**:
   ros__parameters:
     model:
@@ -51,7 +52,7 @@
       enabled: false
       log_dir: ""
 
-    # Pear -> bowl on the laundry desk (world_reset preset "default"), scored
+    # Pear -> bowl on the laundry desk (task sobit_home_pear_bowl, world_reset_sobit_home_pear_bowl), scored
     # like deploy_config_sobit_home_left_pear_bowl_*.yaml.
     task:
       mode: place
@@ -69,8 +70,7 @@
         place_settle_s: 1.0
 
     reset:
-      world_service: "world_reset_node/reset_world"
-      preset: "default"
+      world_service: "world_reset_node/reset_simulation"
       timeout_s: 45.0
 
     robot:

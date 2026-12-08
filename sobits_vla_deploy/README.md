@@ -39,7 +39,7 @@ Schema-driven (`_SCHEMA` in `deploy_node.py`; see
 | `gamepad.*` | `command_service` (this node advertises `~/command`), `controller`, per-controller `button_mapping`, deadman safety trigger. |
 | `logging.*` | Episode-log directory + scene-config YAML for termination baselines. |
 | `task.*` | Pick/place success thresholds, timeout, tilt/fall detection. |
-| `reset.*` | `world_service` (consumer form: `world_reset_node/reset_world`). |
+| `reset.*` | `world_service` (consumer form: `world_reset_node/reset_simulation`, `simulation_interfaces/srv/ResetSimulation` of sobits_sim_worlds' `world_reset_node.py`, called with `SCOPE_STATE`; the task is the reset node's `world_reset.task`). |
 
 `robot.*` (joints/topics/cameras) comes from the shared robot descriptor,
 not this schema — see `sobits_vla_common`.
@@ -51,7 +51,7 @@ Owner-private naming: node name `sobits_vla_deploy`.
 | Advertises | Consumes |
 |---|---|
 | `~/play` (Bool), `~/task` (String) | Robot I/O (joint states, cameras, cmd_vel — absolute) |
-| `~/update_task` (`VlaUpdateTask`), `~/command` (`VlaCommand`) | `world_reset_node/reset_world` (consumer form) |
+| `~/update_task` (`VlaUpdateTask`), `~/command` (`VlaCommand`) | `world_reset_node/reset_simulation` (`ResetSimulation`, consumer form) |
 | `~/episode_done` (String) | — |
 | `~/status` (`sobits_interfaces/VlaStatus`, reliable + transient-local, depth 1) | — |
 

@@ -73,7 +73,6 @@
     logging:
       enabled: false
       log_dir: ""
-      scene_preset: "cup_plate"
       scene_backend: isaac
       isaac_entities: ["cup=/cup/body", "plate=/plate/body"]
       isaac_robot_odom_topic: "/sobit_home/isaac/ground_truth"
@@ -98,8 +97,7 @@
         place_settle_s: 1.0
 
     reset:
-      world_service: "world_reset_node/reset_world"
-      preset: "cup_plate"
+      world_service: "world_reset_node/reset_simulation"
       timeout_s: 45.0
 
     robot:
