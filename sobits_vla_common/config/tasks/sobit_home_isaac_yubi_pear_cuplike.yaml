@@ -3,7 +3,7 @@
 # Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
 # reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
-world: "rcw2026_data_collection"
+world: "rcw2026_arena"
 # The robot is spawned at y 3.60 and teleported here after the arms are up: posing them
 # this close to the desk from the home pose sweeps through its edge (Isaac state went NaN).
 models:

@@ -1,8 +1,8 @@
-# World-reset config for SOBIT HOME with YUBI grippers in Gazebo (rcw2026_data_collection):
+# World-reset config for SOBIT HOME with YUBI grippers in Gazebo (rcw2026_arena):
 # pear and bowl on the laundry desk, robot parked 0.75 m in front of the pear. Used by the
 # AIRoA-0 / YUBI pi0.5 evals (deploy_config_sobit_home_yubi_*_pear): grippers only, base frozen:
 #   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=gz \
-#     world_model:=rcw2026_data_collection hand_left_type:=yubi hand_right_type:=yubi \
+#     world_model:=rcw2026_arena hand_left_type:=yubi hand_right_type:=yubi \
 #     enable_moveit:=true enable_mobile_base:=false \
 #     robot_coords_x:=-3.0 robot_coords_y:=3.60 robot_coords_Y:=1.5708
 # Select with world_reset_scene:=world_reset_sobit_home_gz_yubi_pear.

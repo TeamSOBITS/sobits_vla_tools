@@ -6,7 +6,7 @@
 # sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
 world: "rcw2026_arena"
-# The tomato soup can on the kitchen table (where the rcw2026_arena_can world had it): launch with
+# The tomato soup can on the kitchen table (with the bin free to move as well: tomato_can_trashbin): launch with
 # world_task:=sobits_vla_common/sobit_home_can_on_table to start with it.
 models:
   tomato_soup_can:

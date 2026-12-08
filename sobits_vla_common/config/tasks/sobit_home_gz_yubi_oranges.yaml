@@ -4,7 +4,7 @@
 # reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
 # The preset oranges of sobit_home_gz_yubi_pear.yaml until 2026-12-08.
-world: "rcw2026_data_collection"
+world: "rcw2026_arena"
 # Pipeline check on the trained task of AIRoA-0 examples/orange_pyramid
 # ("Stack four oranges into a pyramid."): four oranges in a row, 9 cm apart.
 models:

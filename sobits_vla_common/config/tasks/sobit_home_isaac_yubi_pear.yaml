@@ -3,7 +3,7 @@
 # Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
 # reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
-world: "rcw2026_data_collection"
+world: "rcw2026_arena"
 # Desk top z 0.7337. Robot pose listed for the logger baseline only.
 models:
   pear:

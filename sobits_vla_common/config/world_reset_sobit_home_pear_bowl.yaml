@@ -1,5 +1,5 @@
 # world_reset_sobit_home.yaml (same robot part) with the pear and bowl on the laundry desk of
-# rcw2026_data_collection: the scene of the Dream-1 deploy configs (deploy_config_sobit_home_dream*), which asked the
+# rcw2026_arena: the scene of the Dream-1 deploy configs (deploy_config_sobit_home_dream*), which asked the
 # reset node for the preset "default" until 2026-12-08. Select with world_reset_scene:=world_reset_sobit_home_pear_bowl.
 /**:
   ros__parameters:

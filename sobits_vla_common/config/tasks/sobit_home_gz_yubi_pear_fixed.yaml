@@ -4,7 +4,7 @@
 # reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
 # The preset pear_bowl_fixed of sobit_home_gz_yubi_pear.yaml until 2026-12-08.
-world: "rcw2026_data_collection"
+world: "rcw2026_arena"
 # Nominal poses, no randomization: the first probes of a checkpoint.
 models:
   sobit_home:

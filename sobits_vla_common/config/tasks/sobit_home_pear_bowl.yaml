@@ -5,7 +5,7 @@
 # reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
 # sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
-world: "rcw2026_data_collection"
+world: "rcw2026_arena"
 models:
   # Robot 0.75 m in front of the pear on the laundry desk, facing +Y
   # (yaw 90 deg). 0.63 m clear of the desk edge.

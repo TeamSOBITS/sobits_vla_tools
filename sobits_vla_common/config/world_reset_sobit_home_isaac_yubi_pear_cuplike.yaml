@@ -2,7 +2,7 @@
 # yubi-real2sim cup task (the scene pi05_cup was evaluated in): hands parallel, 34 deg down, tips
 # 0.19 m above the desk; object 0.13 m ahead and 0.05 m right of the right tip, dish to the left.
 #   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac \
-#     world_model:=rcw2026_data_collection hand_left_type:=yubi hand_right_type:=yubi \
+#     world_model:=rcw2026_arena hand_left_type:=yubi hand_right_type:=yubi \
 #     enable_moveit:=true robot_coords_x:=-3.0 robot_coords_y:=3.60 robot_coords_Y:=1.5708
 # The robot stands 15 cm closer than in the pear/bowl scenes: the tips start 9 cm over the desk,
 # as the reference hands start over its table (from before the edge the policy descends past it).
