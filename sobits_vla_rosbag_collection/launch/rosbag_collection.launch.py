@@ -137,8 +137,8 @@ def generate_launch_description_impl(context, *args, **kwargs):
         )
         if os.path.isfile(world_reset_config):
             actions.append(Node(
-                package='sobits_vla_common',
-                executable='world_reset_node',
+                package='sobits_sim_worlds',
+                executable='world_reset_node.py',
                 name='world_reset_node',
                 namespace=robot_name,
                 output='screen',
@@ -149,7 +149,7 @@ def generate_launch_description_impl(context, *args, **kwargs):
             ))
         else:
             actions.append(LogInfo(msg=(
-                '[world_reset] no scene YAML at {} -- reset node not started; '
+                '[world_reset] no world_reset config at {} -- reset node not started; '
                 'RESET will not reset the scene.'.format(world_reset_config)
             )))
 

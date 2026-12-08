@@ -696,18 +696,21 @@ void RosbagCollection::requestWorldReset()
     return;
   }
 
-  auto request = std::make_shared<sobits_interfaces::srv::VlaResetWorld::Request>();
-  request->preset = world_reset_preset_;
+  // SCOPE_STATE: the robot to its reset pose and the reset node's world_reset.task re-drawn.
+  auto request = std::make_shared<simulation_interfaces::srv::ResetSimulation::Request>();
+  request->scope = simulation_interfaces::srv::ResetSimulation::Request::SCOPE_STATE;
   // async_send_request + callback: spin_until_future_complete here would
   // deadlock, since this runs on the same executor that services the request.
   world_reset_client_->async_send_request(
     request,
-    [this](rclcpp::Client<sobits_interfaces::srv::VlaResetWorld>::SharedFuture future) {
+    [this](rclcpp::Client<simulation_interfaces::srv::ResetSimulation>::SharedFuture future) {
       auto response = future.get();
-      if (response->success) {
-        RCLCPP_INFO(this->get_logger(), "World reset succeeded: %s", response->message.c_str());
+      if (response->result.result == simulation_interfaces::msg::Result::RESULT_OK) {
+        RCLCPP_INFO(this->get_logger(), "World reset succeeded: %s",
+          response->result.error_message.c_str());
       } else {
-        RCLCPP_ERROR(this->get_logger(), "World reset failed: %s", response->message.c_str());
+        RCLCPP_ERROR(this->get_logger(), "World reset failed: %s",
+          response->result.error_message.c_str());
       }
     });
 }

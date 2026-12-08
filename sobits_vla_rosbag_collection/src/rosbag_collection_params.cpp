@@ -238,15 +238,12 @@ void RosbagCollection::declareAndReadParameters()
   gamepad_name_ = this->get_parameter("gamepad.controller").as_string();
   command_service_name_ = this->get_parameter("gamepad.command_service").as_string();
 
-  // World reset client -- RESET forwards to the shared world_reset_node.
+  // World reset client -- RESET forwards to the shared world_reset_node (sobits_sim_worlds,
+  // simulation_interfaces/srv/ResetSimulation); the scene is its world_reset.task.
   this->declare_parameter<std::string>(
-    "rosbag_config.world_reset_service", "world_reset_node/reset_world");
+    "rosbag_config.world_reset_service", "world_reset_node/reset_simulation");
   world_reset_service_ = this->get_parameter("rosbag_config.world_reset_service").as_string();
-  // Empty defers to the reset node's world_reset.active_preset; set this only
-  // to override which scene the RESET button restores.
-  this->declare_parameter<std::string>("rosbag_config.world_reset_preset", "");
-  world_reset_preset_ = this->get_parameter("rosbag_config.world_reset_preset").as_string();
-  world_reset_client_ = this->create_client<sobits_interfaces::srv::VlaResetWorld>(
+  world_reset_client_ = this->create_client<simulation_interfaces::srv::ResetSimulation>(
     world_reset_service_);
 }
 

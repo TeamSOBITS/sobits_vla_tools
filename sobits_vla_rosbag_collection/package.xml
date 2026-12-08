@@ -31,6 +31,8 @@
   <depend>sensor_msgs</depend>
   <depend>rcl_interfaces</depend>
   <depend>sobits_interfaces</depend>
+  <depend>simulation_interfaces</depend>
+  <exec_depend>sobits_sim_worlds</exec_depend>  <!-- world_reset_node.py (enable_world_reset) -->
   <depend>ros2bag</depend>
   <depend>rosbag2</depend>
   <depend>rosbag2_compression</depend>
