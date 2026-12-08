@@ -61,6 +61,10 @@ install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
 )
 
+# Data-collection world layouts (config/worlds, untracked): sobits_sim_worlds looks layouts up in the packages
+# that register this resource (content: the layout folder, relative to share/<package>).
+ament_index_register_resource(sobits_sim_worlds_layouts CONTENT "config/worlds")
+
 # Install executable scripts
 install(PROGRAMS
   scripts/world_reset_node
