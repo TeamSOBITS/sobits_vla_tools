@@ -1,58 +1,24 @@
 # Task (ADR 0003 of sobits_sim_worlds, moved here from its config/tasks on 2026-12-08): converted from config/world_reset_sobit_home_gz_yubi_pear.yaml
-# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.scene.
+# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.task.
 # Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
 # reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
 world: "rcw2026_data_collection"
-active_preset: "pear_bowl"
-presets:
-  # Same layout as preset "default" of world_reset_sobit_home.yaml (recentred YCB models,
-  # desk top z 0.7337); the bowl is on the robot's right, 0.16 m from the pear.
-  pear_bowl:
-    models:
-      sobit_home:
-        pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
-      pear:
-        uri: "model://ycb_016_pear"
-        pose: {x: -3.0, y: 4.35, z: 0.7337}
-        randomize:
-          x: [-0.05, 0.05]
-          y: [-0.05, 0.05]
-          yaw: [-3.1416, 3.1416]
-      bowl:
-        uri: "model://ycb_024_bowl"
-        pose: {x: -2.84, y: 4.3501, z: 0.7337}
-        randomize:
-          x: [-0.05, 0.05]
-          y: [-0.05, 0.05]
-
-  # Nominal poses, no randomization: the first probes of a checkpoint.
-  pear_bowl_fixed:
-    models:
-      sobit_home:
-        pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
-      pear:
-        uri: "model://ycb_016_pear"
-        pose: {x: -3.0, y: 4.35, z: 0.7337}
-      bowl:
-        uri: "model://ycb_024_bowl"
-        pose: {x: -2.84, y: 4.3501, z: 0.7337}
-
-  # Pipeline check on the trained task of AIRoA-0 examples/orange_pyramid
-  # ("Stack four oranges into a pyramid."): four oranges in a row, 9 cm apart.
-  oranges:
-    models:
-      sobit_home:
-        pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
-      orange_a:
-        uri: "model://ycb_017_orange"
-        pose: {x: -3.135, y: 4.33, z: 0.7337}
-      orange_b:
-        uri: "model://ycb_017_orange"
-        pose: {x: -3.045, y: 4.33, z: 0.7337}
-      orange_c:
-        uri: "model://ycb_017_orange"
-        pose: {x: -2.955, y: 4.33, z: 0.7337}
-      orange_d:
-        uri: "model://ycb_017_orange"
-        pose: {x: -2.865, y: 4.33, z: 0.7337}
+# Same layout as task sobit_home_pear_bowl (recentred YCB models,
+# desk top z 0.7337); the bowl is on the robot's right, 0.16 m from the pear.
+models:
+  sobit_home:
+    pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
+  pear:
+    uri: "model://ycb_016_pear"
+    pose: {x: -3.0, y: 4.35, z: 0.7337}
+    randomize:
+      x: [-0.05, 0.05]
+      y: [-0.05, 0.05]
+      yaw: [-3.1416, 3.1416]
+  bowl:
+    uri: "model://ycb_024_bowl"
+    pose: {x: -2.84, y: 4.3501, z: 0.7337}
+    randomize:
+      x: [-0.05, 0.05]
+      y: [-0.05, 0.05]

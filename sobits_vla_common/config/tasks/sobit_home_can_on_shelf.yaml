@@ -1,0 +1,48 @@
+# Task (sobits_sim_worlds ADR 0003): the preset can_on_shelf of sobits_sim_worlds config/tasks/sobit_home.yaml until
+# 2026-12-08 (converted from config/world_reset_sobit_home.yaml); the robot part (reset pose, topics) is a
+# world_reset config of this package, which names its task with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
+# sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+# TEMP(eval): tomato_trash eval (rcw2026_arena closed as the SmolVLA run).
+world: "rcw2026_arena"
+# Soup can on the bookshelf, robot standing in front of it. Poses read
+# back from the live sim. kitchen_trashbin_1 is listed only to send it
+# home to its world-file spot in the living room, in case an earlier
+# task or a GUI drag left it in the kitchen.
+models:
+  sobit_home:
+    pose:
+      x: -3.5
+      y: 1.5
+      z: 0.0
+      roll: 0.0
+      pitch: 0.0
+      yaw: -1.57
+  # On the bookshelf board (bookshelf at -3.687, 0.309, yaw pi). The model
+  # was recentred on its own origin (ycb_010_tomato_soup_can/
+  # model-1_4.sdf), so x/y are the visible can and z is the board top --
+  # no mesh back-correction, and yaw spins the can in place.
+  #
+  # Board measured by bisecting the drop-settle boundary:
+  #   x -4.119 .. -3.316 (0.803 m), y +0.204 .. +0.438 (0.233 m)
+  # Centre is (-3.717, 0.321). Jitter below keeps the can body (r=0.034)
+  # about 3 cm clear of every edge; verified upright with no drift over
+  # the full range at random yaw.
+  tomato_soup_can:
+    # Spawned on first reset (or there from the start with world_task:=sobits_vla_common/sobit_home_can_on_shelf).
+    uri: "model://ycb_010_tomato_soup_can"
+    pose:
+      x: -3.717
+      y: 0.321
+      z: 1.0584
+    # DISABLED: every episode starts at the nominal shelf pose above.
+    # The full +-0.30 m x span covers 0.60 m of a 0.80 m board, and
+    # cans drawn at the far end (x ~ -3.95, about 1 m from the bin) were
+    # never picked up at all, while near-end draws reached the bin --
+    # so the jitter mixed reachable and unreachable placements.
+    # randomize:
+    #   x: [-0.30, 0.30]
+    #   y: [-0.07, 0.07]
+    #   yaw: [-3.1416, 3.1416]

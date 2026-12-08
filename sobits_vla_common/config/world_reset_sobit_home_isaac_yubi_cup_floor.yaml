@@ -1,4 +1,4 @@
-# World-reset scene for SOBIT HOME with YUBI grippers in Isaac Sim: the layout of the SOBIT HOME run in
+# World-reset config for SOBIT HOME with YUBI grippers in Isaac Sim: the layout of the SOBIT HOME run in
 # AIRoA's yubi-real2sim (cup-on-plate, pi05_cup 9/10): cup and plate on the floor in front of the robot,
 # lift 0, arm start joints of that run. Cup/plate USD: sobits_sim_worlds/export/_staging_cup_plate.
 #   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac world_model:=empty \
@@ -7,8 +7,8 @@
 /**:
   ros__parameters:
     world_reset:
-      # Scene (presets, models, world): sobits_vla_common config/tasks/sobit_home_isaac_yubi_cup_floor.yaml (sobits_sim_worlds ADR 0003).
-      scene: "sobits_vla_common/sobit_home_isaac_yubi_cup_floor"
+      # Task (models, world): sobits_vla_common config/tasks/sobit_home_isaac_yubi_cup_floor.yaml (sobits_sim_worlds ADR 0003).
+      task: "sobits_vla_common/sobit_home_isaac_yubi_cup_floor"
       backend: "isaac"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"

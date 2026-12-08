@@ -1,29 +1,26 @@
 # Task (ADR 0003 of sobits_sim_worlds, moved here from its config/tasks on 2026-12-08): converted from config/world_reset_sobit_home_isaac_yubi_pear_cuplike.yaml
-# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.scene.
+# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.task.
 # Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
 # reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
 world: "rcw2026_data_collection"
-active_preset: "pear_bowl"
-presets:
-  pear_bowl:
-    # The robot is spawned at y 3.60 and teleported here after the arms are up: posing them
-    # this close to the desk from the home pose sweeps through its edge (Isaac state went NaN).
-    models:
-      sobit_home:
-        pose: {x: -3.0, y: 3.75, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
-      # base_footprint (0.70, -0.17): the cup of the reference scene, 3 cm further out.
-      pear:
-        uri: "usd/models/ycb_016_pear/ycb_016_pear.usda"
-        radius: 0.0499
-        pose: {x: -2.83, y: 4.45, z: 0.7337}
-        randomize:
-          x: [-0.02, 0.02]
-          y: [-0.02, 0.02]
-          yaw: [-3.1416, 3.1416]
-      # Bowl centre at base_footprint (0.705, +0.07), the plate's spot; USD origin is
-      # (-0.0148, -0.0437) off the centre.
-      bowl:
-        uri: "_staging_bowl/ycb_024_bowl.usda"
-        radius: 0.0813
-        pose: {x: -3.0552, y: 4.4987, z: 0.7342}
+# The robot is spawned at y 3.60 and teleported here after the arms are up: posing them
+# this close to the desk from the home pose sweeps through its edge (Isaac state went NaN).
+models:
+  sobit_home:
+    pose: {x: -3.0, y: 3.75, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
+  # base_footprint (0.70, -0.17): the cup of the reference scene, 3 cm further out.
+  pear:
+    uri: "usd/models/ycb_016_pear/ycb_016_pear.usda"
+    radius: 0.0499
+    pose: {x: -2.83, y: 4.45, z: 0.7337}
+    randomize:
+      x: [-0.02, 0.02]
+      y: [-0.02, 0.02]
+      yaw: [-3.1416, 3.1416]
+  # Bowl centre at base_footprint (0.705, +0.07), the plate's spot; USD origin is
+  # (-0.0148, -0.0437) off the centre.
+  bowl:
+    uri: "_staging_bowl/ycb_024_bowl.usda"
+    radius: 0.0813
+    pose: {x: -3.0552, y: 4.4987, z: 0.7342}

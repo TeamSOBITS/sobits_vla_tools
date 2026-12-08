@@ -1,28 +1,25 @@
 # Task (ADR 0003 of sobits_sim_worlds, moved here from its config/tasks on 2026-12-08): converted from config/world_reset_sobit_home_isaac_yubi_cup_floor.yaml
-# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.scene.
+# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.task.
 # Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
 # reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
 world: "empty"
-active_preset: "cup_plate"
-presets:
-  cup_plate:
-    models:
-      sobit_home:
-        pose: {x: 0.0, y: 0.0, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 0.0}
-      # Visual-only floor baked from real2sim's 3DGS room (build_rug_usd.py): with the white ground the
-      # wrist images send pi05_cup's first chunks backwards (offline: background swap restores them).
-      rug:
-        uri: "_staging_cup_plate/rug.usda"
-        radius: 0.0
-        pose: {x: 0.0, y: 0.0, z: 0.0005}
-      # real2sim table frame (0.1693, 0.2674) seen from the base at (0, -0.5) yaw 90 deg; the objects'
-      # table yaw 0 is base yaw -90 deg (the cup rests tilted 3.2 deg, so its yaw moves the rim ~6 mm).
-      cup:
-        uri: "_staging_cup_plate/cup.usda"
-        radius: 0.0366
-        pose: {x: 0.7674, y: -0.1693, z: 0.002, yaw: -1.5708}
-      plate:
-        uri: "_staging_cup_plate/plate.usda"
-        radius: 0.090
-        pose: {x: 0.7723, y: 0.0683, z: 0.002, yaw: -1.5708}
+models:
+  sobit_home:
+    pose: {x: 0.0, y: 0.0, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 0.0}
+  # Visual-only floor baked from real2sim's 3DGS room (build_rug_usd.py): with the white ground the
+  # wrist images send pi05_cup's first chunks backwards (offline: background swap restores them).
+  rug:
+    uri: "_staging_cup_plate/rug.usda"
+    radius: 0.0
+    pose: {x: 0.0, y: 0.0, z: 0.0005}
+  # real2sim table frame (0.1693, 0.2674) seen from the base at (0, -0.5) yaw 90 deg; the objects'
+  # table yaw 0 is base yaw -90 deg (the cup rests tilted 3.2 deg, so its yaw moves the rim ~6 mm).
+  cup:
+    uri: "_staging_cup_plate/cup.usda"
+    radius: 0.0366
+    pose: {x: 0.7674, y: -0.1693, z: 0.002, yaw: -1.5708}
+  plate:
+    uri: "_staging_cup_plate/plate.usda"
+    radius: 0.090
+    pose: {x: 0.7723, y: 0.0683, z: 0.002, yaw: -1.5708}

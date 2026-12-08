@@ -1,5 +1,5 @@
-# World-reset scene for SOBIT HOME with official YUBI grippers in MuJoCo (mujoco_ros2_control): the cup-on-plate layout
-# of AIRoA yubi-real2sim's SOBIT HOME run (pi05_cup), same start joints as the Isaac preset. Cup and plate are free
+# World-reset config for SOBIT HOME with official YUBI grippers in MuJoCo (mujoco_ros2_control): the cup-on-plate layout
+# of AIRoA yubi-real2sim's SOBIT HOME run (pi05_cup), same start joints as the Isaac config. Cup and plate are free
 # bodies of the scene MJCF (sobits_sim_worlds/export/mujoco_yubi); sobits_sim_worlds' mujoco_sim_server.py --yubi
 # (sim_minimal sim_server:=yubi) serves the simulation_interfaces calls of backend "mujoco" (cup / plate poses, fixed
 # base). Rug and room are static visuals.
@@ -7,8 +7,8 @@
 /**:
   ros__parameters:
     world_reset:
-      # Scene (presets, models, world): sobits_vla_common config/tasks/sobit_home_mujoco_yubi_cup_floor.yaml (sobits_sim_worlds ADR 0003).
-      scene: "sobits_vla_common/sobit_home_mujoco_yubi_cup_floor"
+      # Task (models, world): sobits_vla_common config/tasks/sobit_home_mujoco_yubi_cup_floor.yaml (sobits_sim_worlds ADR 0003).
+      task: "sobits_vla_common/sobit_home_mujoco_yubi_cup_floor"
       backend: "mujoco"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"

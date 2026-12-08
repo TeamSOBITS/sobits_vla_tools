@@ -1,4 +1,4 @@
-# World-reset scene for SOBIT HOME with YUBI grippers in Isaac Sim (rcw2026_data_collection):
+# World-reset config for SOBIT HOME with YUBI grippers in Isaac Sim (rcw2026_data_collection):
 # pear and bowl on the laundry desk, as world_reset_sobit_home_gz_yubi_pear.yaml. The base is
 # never teleported: the bringup spawns the robot at its stance:
 #   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac \
@@ -8,8 +8,8 @@
 /**:
   ros__parameters:
     world_reset:
-      # Scene (presets, models, world): sobits_vla_common config/tasks/sobit_home_isaac_yubi_pear.yaml (sobits_sim_worlds ADR 0003).
-      scene: "sobits_vla_common/sobit_home_isaac_yubi_pear"
+      # Task (models, world): sobits_vla_common config/tasks/sobit_home_isaac_yubi_pear.yaml (sobits_sim_worlds ADR 0003).
+      task: "sobits_vla_common/sobit_home_isaac_yubi_pear"
       backend: "isaac"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"

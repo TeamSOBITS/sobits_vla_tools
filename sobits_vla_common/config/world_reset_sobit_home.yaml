@@ -1,10 +1,11 @@
 /**:
   ros__parameters:
-    # Robot side of the reset (joint reset pose, wheel straightening); the scene (presets, models, poses,
-    # randomize ranges) is the sobits_sim_worlds scene file named by world_reset.scene.
+    # Robot side of the reset (joint reset pose, wheel straightening) for sobits_sim_worlds' world_reset_node;
+    # the scene (models, poses, randomize ranges) is the task named by world_reset.task.
     world_reset:
-      # Scene (presets, models, world): sobits_sim_worlds config/tasks/sobit_home.yaml (ADR 0003).
-      scene: "sobit_home"
+      # Task (models, world): config/tasks/sobit_home_pickup_block.yaml of this package (sobits_sim_worlds ADR 0003);
+      # until 2026-12-08 the active preset pickup_block of sobits_sim_worlds' sobit_home task.
+      task: "sobits_vla_common/sobit_home_pickup_block"
       settle_s: 0.5
       # Robot re-pose, published straight to the joint controllers before the
       # teleports (arm reaction torque shoves the brake-less base, so posing
