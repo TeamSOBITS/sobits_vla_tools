@@ -1217,7 +1217,7 @@ class LeRobotDeployNode(Node):
         with open(path, 'r') as f:
             params = (yaml.safe_load(f) or {}).get('/**', {}).get(
                 'ros__parameters', {})
-        # The world_reset YAML names its scene file (sobits_sim_worlds config/scenes, ADR 0003).
+        # The world_reset YAML names its scene file (sobits_sim_worlds config/tasks or <package>/<name>, ADR 0003).
         scene_name = str(params.get('world_reset', {}).get('scene') or '')
         if not scene_name:
             if scoring_required:

@@ -56,7 +56,7 @@ nodes:
   per-controller `gamepad.<controller>.button_mapping.*` tree.
 - `world_reset_node.py` — the robot side (joint reset poses, wheel straightening, backend) read from
   `sobits_vla_common/config/world_reset_<robot>.yaml`; `world_reset.scene` names the scene file (presets, models,
-  randomize ranges) in sobits_sim_worlds `config/scenes/` (its ADR 0003), sampled and placed by its SceneResetter.
+  randomize ranges) in sobits_sim_worlds `config/tasks/`, or `sobits_vla_common/<name>` for this package's own `config/tasks/` (the YUBI tasks; sobits_sim_worlds ADR 0003), sampled and placed by its SceneResetter.
 
 ## Topics / services
 

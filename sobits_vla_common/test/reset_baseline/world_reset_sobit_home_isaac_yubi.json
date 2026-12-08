@@ -1,0 +1,389 @@
+{
+ "config": "world_reset_sobit_home_isaac_yubi.yaml",
+ "seed": 0,
+ "resets": 20,
+ "presets": {
+  "can_simple": [
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.696334689,
+      0.336477264,
+      1.0614,
+      0.0,
+      0.0,
+      -0.246950793,
+      0.969028021
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.731464995,
+      0.321676483,
+      1.0614,
+      0.0,
+      0.0,
+      -0.294238753,
+      0.955731948
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.699972085,
+      0.309198764,
+      1.0614,
+      0.0,
+      0.0,
+      -0.073456787,
+      0.997298401
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.711997078,
+      0.345486773,
+      1.0614,
+      0.0,
+      0.0,
+      0.014723694,
+      0.999891601
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.730089729,
+      0.336348252,
+      1.0614,
+      0.0,
+      0.0,
+      0.363356425,
+      0.931650207
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.73196962,
+      0.345584775,
+      1.0614,
+      0.0,
+      0.0,
+      0.99853817,
+      0.054051122
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.698386966,
+      0.345129957,
+      1.0614,
+      0.0,
+      0.0,
+      -0.561701035,
+      0.827340285
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.703210095,
+      0.344930297,
+      1.0614,
+      0.0,
+      0.0,
+      0.5463532,
+      0.837554882
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.718671437,
+      0.297042072,
+      1.0614,
+      0.0,
+      0.0,
+      -0.205334778,
+      0.978691795
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.710346782,
+      0.345780663,
+      1.0614,
+      0.0,
+      0.0,
+      0.994502435,
+      0.104713449
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.718379413,
+      0.342918596,
+      1.0614,
+      0.0,
+      0.0,
+      -0.683420121,
+      0.7300253
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.69869833,
+      0.323921958,
+      1.0614,
+      0.0,
+      0.0,
+      -0.999027323,
+      0.04409543
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.703817719,
+      0.314929413,
+      1.0614,
+      0.0,
+      0.0,
+      0.852386845,
+      0.52291172
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.706910808,
+      0.291068569,
+      1.0614,
+      0.0,
+      0.0,
+      -0.020174406,
+      0.999796476
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.694943833,
+      0.305634653,
+      1.0614,
+      0.0,
+      0.0,
+      -0.521952137,
+      0.852974775
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.694771726,
+      0.302464025,
+      1.0614,
+      0.0,
+      0.0,
+      0.210505231,
+      0.977592731
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.732683044,
+      0.349052415,
+      1.0614,
+      0.0,
+      0.0,
+      0.81484898,
+      0.579673305
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.720121826,
+      0.295826749,
+      1.0614,
+      0.0,
+      0.0,
+      -0.535683063,
+      0.844419124
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.716523561,
+      0.346970029,
+      1.0614,
+      0.0,
+      0.0,
+      -0.941880229,
+      0.335948856
+     ]
+    ]
+   },
+   {
+    "success": true,
+    "placed": [
+     "tomato_soup_can"
+    ],
+    "calls": [
+     [
+      "set_pose",
+      "tomato_soup_can",
+      -3.713923965,
+      0.333393685,
+      1.0614,
+      0.0,
+      0.0,
+      0.148489206,
+      0.988914028
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -31,7 +31,7 @@
 """
 World reset node: the single owner of scene-reset logic for both deploy and collection.
 
-Loads the scene file named by world_reset.scene (sobits_sim_worlds config/scenes, ADR 0003) and places every
+Loads the scene file named by world_reset.scene (sobits_sim_worlds config/tasks, or <package>/<name> for a package's config/tasks; ADR 0003) and places every
 model of a preset -- position and orientation -- through sobits_sim_worlds' SceneResetter (SceneClient,
 simulation_interfaces, ADR 0002): spawn-or-teleport, and remove = delete (Gazebo) or park
 (Isaac Sim, MuJoCo). Teleports run only when use_sim_time is true. The robot re-pose is published straight
@@ -42,7 +42,7 @@ the executor.
 
 Parameters:
 
-  world_reset.scene            str     scene name (sobits_sim_worlds config/scenes/<name>.yaml) or path
+  world_reset.scene            str     task name (sobits_sim_worlds config/tasks/<name>.yaml), <package>/<name>, or path
   world_reset.backend          str     simulator: 'gz' (default; needs ros_gz_sim gzserver,
                                        sim_minimal simulator:=gz), 'isaac' (urdf2usd_ros
                                        runner) or 'mujoco' (sim_minimal sim_server:=true)
@@ -88,7 +88,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 # at runtime (Template can't nest a dynamic key inside another dynamic key).
 _SCHEMA = {
     'world_reset': {
-        # Scene file: a name in sobits_sim_worlds config/scenes/ or a path (ADR 0003).
+        # Task file: a name in sobits_sim_worlds config/tasks/, <package>/<name> (e.g. sobits_vla_common/...) or a path.
         'scene': P(''),
         'backend': P('gz'),
         'asset_root': P(''),

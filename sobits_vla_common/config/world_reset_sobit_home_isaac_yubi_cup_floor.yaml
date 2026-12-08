@@ -7,8 +7,8 @@
 /**:
   ros__parameters:
     world_reset:
-      # Scene (presets, models, world): sobits_sim_worlds config/scenes/sobit_home_isaac_yubi_cup_floor.yaml (ADR 0003).
-      scene: "sobit_home_isaac_yubi_cup_floor"
+      # Scene (presets, models, world): sobits_vla_common config/tasks/sobit_home_isaac_yubi_cup_floor.yaml (sobits_sim_worlds ADR 0003).
+      scene: "sobits_vla_common/sobit_home_isaac_yubi_cup_floor"
       backend: "isaac"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"

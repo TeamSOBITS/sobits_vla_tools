@@ -3,7 +3,7 @@
     # Robot side of the reset (joint reset pose, wheel straightening); the scene (presets, models, poses,
     # randomize ranges) is the sobits_sim_worlds scene file named by world_reset.scene.
     world_reset:
-      # Scene (presets, models, world): sobits_sim_worlds config/scenes/sobit_home.yaml (ADR 0003).
+      # Scene (presets, models, world): sobits_sim_worlds config/tasks/sobit_home.yaml (ADR 0003).
       scene: "sobit_home"
       settle_s: 0.5
       # Robot re-pose, published straight to the joint controllers before the

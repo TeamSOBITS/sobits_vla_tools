@@ -1,0 +1,31 @@
+# Task (ADR 0003 of sobits_sim_worlds, moved here from its config/tasks on 2026-12-08): converted from config/world_reset_sobit_home_isaac_yubi_pear.yaml
+# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.scene.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+world: "rcw2026_data_collection"
+active_preset: "pear_bowl"
+presets:
+  # Desk top z 0.7337. Robot pose listed for the logger baseline only.
+  pear_bowl:
+    models:
+      pear:
+        uri: "usd/models/ycb_016_pear/ycb_016_pear.usda"
+        radius: 0.0499
+        pose: {x: -3.0, y: 4.35, z: 0.7337}
+        randomize:
+          x: [-0.05, 0.05]
+          y: [-0.05, 0.05]
+          yaw: [-3.1416, 3.1416]
+      # sobits_isaaclab YCB bowl (flattened to ASCII, convex decomposition): its origin is (-0.0148, -0.0437) off the bowl centre, so the
+      # pose is shifted to put the centre at (-2.84, 4.35), 0.16 m right of the pear.
+      bowl:
+        uri: "_staging_bowl/ycb_024_bowl.usda"
+        radius: 0.0813
+        pose: {x: -2.8252, y: 4.3937, z: 0.7342}
+        randomize:
+          x: [-0.05, 0.05]
+          y: [-0.05, 0.05]
+    reference:
+      sobit_home:
+        pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
