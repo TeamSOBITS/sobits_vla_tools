@@ -66,11 +66,12 @@ def _load_schema(rel_py: str):
 # static schema; anything else unknown is a typo or a dead key.
 _CASES = [
     (
-        'sobits_vla_common/sobits_vla_common/world_reset_node.py',
+        # sobits_sim_worlds' world_reset_node (a sibling checkout); its world_reset configs are this package's.
+        '../sobits_sim_worlds/sobits_sim_worlds/randomization/world_reset_node.py',
         'world_reset_node',
         'sobits_vla_common/config/world_reset*.yaml',
-        # Per-preset scene blocks and per-group reset_pose blocks.
-        [r'^world_reset\.reset_pose\.[^.]+\..+', r'^world_reset\.[^.]+\..+'],
+        # Per-group reset_pose blocks.
+        [r'^world_reset\.reset_pose\.[^.]+\..+'],
     ),
     (
         'sobits_vla_deploy/sobits_vla_deploy/deploy_node.py',
@@ -107,6 +108,8 @@ def _params():
 
 @pytest.mark.parametrize('schema_py, node_name, cfg, allowed', list(_params()))
 def test_config_matches_schema(schema_py, node_name, cfg, allowed):
+    if not (_REPO / schema_py).is_file():
+        pytest.skip('{} is not checked out here'.format(schema_py))
     schema = _load_schema(schema_py)
     problems = validate_config(schema, str(cfg), node_name)
     real = [

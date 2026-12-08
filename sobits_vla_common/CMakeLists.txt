@@ -67,7 +67,6 @@ ament_index_register_resource(sobits_sim_worlds_layouts CONTENT "config/worlds")
 
 # Install executable scripts
 install(PROGRAMS
-  scripts/world_reset_node
   scripts/recompute_quantile_stats
   scripts/mujoco_sim_interfaces
   DESTINATION lib/${PROJECT_NAME}
