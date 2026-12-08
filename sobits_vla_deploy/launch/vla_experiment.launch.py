@@ -63,7 +63,8 @@ from sobits_vla_common.launch.utils import (
 )
 from sobits_vla_deploy.launch_helpers import (
     controller_and_teleop_actions, resolve_deploy_config, servo_backend_actions, str_to_bool,
-    world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
+    world_reset_actions, world_reset_config_path, world_reset_scene_of,
+    WORLD_RESET_SCENE_DESCRIPTION,
 )
 import yaml
 
@@ -128,7 +129,8 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
     controller = LaunchConfiguration('controller').perform(context).strip()
 
     world_reset_config = world_reset_config_path(
-        robot_name, LaunchConfiguration('world_reset_scene').perform(context).strip())
+        robot_name, world_reset_scene_of(
+            config_file, LaunchConfiguration('world_reset_scene').perform(context).strip()))
 
     overrides = {
         'use_sim_time': use_sim_time,

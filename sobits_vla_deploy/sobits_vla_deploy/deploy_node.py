@@ -319,6 +319,10 @@ _SCHEMA = {
         # sobits_sim_worlds world_reset_node (ResetSimulation, SCOPE_STATE:
         # robot to its reset pose, task re-drawn); its world_reset.task.
         'world_service': P('world_reset_node/reset_simulation'),
+        # world_reset config this deploy config needs (a stem in sobits_vla_common
+        # config/, or a path). Read by the launch when world_reset_scene:= is not
+        # given; '' = world_reset_<robot_name>. Not read by this node.
+        'world_reset_scene': P(''),
         # Keep above the reset node's worst case, else resets overlap.
         'timeout_s': P(45.0),
     },

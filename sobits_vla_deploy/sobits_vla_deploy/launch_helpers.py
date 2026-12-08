@@ -61,10 +61,30 @@ def world_reset_config_path(robot_name: str, scene: str = '') -> str:
     return os.path.join(config_dir, 'world_reset_' + robot_name + '.yaml')
 
 
+def world_reset_scene_of(config_file: str, scene: str = '') -> str:
+    """
+    World_reset config a deploy run uses: *scene* (the world_reset_scene launch argument) when given.
+
+    Otherwise the deploy config's own reset.world_reset_scene (a config that needs one scene names
+    it, so its launch line cannot forget it), else '' (world_reset_<robot_name>).
+    """
+    if scene:
+        return scene
+    try:
+        import yaml
+        with open(config_file, 'r') as f:
+            data = yaml.safe_load(f) or {}
+    except (OSError, ValueError):
+        return ''
+    params = (data.get('/**') or {}).get('ros__parameters') or {}
+    return str((params.get('reset') or {}).get('world_reset_scene') or '').strip()
+
+
 WORLD_RESET_SCENE_DESCRIPTION = (
     'world_reset config YAML (robot reset pose + world_reset.task): a path, '
     'or a stem inside sobits_vla_common config/ (e.g. '
-    'world_reset_sobit_home_isaac_yubi). Empty = world_reset_<robot_name>.'
+    'world_reset_sobit_home_isaac_yubi). Empty = the deploy config\'s '
+    'reset.world_reset_scene, else world_reset_<robot_name>.'
 )
 
 
