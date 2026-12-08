@@ -46,17 +46,13 @@ presets:
         pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
       orange_a:
         uri: "model://ycb_017_orange"
-        radius: 0.037
         pose: {x: -3.135, y: 4.33, z: 0.7337}
       orange_b:
         uri: "model://ycb_017_orange"
-        radius: 0.037
         pose: {x: -3.045, y: 4.33, z: 0.7337}
       orange_c:
         uri: "model://ycb_017_orange"
-        radius: 0.037
         pose: {x: -2.955, y: 4.33, z: 0.7337}
       orange_d:
         uri: "model://ycb_017_orange"
-        radius: 0.037
         pose: {x: -2.865, y: 4.33, z: 0.7337}
