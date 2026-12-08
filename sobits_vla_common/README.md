@@ -15,7 +15,13 @@ supplying the config/robot-descriptor plumbing every stage reads.
 | Executable | Language | Role |
 |---|---|---|
 | `gamepad_clt_node` | C++ | Translates `/joy` button presses into `sobits_interfaces/srv/VlaCommand` requests against the collection or deploy stage. |
-| `world_reset_node` | Python (`scripts/world_reset_node`) | Puts the robot and a scene preset back between episodes (Gazebo, Isaac Sim, MuJoCo). |
+
+The world reset node the collection/deploy stages start between episodes is
+sobits_sim_worlds' `world_reset_node.py` (`~/reset_simulation`,
+`simulation_interfaces/srv/ResetSimulation`); its parameters are this package's
+`config/world_reset_<robot>.yaml` (robot reset pose, wheel straightening,
+backend) and `world_reset.task`, one task of `config/tasks/` here
+(`sobits_vla_common/<task>`, one task per file; sobits_sim_worlds ADR 0003).
 
 None of these are meant to be run standalone in production — they are
 brought up by the collection/deploy launch files (see those packages'
@@ -54,9 +60,11 @@ nodes:
   `gamepad.command_service`, `gamepad.controller`,
   `gamepad.button_cooldown_duration`, `gamepad.deploy_service_match`, plus a
   per-controller `gamepad.<controller>.button_mapping.*` tree.
-- `world_reset_node.py` — the robot side (joint reset poses, wheel straightening, backend) read from
-  `sobits_vla_common/config/world_reset_<robot>.yaml`; `world_reset.scene` names the scene file (presets, models,
-  randomize ranges) in sobits_sim_worlds `config/tasks/`, or `sobits_vla_common/<name>` for this package's own `config/tasks/` (the YUBI tasks; sobits_sim_worlds ADR 0003), sampled and placed by its SceneResetter.
+- `config/world_reset_<robot>.yaml` — parameters of sobits_sim_worlds' `world_reset_node.py` (schema in
+  `sobits_sim_worlds/randomization/world_reset_node.py`): the robot side (joint reset poses, wheel straightening,
+  backend) and `world_reset.task`, the task it places: a sobits_sim_worlds `config/tasks/` name, or
+  `sobits_vla_common/<task>` for this package's own `config/tasks/` (the SOBIT HOME and YUBI tasks, one task per
+  file; sobits_sim_worlds ADR 0003).
 
 ## Topics / services
 
@@ -68,7 +76,7 @@ namespaced. Consumers address it by the owner's relative name,
 | Node | Advertises | Consumes |
 |---|---|---|
 | `gamepad_clt_node` | — | `joy` (`sensor_msgs/Joy`, robot I/O, absolute via remap); also `<owner>/status` (`VlaStatus`, both stages) to follow the stage state (auto-save, terminal calls); `gamepad.command_service` param, e.g. `sobits_vla_deploy/command` or `vla_rosbag_collection/command` |
-| `world_reset_node` | `~/reset_world` (`sobits_interfaces/srv/VlaResetWorld`) | robot model/joint topics from the descriptor (absolute) |
+| `world_reset_node` (sobits_sim_worlds) | `~/reset_simulation` (`simulation_interfaces/srv/ResetSimulation`: `SCOPE_STATE` resets robot and task, `SCOPE_SPAWNED` removes the task's objects) | robot joint topics from its world_reset config (absolute) |
 
 ## Outputs
 
