@@ -1,0 +1,75 @@
+# world_reset_sobit_home.yaml (same robot part) with the pear and bowl on the laundry desk of
+# rcw2026_arena: the scene of the Dream-1 deploy configs (deploy_config_sobit_home_dream*), which asked the
+# reset node for the preset "default" until 2026-12-08. Select with world_reset_scene:=world_reset_sobit_home_pear_bowl.
+/**:
+  ros__parameters:
+    # Robot side of the reset (joint reset pose, wheel straightening) for sobits_sim_worlds' world_reset_node;
+    # the scene (models, poses, randomize ranges) is the task named by world_reset.task.
+    world_reset:
+      # Task (models, world): config/tasks/sobit_home_pear_bowl.yaml of this package (sobits_sim_worlds ADR 0003);
+      # until 2026-12-08 the preset "default" of sobits_sim_worlds' sobit_home task.
+      task: "sobits_vla_common/sobit_home_pear_bowl"
+      settle_s: 0.5
+      # Robot re-pose, published straight to the joint controllers before the
+      # teleports (arm reaction torque shoves the brake-less base, so posing
+      # afterwards would push it off target). Mirrors vla_pose_on_table in
+      # sobits_teleop config/sobit_home/quest_vla.yaml -- keep the two in sync.
+      # Omit reset_pose.groups to skip re-posing entirely.
+      # Absolute: this node runs un-namespaced, so a relative name resolves to
+      # /joint_states, where the robot publishes nothing.
+      joint_states_topic: "/sobit_home/joint_states"
+      # Swerve steering is not in reset_pose and keeps the previous episode's angle
+      # (0 to -2.9 rad seen in smolvla_90k_run3); straighten it before the teleport.
+      straighten_wheels:
+        cmd_vel_topic: "/sobit_home/cmd_vel"
+        joints: ["wheel_steer_f_l_joint", "wheel_steer_f_r_joint",
+                 "wheel_steer_b_l_joint", "wheel_steer_b_r_joint"]
+        wait_s: 4.0
+        tol_rad: 0.05
+      reset_pose:
+        time_from_start: 3.0
+        # true: block until the arm stops moving (or wait_s elapses) before
+        # teleporting. false: teleport as soon as the trajectories are
+        # published -- faster, but arm reaction torque can shove the base off
+        # its target pose.
+        wait: true
+        wait_s: 6.0
+        groups: ["head", "body", "arm_left", "arm_right", "hand_left", "hand_right"]
+        # TEMP(eval): tomato_trash start = frame 0 of all 200 episodes (std < 0.01);
+        # pickup_block eval used its v1.1 episode-0 pose instead.
+        head:
+          topic: "/sobit_home/head_position_controller/joint_trajectory"
+          joints: ["head_pan_joint", "head_tilt_joint"]
+          positions: [0.0, 0.0]
+        body:
+          topic: "/sobit_home/body_position_controller/joint_trajectory"
+          joints:    [ body_lift_joint ]
+          positions: [ 0.3             ]
+        arm_left:
+          topic: "/sobit_home/arm_left_position_controller/joint_trajectory"
+          joints: ["arm_left_shoulder_tilt_joint", "arm_left_upper_roll_joint",
+                   "arm_left_upper_flex_joint", "arm_left_elbow_joint",
+                   "arm_left_lower_flex_joint", "arm_left_wrist_tilt_joint",
+                   "arm_left_wrist_roll_joint"]
+          positions: [-0.75, -1.22, -0.2, 2.5, 0.0, 0.0, 0.0]
+        arm_right:
+          topic: "/sobit_home/arm_right_position_controller/joint_trajectory"
+          joints: [ arm_right_shoulder_tilt_joint, arm_right_upper_roll_joint,
+                    arm_right_upper_flex_joint,    arm_right_elbow_joint,
+                    arm_right_lower_flex_joint,    arm_right_wrist_tilt_joint,
+                    arm_right_wrist_roll_joint ]
+          positions: [ -0.75, -1.22, -0.2, 2.5, 0.0, 0.0, 0.0 ]
+        hand_left:
+          topic: "/sobit_home/hand_left_position_controller/joint_trajectory"
+          joints: ["hand_left_finger_c_mcp_joint", "hand_left_finger_c_ip_joint",
+                   "hand_left_finger_l_mcp_joint", "hand_left_finger_l_pip_joint",
+                   "hand_left_finger_l_dip_joint", "hand_left_finger_r_pip_joint",
+                   "hand_left_finger_r_dip_joint"]
+          positions: [-1.57, 0.0, -1.5707, 1.57, 0.0, -1.57, 0.0]
+        hand_right:
+          topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
+          joints: ["hand_right_finger_c_mcp_joint", "hand_right_finger_c_ip_joint",
+                   "hand_right_finger_l_mcp_joint", "hand_right_finger_l_pip_joint",
+                   "hand_right_finger_l_dip_joint", "hand_right_finger_r_pip_joint",
+                   "hand_right_finger_r_dip_joint"]
+          positions: [1.57, 0.0, 1.57, 1.57, 0.0, -1.57, 0.0]

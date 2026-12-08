@@ -1,15 +1,16 @@
-# World-reset scene for SOBIT HOME with YUBI grippers in Gazebo (rcw2026_data_collection):
+# World-reset config for SOBIT HOME with YUBI grippers in Gazebo (rcw2026_arena):
 # pear and bowl on the laundry desk, robot parked 0.75 m in front of the pear. Used by the
 # AIRoA-0 / YUBI pi0.5 evals (deploy_config_sobit_home_yubi_*_pear): grippers only, base frozen:
 #   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=gz \
-#     world_model:=rcw2026_data_collection hand_left_type:=yubi hand_right_type:=yubi \
+#     world_model:=rcw2026_arena hand_left_type:=yubi hand_right_type:=yubi \
 #     enable_moveit:=true enable_mobile_base:=false \
 #     robot_coords_x:=-3.0 robot_coords_y:=3.60 robot_coords_Y:=1.5708
 # Select with world_reset_scene:=world_reset_sobit_home_gz_yubi_pear.
 /**:
   ros__parameters:
     world_reset:
-      world_name: "rcw2026_data_collection"
+      # Task (models, world): sobits_vla_common config/tasks/sobit_home_gz_yubi_pear.yaml (sobits_sim_worlds ADR 0003).
+      task: "sobits_vla_common/sobit_home_gz_yubi_pear"
       backend: "gz"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"
@@ -51,60 +52,3 @@
           topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
           joints: ["right_right_finger_joint"]
           positions: [0.78]
-      presets: ["pear_bowl", "pear_bowl_fixed", "oranges"]
-      active_preset: "pear_bowl"
-
-      # Same layout as preset "default" of world_reset_sobit_home.yaml (recentred YCB models,
-      # desk top z 0.7337); the bowl is on the robot's right, 0.16 m from the pear.
-      pear_bowl:
-        models: ["sobit_home", "pear", "bowl"]
-        sobit_home:
-          pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
-        pear:
-          radius: 0.0499
-          pose: {x: -3.0, y: 4.35, z: 0.7337}
-          randomize:
-            x: [-0.05, 0.05]
-            y: [-0.05, 0.05]
-            yaw: [-3.1416, 3.1416]
-        bowl:
-          radius: 0.0813
-          pose: {x: -2.84, y: 4.3501, z: 0.7337}
-          randomize:
-            x: [-0.05, 0.05]
-            y: [-0.05, 0.05]
-
-      # Nominal poses, no randomization: the first probes of a checkpoint.
-      pear_bowl_fixed:
-        models: ["sobit_home", "pear", "bowl"]
-        sobit_home:
-          pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
-        pear:
-          radius: 0.0499
-          pose: {x: -3.0, y: 4.35, z: 0.7337}
-        bowl:
-          radius: 0.0813
-          pose: {x: -2.84, y: 4.3501, z: 0.7337}
-
-      # Pipeline check on the trained task of AIRoA-0 examples/orange_pyramid
-      # ("Stack four oranges into a pyramid."): four oranges in a row, 9 cm apart.
-      oranges:
-        models: ["sobit_home", "orange_a", "orange_b", "orange_c", "orange_d"]
-        sobit_home:
-          pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
-        orange_a:
-          uri: "model://ycb_017_orange"
-          radius: 0.037
-          pose: {x: -3.135, y: 4.33, z: 0.7337}
-        orange_b:
-          uri: "model://ycb_017_orange"
-          radius: 0.037
-          pose: {x: -3.045, y: 4.33, z: 0.7337}
-        orange_c:
-          uri: "model://ycb_017_orange"
-          radius: 0.037
-          pose: {x: -2.955, y: 4.33, z: 0.7337}
-        orange_d:
-          uri: "model://ycb_017_orange"
-          radius: 0.037
-          pose: {x: -2.865, y: 4.33, z: 0.7337}

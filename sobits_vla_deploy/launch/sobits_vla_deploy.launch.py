@@ -37,7 +37,8 @@ from launch_ros.substitutions import FindPackageShare
 from sobits_vla_common.launch.utils import default_pixi_manifest, pixi_launch_arguments
 from sobits_vla_deploy.launch_helpers import (
     controller_and_teleop_actions, node_prefix, resolve_deploy_config, servo_backend_actions,
-    str_to_bool, world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
+    str_to_bool, world_reset_actions, world_reset_config_path, world_reset_scene_of,
+    WORLD_RESET_SCENE_DESCRIPTION,
 )
 
 # Required for PI05 bfloat16 model loading on CUDA without OOM.
@@ -82,7 +83,8 @@ def _create_deploy_node(context, *args, **kwargs):
     model_use_amp_raw = LaunchConfiguration('model_use_amp').perform(context).strip()
 
     world_reset_config = world_reset_config_path(
-        robot_name, LaunchConfiguration('world_reset_scene').perform(context).strip())
+        robot_name, world_reset_scene_of(
+            config_file, LaunchConfiguration('world_reset_scene').perform(context).strip()))
 
     overrides = {'use_sim_time': use_sim_time}
     if os.path.isfile(world_reset_config):

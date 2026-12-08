@@ -61,9 +61,12 @@ install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
 )
 
+# Data-collection world layouts (config/worlds, untracked): sobits_sim_worlds looks layouts up in the packages
+# that register this resource (content: the layout folder, relative to share/<package>).
+ament_index_register_resource(sobits_sim_worlds_layouts CONTENT "config/worlds")
+
 # Install executable scripts
 install(PROGRAMS
-  scripts/world_reset_node
   scripts/recompute_quantile_stats
   scripts/mujoco_sim_interfaces
   DESTINATION lib/${PROJECT_NAME}
@@ -136,7 +139,7 @@ if(BUILD_TESTING)
       )
     endif()
 
-    # world_reset / gz_utils / param_schema unit tests -- pure Python, only
+    # gz_utils / param_schema / config schema unit tests -- pure Python, only
     # need pytest and PyYAML (no lerobot, no rclpy). Reuse any pixi env with them.
     set(_wr_probe_py
       "import importlib.util as u, sys; sys.exit(int(not (u.find_spec('pytest') and u.find_spec('yaml'))))")
@@ -160,16 +163,10 @@ if(BUILD_TESTING)
       endforeach()
     endif()
     if(_wr_python STREQUAL "")
-      message(STATUS "world_reset/gz_utils/param_schema tests: no pixi env with pytest+yaml"
+      message(STATUS "gz_utils/param_schema tests: no pixi env with pytest+yaml"
         " - test skipped (run 'pixi install' in sobits_vla_tools)")
     else()
-      message(STATUS "world_reset/gz_utils/param_schema tests: using ${_wr_python}")
-      ament_add_pytest_test(test_world_reset test/test_world_reset.py
-        PYTHON_EXECUTABLE "${_wr_python}"
-        APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
-          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
-        TIMEOUT 60
-      )
+      message(STATUS "gz_utils/param_schema tests: using ${_wr_python}")
       ament_add_pytest_test(test_gz_utils test/test_gz_utils.py
         PYTHON_EXECUTABLE "${_wr_python}"
         APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}

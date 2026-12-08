@@ -58,7 +58,6 @@
     logging:
       enabled: false
       log_dir: ""
-      scene_preset: "pear_bowl"
       scene_backend: gz
       # The bowl is on the robot's right: the right gripper is the one expected to carry the pear.
       ee_name: right
@@ -81,8 +80,7 @@
         place_settle_s: 1.0
 
     reset:
-      world_service: "world_reset_node/reset_world"
-      preset: "pear_bowl"
+      world_service: "world_reset_node/reset_simulation"
       timeout_s: 45.0
 
     robot:

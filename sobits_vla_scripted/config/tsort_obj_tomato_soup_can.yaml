@@ -1,7 +1,7 @@
 # T-sort object overlay: tomato_soup_can (ycb_010_tomato_soup_can) -> right container. Planning shape = bounding cylinder.
 object:
   name: tomato_soup_can
-  entity: {path: /tomato_soup_can, body: /tomato_soup_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda}
+  entity: {path: /tomato_soup_can, body: /tomato_soup_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda}
   shape: {type: cylinder, radius: 0.0335, height: 0.1013, origin: base}
 grasp:
   approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 70.0, _replace: true}

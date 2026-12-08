@@ -1,7 +1,7 @@
 # T-sort object overlay: tuna_can (ycb_007_tuna_fish_can) -> right container. Planning shape = bounding cylinder.
 object:
   name: tuna_can
-  entity: {path: /tuna_can, body: /tuna_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_007_tuna_fish_can/ycb_007_tuna_fish_can.usda}
+  entity: {path: /tuna_can, body: /tuna_can/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_007_tuna_fish_can/ycb_007_tuna_fish_can.usda}
   shape: {type: cylinder, radius: 0.043, height: 0.033, origin: base}
 grasp:
   approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 90.0, _replace: true}

@@ -4,7 +4,7 @@ object:
   entity:
     path: /tomato_soup_can
     body: /tomato_soup_can/body        # rigid-body prim that actually moves
-    uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda
+    uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda
   shape: {type: cylinder, radius: 0.0335, height: 0.1013, origin: base}
   pose: [-3.717, 0.321, 1.0614, 0.0, 0.0, 0.0]   # world x y z roll pitch yaw; dropped 3 mm onto the board
   settle_time: 1.0                                # [s]
@@ -15,7 +15,7 @@ obstacles:
     support: true                     # the object stands on it: object-shelf contact allowed
     geometry:
       type: mesh
-      file: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/models/rcw26_shelf/meshes/shelf.glb
+      file: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/models/rcw26_shelf/meshes/shelf.glb
       scale: 2.0178
       local_pose: [0.0, 0.0, 1.0100, 1.5708, 0.0, 0.0]   # visual pose in the SDF (glb is Y-up)
   - name: bin

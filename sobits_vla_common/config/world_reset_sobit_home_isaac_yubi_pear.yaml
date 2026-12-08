@@ -1,14 +1,15 @@
-# World-reset scene for SOBIT HOME with YUBI grippers in Isaac Sim (rcw2026_data_collection):
+# World-reset config for SOBIT HOME with YUBI grippers in Isaac Sim (rcw2026_arena):
 # pear and bowl on the laundry desk, as world_reset_sobit_home_gz_yubi_pear.yaml. The base is
 # never teleported: the bringup spawns the robot at its stance:
 #   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac \
-#     world_model:=rcw2026_data_collection hand_left_type:=yubi hand_right_type:=yubi \
+#     world_model:=rcw2026_arena hand_left_type:=yubi hand_right_type:=yubi \
 #     enable_moveit:=true robot_coords_x:=-3.0 robot_coords_y:=3.60 robot_coords_Y:=1.5708
 # Select with world_reset_scene:=world_reset_sobit_home_isaac_yubi_pear.
 /**:
   ros__parameters:
     world_reset:
-      world_name: "rcw2026_data_collection"
+      # Task (models, world): sobits_vla_common config/tasks/sobit_home_isaac_yubi_pear.yaml (sobits_sim_worlds ADR 0003).
+      task: "sobits_vla_common/sobit_home_isaac_yubi_pear"
       backend: "isaac"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"
@@ -50,28 +51,3 @@
           topic: "/sobit_home/hand_right_position_controller/joint_trajectory"
           joints: ["right_right_finger_joint"]
           positions: [0.78]
-      presets: ["pear_bowl"]
-      active_preset: "pear_bowl"
-
-      # Desk top z 0.7337. Robot pose listed for the logger baseline only.
-      pear_bowl:
-        models: ["pear", "bowl"]
-        sobit_home:
-          pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
-        pear:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_016_pear/ycb_016_pear.usda"
-          radius: 0.0499
-          pose: {x: -3.0, y: 4.35, z: 0.7337}
-          randomize:
-            x: [-0.05, 0.05]
-            y: [-0.05, 0.05]
-            yaw: [-3.1416, 3.1416]
-        # sobits_isaaclab YCB bowl (flattened to ASCII, convex decomposition): its origin is (-0.0148, -0.0437) off the bowl centre, so the
-        # pose is shifted to put the centre at (-2.84, 4.35), 0.16 m right of the pear.
-        bowl:
-          uri: "/home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/_staging_bowl/ycb_024_bowl.usda"
-          radius: 0.0813
-          pose: {x: -2.8252, y: 4.3937, z: 0.7342}
-          randomize:
-            x: [-0.05, 0.05]
-            y: [-0.05, 0.05]

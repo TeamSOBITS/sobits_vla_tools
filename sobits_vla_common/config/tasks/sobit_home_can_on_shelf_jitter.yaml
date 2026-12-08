@@ -1,0 +1,29 @@
+# Task (sobits_sim_worlds ADR 0003): the preset can_on_shelf_jitter of sobits_sim_worlds config/tasks/sobit_home.yaml until
+# 2026-12-08 (converted from config/world_reset_sobit_home.yaml); the robot part (reset pose, topics) is a
+# world_reset config of this package, which names its task with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
+# sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+world: "rcw2026_arena"
+# E7 OOD (research 2026-11-18_vla_recipe_next): can_on_shelf with a reachable jitter band
+# (+-0.08 m x, +-0.05 m y keep the can >= 3 cm inside the board; any yaw).
+models:
+  sobit_home:
+    pose:
+      x: -3.5
+      y: 1.5
+      z: 0.0
+      roll: 0.0
+      pitch: 0.0
+      yaw: -1.57
+  tomato_soup_can:
+    uri: "model://ycb_010_tomato_soup_can"
+    pose:
+      x: -3.717
+      y: 0.321
+      z: 1.0584
+    randomize:
+      x: [-0.08, 0.08]
+      y: [-0.05, 0.05]
+      yaw: [-3.1416, 3.1416]

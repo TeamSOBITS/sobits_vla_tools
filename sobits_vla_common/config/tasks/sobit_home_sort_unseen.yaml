@@ -1,0 +1,51 @@
+# Task (sobits_sim_worlds ADR 0003): the preset sort_unseen of sobits_sim_worlds config/tasks/sobit_home.yaml until
+# 2026-12-08 (converted from config/world_reset_sobit_home.yaml); the robot part (reset pose, topics) is a
+# world_reset config of this package, which names its task with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
+# sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+world: "rcjo2026_arena"
+# T-sort on the rcjo2026_arena long_table (top 1.20 x 0.40 m, z 0.40); robot south facing +Y,
+# so left = -x: fruits left, packaged food right. Objects stay 2 cm inside walls and edges.
+# Unseen (OOD) objects: 2 fruits + 2 packaged food.
+# 3-4 objects per scene; undrawn ones are removed
+# (parked on the floor they cut gz RTF to ~0.25).
+pool_count: [3, 4]
+models:
+  # wrc_container_b 0.18 x 0.26 m, wall 0.11 m, at the table ends.
+  container_left:
+    uri: "model://wrc_container_b"
+    pose: {x: 1.50, y: -0.5, z: 0.40}
+  container_right:
+    uri: "model://wrc_container_b"
+    pose: {x: 2.50, y: -0.5, z: 0.40}
+pool:
+  peach:
+    uri: "model://ycb_015_peach"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.357, 0.357]
+      y: [-0.148, 0.148]
+      yaw: [-3.1416, 3.1416]
+  plum:
+    uri: "model://ycb_018_plum"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.361, 0.361]
+      y: [-0.151, 0.151]
+      yaw: [-3.1416, 3.1416]
+  gelatin_box:
+    uri: "model://ycb_009_gelatin_box"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.334, 0.334]
+      y: [-0.124, 0.124]
+      yaw: [-3.1416, 3.1416]
+  mustard_bottle:
+    uri: "model://ycb_006_mustard_bottle"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.341, 0.341]
+      y: [-0.131, 0.131]
+      yaw: [-3.1416, 3.1416]

@@ -1,7 +1,7 @@
 # T-sort object overlay: orange (ycb_017_orange) -> left container. Planning shape = bounding cylinder.
 object:
   name: orange
-  entity: {path: /orange, body: /orange/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_gazebo_worlds/export/usd/models/ycb_017_orange/ycb_017_orange.usda}
+  entity: {path: /orange, body: /orange/body, uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_017_orange/ycb_017_orange.usda}
   shape: {type: cylinder, radius: 0.037, height: 0.071, origin: base}
 grasp:
   approach: {frame: base, azimuth_deg: 0.0, tilt_deg: 70.0, _replace: true}

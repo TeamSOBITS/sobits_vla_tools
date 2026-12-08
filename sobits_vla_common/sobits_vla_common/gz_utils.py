@@ -28,7 +28,7 @@
 """
 Shared Gazebo transport helpers (CLI / gz-transport text I/O, no gz Python bindings).
 
-Moved from sobits_vla_deploy.vla_episode_logger so sobits_vla_common.world_reset and
+Moved from sobits_vla_deploy.vla_episode_logger so the episode logger and
 the C++ collection package's reset client share one implementation. The parsing and
 fallback logic below were hard-won bug fixes -- kept verbatim, not "improved".
 """

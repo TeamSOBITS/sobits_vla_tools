@@ -1,0 +1,48 @@
+# Task (sobits_sim_worlds ADR 0003): the preset default of sobits_sim_worlds config/tasks/sobit_home.yaml until
+# 2026-12-08 (converted from config/world_reset_sobit_home.yaml); the robot part (reset pose, topics) is a
+# world_reset config of this package, which names its task with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
+# sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+world: "rcw2026_arena"
+models:
+  # Robot 0.75 m in front of the pear on the laundry desk, facing +Y
+  # (yaw 90 deg). 0.63 m clear of the desk edge.
+  sobit_home:
+    pose:
+      x: -3.0
+      y: 3.60
+      z: 0.0
+      roll: 0.0
+      pitch: 0.0
+      yaw: 1.5708
+  # Desk top is z=0.7337. ycb_016_pear and ycb_024_bowl are RECENTRED
+  # models: the origin is the body footprint centre on its base plane,
+  # so these poses address the visible object directly -- no
+  # back-correction, and yaw spins the body in place.
+  pear:
+    # Its clearance radius (a sample is redrawn while it lands within radius+other.radius of a model already
+    # placed this reset) is the measured one of the uri in config/object_catalog.yaml.
+    uri: "model://ycb_016_pear"
+    pose:
+      x: -3.0000
+      y: 4.3500
+      z: 0.7337
+    # Safe with the recentred models: yaw now spins the pear about its
+    # own body centre, and the radius guard redraws any xy sample that
+    # lands within radius+bowl.radius (0.131 m) of the bowl.
+    randomize:
+      x: [-0.05, 0.05]
+      y: [-0.05, 0.05]
+      yaw: [-3.1416, 3.1416]
+  # 0.16 m from the pear along +X, on the same desk.
+  bowl:
+    uri: "model://ycb_024_bowl"
+    pose:
+      x: -2.8400
+      y: 4.3501
+      z: 0.7337
+    randomize:
+      x: [-0.05, 0.05]
+      y: [-0.05, 0.05]

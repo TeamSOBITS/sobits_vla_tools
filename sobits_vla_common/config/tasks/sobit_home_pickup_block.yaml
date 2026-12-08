@@ -1,0 +1,30 @@
+# Task (sobits_sim_worlds ADR 0003): the preset pickup_block of sobits_sim_worlds config/tasks/sobit_home.yaml until
+# 2026-12-08 (converted from config/world_reset_sobit_home.yaml); the robot part (reset pose, topics) is a
+# world_reset config of this package, which names its task with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
+# sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+world: "rcjo2026_data_collection"
+# TEMP(eval): pickup_the_block scene in rcjo2026_data_collection --
+# robot south of the long_table facing +Y, blue cube at its world spot.
+models:
+  sobit_home:
+    pose:
+      x: 2.05
+      y: -1.9
+      z: 0.0
+      roll: 0.0
+      pitch: 0.0
+      yaw: 1.5708
+  box_to_pick:
+    uri: "primitive://box_to_pick"
+    # 0.075 m cube: half-diagonal enclosing radius.
+    radius: 0.053
+    pose:
+      x: 2.0
+      y: -0.5
+      z: 0.45
+    randomize:
+      x: [-0.05, 0.05]
+      y: [-0.05, 0.05]

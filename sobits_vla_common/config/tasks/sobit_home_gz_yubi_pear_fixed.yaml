@@ -1,0 +1,17 @@
+# Task (ADR 0003 of sobits_sim_worlds, moved here from its config/tasks on 2026-12-08): converted from config/world_reset_sobit_home_gz_yubi_pear.yaml
+# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+# The preset pear_bowl_fixed of sobit_home_gz_yubi_pear.yaml until 2026-12-08.
+world: "rcw2026_arena"
+# Nominal poses, no randomization: the first probes of a checkpoint.
+models:
+  sobit_home:
+    pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
+  pear:
+    uri: "model://ycb_016_pear"
+    pose: {x: -3.0, y: 4.35, z: 0.7337}
+  bowl:
+    uri: "model://ycb_024_bowl"
+    pose: {x: -2.84, y: 4.3501, z: 0.7337}

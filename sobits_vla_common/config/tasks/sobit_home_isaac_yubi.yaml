@@ -1,0 +1,21 @@
+# Task (ADR 0003 of sobits_sim_worlds, moved here from its config/tasks on 2026-12-08): converted from config/world_reset_sobit_home_isaac_yubi.yaml
+# (ADR 0003); its robot part (reset pose, topics) stays there and names this file with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection; a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+world: "rcw2026_arena"
+# Easy platform: the middle shelf board (top z 1.058), can within +-3 cm of the
+# scripted S5 nominal pose, any yaw. Robot pose listed for the logger baseline only.
+models:
+  tomato_soup_can:
+    # Simplified cylinder collider (r 0.0335, mu 2), the can of the scripted YUBI dataset.
+    uri: "_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda"
+    radius: 0.034
+    pose: {x: -3.717, y: 0.321, z: 1.0614}
+    randomize:
+      x: [-0.03, 0.03]
+      y: [-0.03, 0.03]
+      yaw: [-3.1416, 3.1416]
+reference:
+  sobit_home:
+    pose: {x: -3.817, y: 1.201, z: 0.0, roll: 0.0, pitch: 0.0, yaw: -1.5708}

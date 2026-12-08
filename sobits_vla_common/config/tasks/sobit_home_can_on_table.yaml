@@ -1,0 +1,14 @@
+# Task (sobits_sim_worlds ADR 0003): the preset can_on_table of sobits_sim_worlds config/tasks/sobit_home.yaml until
+# 2026-12-08 (converted from config/world_reset_sobit_home.yaml); the robot part (reset pose, topics) is a
+# world_reset config of this package, which names its task with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
+# sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+world: "rcw2026_arena"
+# The tomato soup can on the kitchen table (with the bin free to move as well: tomato_can_trashbin): launch with
+# world_task:=sobits_vla_common/sobit_home_can_on_table to start with it.
+models:
+  tomato_soup_can:
+    uri: "model://ycb_010_tomato_soup_can"
+    pose: {x: -3.65, y: 0.33, z: 0.4361}

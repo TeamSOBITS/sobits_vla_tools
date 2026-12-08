@@ -21,6 +21,7 @@ find_package(rosbag2_storage REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(sobits_interfaces REQUIRED)
+find_package(simulation_interfaces REQUIRED)
 
 find_package(yaml_cpp_vendor REQUIRED)
 find_package(yaml-cpp REQUIRED)
@@ -60,6 +61,7 @@ ament_target_dependencies(${PROJECT_NAME}
   "sensor_msgs"
   "rcl_interfaces"
   "sobits_interfaces"
+  "simulation_interfaces"
   "yaml_cpp_vendor"
   "rosbag2_transport"
   "sobits_vla_common"
@@ -105,14 +107,14 @@ if(BUILD_TESTING)
     src/topic_builder.cpp)
   target_include_directories(test_topic_builder PRIVATE include)
   ament_target_dependencies(test_topic_builder
-    rclcpp sensor_msgs rcl_interfaces sobits_interfaces
+    rclcpp sensor_msgs rcl_interfaces sobits_interfaces simulation_interfaces
     rosbag2_storage rosbag2_transport)
 
   ament_add_gtest(test_bag_metadata_manager test/test_bag_metadata_manager.cpp
     src/bag_metadata_manager.cpp src/image_header_size.cpp)
   target_include_directories(test_bag_metadata_manager PRIVATE include)
   ament_target_dependencies(test_bag_metadata_manager
-    rclcpp sensor_msgs rcl_interfaces sobits_interfaces
+    rclcpp sensor_msgs rcl_interfaces sobits_interfaces simulation_interfaces
     rosbag2_storage rosbag2_transport)
   target_link_libraries(test_bag_metadata_manager yaml-cpp)
 
@@ -120,7 +122,7 @@ if(BUILD_TESTING)
     src/robot_descriptor_loader.cpp)
   target_include_directories(test_robot_descriptor_loader PRIVATE include)
   ament_target_dependencies(test_robot_descriptor_loader
-    rclcpp sensor_msgs rcl_interfaces sobits_interfaces
+    rclcpp sensor_msgs rcl_interfaces sobits_interfaces simulation_interfaces
     rosbag2_storage rosbag2_transport)
   target_link_libraries(test_robot_descriptor_loader
     yaml-cpp sobits_robot_descriptor::sobits_robot_descriptor)

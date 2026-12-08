@@ -58,7 +58,6 @@
     logging:
       enabled: false
       log_dir: ""
-      scene_preset: "can_simple"
       scene_backend: isaac
       isaac_entities: ["tomato_soup_can=/tomato_soup_can/body",
                        "kitchen_trashbin=/rcw2026_arena/kitchen_trashbin"]
@@ -81,8 +80,7 @@
         grasp_radius_m: 0.10
 
     reset:
-      world_service: "world_reset_node/reset_world"
-      preset: "can_simple"
+      world_service: "world_reset_node/reset_simulation"
       timeout_s: 45.0
 
     robot:

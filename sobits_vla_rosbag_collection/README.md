@@ -45,7 +45,7 @@ Owner-private naming (see `sobits_vla_common`'s README): this node's name is
 | Advertises | Consumes |
 |---|---|
 | `~/command` (`VlaCommand`) — resolves to `/<robot>/vla_rosbag_collection/command` | Robot I/O (joint states, cameras, cmd_vel — absolute, from the descriptor) |
-| `~/vla_task_update`, `~/vla_subtask_update` (`VlaUpdateTask`) | `world_reset_node/reset_world` (consumer form; only when `enable_world_reset:=true`) |
+| `~/vla_task_update`, `~/vla_subtask_update` (`VlaUpdateTask`) | `world_reset_node/reset_simulation` (`simulation_interfaces/srv/ResetSimulation`, `SCOPE_STATE`; sobits_sim_worlds' `world_reset_node.py`; consumer form; only when `enable_world_reset:=true`) |
 | `~/status` (`sobits_interfaces/msg/VlaStatus`; reliable · transient-local · depth 1; 1 Hz heartbeat + on events) — resolves to `/<robot>/vla_rosbag_collection/status` | |
 
 ### Status feed

@@ -26,7 +26,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 """
-Isaac Sim scene backend for world_reset_node, over simulation_interfaces.
+Isaac Sim scene backend over simulation_interfaces (deploy_node's logger poses).
 
 Isaac Sim 6.1 (isaacsim.ros2.sim_control) names an entity by its prim path
 "/<name>". model://<m> resolves to <asset_root>/usd/models/<m>/<m>.usda, the
