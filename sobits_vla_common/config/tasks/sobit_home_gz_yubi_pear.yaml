@@ -13,14 +13,14 @@ presets:
       sobit_home:
         pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
       pear:
-        radius: 0.0499
+        uri: "model://ycb_016_pear"
         pose: {x: -3.0, y: 4.35, z: 0.7337}
         randomize:
           x: [-0.05, 0.05]
           y: [-0.05, 0.05]
           yaw: [-3.1416, 3.1416]
       bowl:
-        radius: 0.0813
+        uri: "model://ycb_024_bowl"
         pose: {x: -2.84, y: 4.3501, z: 0.7337}
         randomize:
           x: [-0.05, 0.05]
@@ -32,10 +32,10 @@ presets:
       sobit_home:
         pose: {x: -3.0, y: 3.60, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 1.5708}
       pear:
-        radius: 0.0499
+        uri: "model://ycb_016_pear"
         pose: {x: -3.0, y: 4.35, z: 0.7337}
       bowl:
-        radius: 0.0813
+        uri: "model://ycb_024_bowl"
         pose: {x: -2.84, y: 4.3501, z: 0.7337}
 
   # Pipeline check on the trained task of AIRoA-0 examples/orange_pyramid
