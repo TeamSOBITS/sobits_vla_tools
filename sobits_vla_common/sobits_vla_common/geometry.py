@@ -44,6 +44,11 @@ def quat_to_rpy(x: float, y: float, z: float, w: float) -> Tuple[float, float, f
     return roll, pitch, yaw
 
 
+def wrap_pi(angle: float) -> float:
+    """Wrap an angle to (-pi, pi]."""
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
 def rpy_to_quat(
     roll: float, pitch: float, yaw: float
 ) -> Tuple[float, float, float, float]:

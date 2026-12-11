@@ -188,7 +188,7 @@ venv; the node stays on pixi and only packs requests (`airoa0_policy.py`, protoc
 # container, AIRoA-0 venv (pip install -e '.[train,test]' of AIRoA-0 at ab9c7ec); 7.2 GB of GPU memory
 XLA_PYTHON_CLIENT_MEM_FRACTION=0.63 PYTHONPATH=<sobits_vla_tools>/sobits_vla_deploy \
   ~/airoa0/venv/bin/python -m sobits_vla_deploy.airoa0.serve --checkpoint <folder with params/>
-# Isaac Sim, scored episodes (pose source logging.scene_backend: isaac)
+# scored episodes (poses from whichever simulator runs: sobits_sim_worlds ScenePoses)
 ros2 launch sobits_vla_deploy vla_experiment.launch.py \
   deploy_config:=deploy_config_sobit_home_yubi_airoa0 enable_servo_backend:=true \
   world_reset_scene:=world_reset_sobit_home_isaac_yubi num_episodes:=100

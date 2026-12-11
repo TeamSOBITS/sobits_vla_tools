@@ -11,7 +11,6 @@ base:
     ref_file: /tmp/sobits_vla_scripted_chassis_ref_light_mujoco.json
 
 sim:
-  backend: mujoco
   guard_prefixes: []
   teleport_only: []
   entities:

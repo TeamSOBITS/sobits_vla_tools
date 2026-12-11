@@ -37,7 +37,9 @@ from sobits_vla_scripted.transforms import make_T, rpy_to_mat
 
 
 class FakeClient:
-    def __init__(self):
+    def __init__(self, sim='isaac'):
+        from sobits_sim_worlds.sim_control import profiles
+        self.profile = profiles.profile(sim)
         self.aliases, self.calls, self.poses = {}, [], {}
 
     def alias(self, name, path, body=None):
@@ -69,8 +71,8 @@ class FakeClient:
         return (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
 
 
-def make(**kw):
-    client = FakeClient()
+def make(sim='isaac', **kw):
+    client = FakeClient(sim)
     ents = {'robot_body': {'path': '/r', 'body': '/r/Geometry/base_footprint'},
             'can': {'path': '/can', 'body': '/can/body', 'uri': 'can.usda'}}
     sn = SimpleNamespace(node=None, cb=None)
@@ -100,6 +102,13 @@ def test_guard_allows_only_the_paused_teleport():
     assert sc.teleport_paused('robot_body', make_T((1.0, 0.0, 0.0)))
     assert client.calls == [('paused', True), ('set_pose', 'robot_body'), ('paused', False)]
     assert client.aliases['robot_body'] == ('/r', '/r/Geometry/base_footprint')
+
+
+@pytest.mark.parametrize('sim', ['gz', 'mujoco'])
+def test_no_pause_where_the_simulator_teleports_while_running(sim):
+    sc, client = make(sim)
+    assert sc.teleport_paused('robot_body', make_T((1.0, 0.0, 0.0)))
+    assert client.calls == [('set_pose', 'robot_body')]
 
 
 def test_no_pause_when_disabled():

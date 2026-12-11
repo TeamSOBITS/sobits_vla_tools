@@ -15,7 +15,6 @@ hand:
   closed: {hand_joint: -0.010}
 
 sim:
-  backend: gz
   service_namespace: /gzserver
   # Poses go through Gazebo's own gz-transport /world/<world>/set_pose (sobits_sim_worlds SceneClient,
   # gz profile): gzserver's set_entity_state leaves a velocity command that makes the wheels slip.

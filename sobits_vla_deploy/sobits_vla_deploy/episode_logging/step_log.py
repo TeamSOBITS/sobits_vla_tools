@@ -43,7 +43,7 @@ import threading
 from time import monotonic
 from typing import Any, Dict, List, Optional
 
-from sobits_vla_common.gz_utils import wrap_pi
+from sobits_vla_common.geometry import wrap_pi
 
 
 def known_fields(**values) -> Dict[str, float]:

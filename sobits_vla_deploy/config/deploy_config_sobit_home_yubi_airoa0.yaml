@@ -58,10 +58,6 @@
     logging:
       enabled: false
       log_dir: ""
-      scene_backend: isaac
-      isaac_entities: ["tomato_soup_can=/tomato_soup_can/body",
-                       "kitchen_trashbin=/rcw2026_arena/kitchen_trashbin"]
-      isaac_robot_odom_topic: "/sobit_home/isaac/ground_truth"
       ee_name: left
 
     task:

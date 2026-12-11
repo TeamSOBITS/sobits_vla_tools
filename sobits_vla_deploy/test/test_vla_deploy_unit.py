@@ -660,13 +660,10 @@ class TestEvaluateTerminationPlace:
             place_settle_s=1.0,
             **kwargs,
         )
-        monkeypatch.setattr(
-            'sobits_vla_deploy.episode_logger.gz_get_pose',
-            lambda world, name, timeout=None: {
-                'x': goal_xy[0], 'y': goal_xy[1], 'z': 0.0,
-                'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0,
-            },
-        )
+        logger._pose_fn = lambda name: {
+            'x': goal_xy[0], 'y': goal_xy[1], 'z': 0.0,
+            'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0,
+        }
         # sim_enabled=False starts no goal thread: fill the goal cache by hand.
         logger._scene.refresh_goal()
         return logger
@@ -690,13 +687,10 @@ class TestEvaluateTerminationPlace:
     def test_goal_pose_is_reread_when_the_bowl_moves(self, tmp_path, monkeypatch):
         goal = {'xy': (1.0, 1.0)}
         logger = self._place_logger(tmp_path, monkeypatch)
-        monkeypatch.setattr(
-            'sobits_vla_deploy.episode_logger.gz_get_pose',
-            lambda world, name, timeout=None: {
-                'x': goal['xy'][0], 'y': goal['xy'][1], 'z': 0.0,
-                'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0,
-            },
-        )
+        logger._pose_fn = lambda name: {
+            'x': goal['xy'][0], 'y': goal['xy'][1], 'z': 0.0,
+            'roll': 0.0, 'pitch': 0.0, 'yaw': 0.0,
+        }
         logger._scene.refresh_goal()
         _set_poses(logger, block=_pose(x=5.0, y=5.0, z=0.5 + 0.10))
         assert logger.evaluate_termination(elapsed_sim_s=3.0) is None
@@ -711,8 +705,8 @@ class TestEvaluateTerminationPlace:
         logger = self._place_logger(tmp_path, monkeypatch)
 
         def _fail(*_a, **_k):
-            raise AssertionError('gz call on the control tick')
-        monkeypatch.setattr('sobits_vla_deploy.episode_logger.gz_get_pose', _fail)
+            raise AssertionError('pose read on the control tick')
+        logger._pose_fn = _fail
         _set_poses(logger, block=_pose(x=5.0, y=5.0, z=0.5 + 0.10))
         for t in (3.0, 4.5, 6.0, 7.5):
             assert logger.evaluate_termination(elapsed_sim_s=t) is None

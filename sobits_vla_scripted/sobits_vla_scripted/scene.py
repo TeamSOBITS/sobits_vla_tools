@@ -98,14 +98,15 @@ class SimInterfacesScene(SimScene):
     entities; local_bounds (box in the entity frame) gives the world box of a movable entity from
     its live pose. Gazebo poses go through Gazebo's own /world/<world>/set_pose (the client's gz
     profile): gzserver's set_entity_state leaves a velocity command that makes the wheels slip.
-    pause_teleport: pause around robot teleports (Isaac: the only teleport that keeps the
-    articulation intact).
+    backend: the simulator (a SceneClient profile), 'auto' = the one running.
+    pause_teleport: pause around robot teleports; None = as the simulator needs (its profile:
+    Isaac, the only teleport that keeps the articulation intact).
     """
 
-    def __init__(self, sn, entities: Dict[str, dict], backend: str = 'isaac',
+    def __init__(self, sn, entities: Dict[str, dict], backend: str = 'auto',
                  service_ns: Optional[str] = None, guard_prefixes: Sequence[str] = (),
                  teleport_only: Sequence[str] = (), static: Optional[Dict[str, dict]] = None,
-                 pause_teleport: bool = True, client=None) -> None:
+                 pause_teleport: Optional[bool] = None, client=None) -> None:
         self.node = sn.node
         self.entities = entities
         self.guard = tuple(guard_prefixes)
@@ -184,7 +185,10 @@ class SimInterfacesScene(SimScene):
 
     def teleport_paused(self, name: str, T: np.ndarray) -> bool:
         """Pause, set the pose, play; the only teleport that keeps a robot articulation intact."""
-        if not self.pause_teleport:
+        pause = self.pause_teleport
+        if pause is None:
+            pause = self.client.profile.pause_teleport
+        if not pause:
             return self.set_pose(name, T, _teleport=True)
         if not self.set_playing(False):
             return False
@@ -208,19 +212,14 @@ def _pose(T: np.ndarray) -> tuple:
     return tuple(float(v) for v in T[:3, 3]) + tuple(float(v) for v in mat_to_quat(T[:3, :3]))
 
 
-IsaacSimScene = SimInterfacesScene        # name before the Gazebo / MuJoCo backends
-
-# backend (a sobits_sim_worlds SceneClient profile) -> pause around robot teleports
-# (gzserver and the MuJoCo server teleport while running)
-BACKENDS = {'isaac': True, 'gz': False, 'mujoco': False}
+BACKENDS = ('auto', 'isaac', 'gz', 'mujoco')   # SceneClient profiles; auto = the running one
 
 
 def make_scene(sn, cfg: dict) -> SimScene:
-    """Build the backend named by cfg['backend'] (isaac | gz | mujoco)."""
-    backend = cfg.get('backend', 'isaac')
+    """The scene of cfg['backend'] (default auto: whichever simulator runs)."""
+    backend = cfg.get('backend', 'auto')
     if backend not in BACKENDS:
         raise ValueError('unknown sim backend {!r}'.format(backend))
     return SimInterfacesScene(sn, cfg['entities'], backend, cfg.get('service_namespace'),
                               cfg.get('guard_prefixes', ()), cfg.get('teleport_only', ()),
-                              cfg.get('static'), bool(cfg.get('pause_teleport',
-                                                              BACKENDS[backend])))
+                              cfg.get('static'), cfg.get('pause_teleport'))

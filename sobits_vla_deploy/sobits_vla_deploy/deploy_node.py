@@ -275,12 +275,6 @@ _SCHEMA = {
         # world_reset config YAML: its world_reset.task gives the world
         # and the rest poses (logger baselines).
         'scene_config': P(''),
-        # Pose source for scoring: gz (CLI), isaac or mujoco (simulation_interfaces).
-        'scene_backend': P('gz'),
-        # isaac: "model=/prim/path" of each scored object's moving body (mujoco: "model=entity"), and
-        # the robot's ground-truth odometry topic (its prims must never be queried).
-        'isaac_entities': P(['']),
-        'isaac_robot_odom_topic': P('/sobit_home/isaac/ground_truth'),
     },
     'task': {
         'mode': P('pick'),
@@ -834,27 +828,13 @@ class LeRobotDeployNode(Node):
             self._obs_builder.state_vector, now_msg=self.get_clock().now().to_msg())
 
     def _scene_pose_fn(self) -> Optional[Any]:
-        """Pose source of the episode logger: None reads Gazebo, isaac / mujoco build a reader."""
-        backend = str(self.get_parameter('logging.scene_backend').value)
-        if backend == 'gz' or not (self._logging_enabled and self._sim_enabled):
+        """Pose source of the episode logger in any simulator (sobits_sim_worlds ScenePoses); None off sim."""
+        if not (self._logging_enabled and self._sim_enabled):
             return None
-        if backend not in ('isaac', 'mujoco'):
-            raise RuntimeError(
-                f"logging.scene_backend must be 'gz', 'isaac' or 'mujoco', got {backend!r}")
-        from sobits_vla_common.isaac_scene import IsaacPoseReader
-        paths = dict(
-            item.split('=', 1)
-            for item in self.get_parameter('logging.isaac_entities').value if '=' in item)
-        for name in (self._log_tracked_model, self._log_goal_model):
-            if name and name not in paths:
-                raise RuntimeError(
-                    f'logging.scene_backend {backend}: no entity for {name!r} in '
-                    f'logging.isaac_entities {sorted(paths)}')
-        odom = str(self.get_parameter('logging.isaac_robot_odom_topic').value)
-        return IsaacPoseReader(
-            self, self._cb_group, paths,
-            {self._log_robot_model: odom} if (odom and self._log_robot_model) else {},
-            service='/mujoco_sim_server/get_entity_state' if backend == 'mujoco' else '/get_entity_state')
+        from sobits_sim_worlds.sim_control.scene_poses import ScenePoses
+        robots = (self._log_robot_model,) if self._log_robot_model else ()
+        return ScenePoses(self, uris=self._log_scene_uris, robots=robots,
+                          callback_group=self._cb_group)
 
     def _init_logging(self) -> None:
         self._episode_logger = EpisodeLogger(
@@ -1202,9 +1182,10 @@ class LeRobotDeployNode(Node):
         self._log_tracked_z = 0.0
         self._log_robot_spawn_z = 0.0
 
-        # Baselines are read from Gazebo poses, so they only matter for a
+        # Baselines are read from simulator poses, so they only matter for a
         # logged sim run; a real-robot or logging-off run needs no scene.
         scoring_required = self._logging_enabled and self._sim_enabled
+        self._log_scene_uris = {}  # task model -> uri (Isaac reads a model's rigid body)
 
         path = str(self.get_parameter('logging.scene_config').value)
         if not path or not os.path.isfile(path):
@@ -1236,6 +1217,7 @@ class LeRobotDeployNode(Node):
             return
         scene = scene_spec.load(task_name)
         self._log_world_name = scene.world or self._log_world_name
+        self._log_scene_uris = scene.uris()
 
         for name, attr in (
             (self._log_tracked_model, '_log_tracked_z'),

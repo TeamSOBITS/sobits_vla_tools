@@ -32,7 +32,7 @@ from sobits_vla_rosbag_conversion.offline_tf_tree import (
     mat_to_pose6d, mat_to_pose6d_rotvec, mat_to_pose7d,
 )
 
-# Not sobits_vla_common.gz_utils.wrap_pi: that wraps an absolute angle to
+# Not sobits_vla_common.geometry.wrap_pi: that wraps an absolute angle to
 # (-pi, pi]; this unwraps a delta against the previous sample (fb188e1).
 
 

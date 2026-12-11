@@ -1,15 +1,14 @@
-# World-reset config for SOBIT HOME with official YUBI grippers in MuJoCo (mujoco_ros2_control): the cup-on-plate layout
-# of AIRoA yubi-real2sim's SOBIT HOME run (pi05_cup), same start joints as the Isaac config. World first: sim_minimal
-# simulator:=mujoco asset_root:=<sobits_sim_worlds>/export/mujoco_yubi world_model:=cup_floor fix_base:=true runs
-# mujoco_sim_server on the cup_floor world (cup and plate are its free bodies, entities "cup" / "plate") and spawns
-# the robot into it; backend "mujoco" calls the server. Rug and room are static visuals.
-#   then world_reset_scene:=world_reset_sobit_home_mujoco_yubi_cup_floor
+# World-reset config for SOBIT HOME with official YUBI grippers: AIRoA yubi-real2sim's SOBIT HOME cup -> plate run
+# (pi05_cup) in any simulator (the reset finds the running one). World first, e.g.
+#   sim_minimal simulator:=mujoco world_model:=cup_floor fix_base:=true \
+#     robot_mjcf:=<sobits_sim_worlds>/export/mujoco_yubi/mjcf/robots/sobit_home/sobit_home.xml   (real2sim-tuned robot)
+#   sim_minimal simulator:=isaac world_model:=cup_floor fix_base:=true
+# then world_reset_scene:=world_reset_sobit_home_yubi_cup_floor.
 /**:
   ros__parameters:
     world_reset:
-      # Task (models, world): sobits_vla_common config/tasks/sobit_home_mujoco_yubi_cup_floor.yaml (sobits_sim_worlds ADR 0003).
-      task: "sobits_vla_common/sobit_home_mujoco_yubi_cup_floor"
-      backend: "mujoco"
+      # Task (models, world): sobits_vla_common config/tasks/sobit_home_yubi_cup_floor.yaml (sobits_sim_worlds ADR 0003).
+      task: "sobits_vla_common/sobit_home_yubi_cup_floor"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"
       reset_pose:

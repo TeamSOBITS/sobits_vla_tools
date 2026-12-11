@@ -4,7 +4,7 @@
 #   python -m sobits_vla_deploy.airoa0.serve_openpi --checkpoint ~/airoa0/weights_r2s/pi05_cup
 # ros2 launch sobits_vla_deploy vla_experiment.launch.py \
 #   deploy_config:=deploy_config_sobit_home_yubi_pi05cup_cup enable_servo_backend:=true \
-#   world_reset_scene:=world_reset_sobit_home_isaac_yubi_cup_floor num_episodes:=100
+#   world_reset_scene:=world_reset_sobit_home_yubi_cup_floor num_episodes:=100
 /**:
   ros__parameters:
     model:
@@ -71,9 +71,6 @@
     logging:
       enabled: false
       log_dir: ""
-      scene_backend: isaac
-      isaac_entities: ["cup=/cup/body", "plate=/plate/body"]
-      isaac_robot_odom_topic: "/sobit_home/isaac/ground_truth"
       # The cup is on the robot's right, the plate ahead-left.
       ee_name: right
 

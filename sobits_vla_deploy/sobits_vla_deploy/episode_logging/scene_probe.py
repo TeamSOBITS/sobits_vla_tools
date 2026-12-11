@@ -28,23 +28,16 @@
 """
 Simulator pose polling for EpisodeLogger: background poller, cache, goal lookup.
 
-Wraps sobits_vla_common.gz_utils (or an injected pose_fn, e.g. Isaac Sim) so
+Reads through an injected pose_fn (sobits_sim_worlds ScenePoses: any simulator) so
 log_step()/evaluate_termination() never block the control loop on a pose read.
 """
 
 import threading
 from typing import Callable, Dict, Optional
 
-from sobits_vla_common.gz_utils import gz_get_pose
 
-
-# Seconds between goal-pose re-reads (one or two gz CLI calls, ~1.3 s for a static model).
+# Seconds between goal-pose re-reads.
 GOAL_REFRESH_S = 1.0
-
-
-def gz_get_pose_fast(world_name: str, model_name: str) -> Optional[Dict[str, float]]:
-    """Like gz_get_pose but with a shorter timeout for lower latency."""
-    return gz_get_pose(world_name, model_name, timeout=1.5)
 
 
 class ScenePoller:
@@ -67,8 +60,8 @@ class ScenePoller:
         self.sim_enabled = sim_enabled
         self.goal_name = goal_name
         self._goal_lookup_fn = goal_lookup_fn
-        # model name -> pose dict; default reads Gazebo, an Isaac run injects its own.
-        self._pose_fn = pose_fn or (lambda name: gz_get_pose_fast(self.world_name, name))
+        # model name -> pose dict; without one (real robot) every pose is unknown.
+        self._pose_fn = pose_fn or (lambda name: None)
 
         self._robot_pose: Optional[Dict[str, float]] = None
         # Bumped on every robot-pose write: the fall check counts distinct readings, not ticks.

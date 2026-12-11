@@ -181,7 +181,6 @@ cameras:
   head: /sobit_home/head_camera/color/image_raw
 
 sim:
-  backend: isaac
   service_namespace: ''
   robot_entity: robot
   # Querying a prim inside the robot articulation kills its ros2_control view: refused,

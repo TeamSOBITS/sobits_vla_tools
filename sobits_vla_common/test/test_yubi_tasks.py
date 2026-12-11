@@ -66,8 +66,7 @@ FURNITURE = {
                                                 'apple': ('long_table', 'top')}),
     'sobit_home_sort_unseen': ('rcjo2026_arena', {'container_left': ('long_table', 'top'),
                                                   'peach': ('long_table', 'top')}),
-    'sobit_home_isaac_yubi_cup_floor': ('empty', {}),
-    'sobit_home_mujoco_yubi_cup_floor': ('empty', {}),
+    'sobit_home_yubi_cup_floor': ('cup_floor', {}),
 }
 
 

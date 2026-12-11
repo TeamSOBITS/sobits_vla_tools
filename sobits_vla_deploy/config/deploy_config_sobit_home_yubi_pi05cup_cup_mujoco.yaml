@@ -1,14 +1,12 @@
-# MuJoCo copy: ee_servo.servo_params_file (0.7 rad/s arm cap) and the scoring pose source differ. Run with SOBITS_AIRoA0_HOLD_LAST_ROW=1
+# MuJoCo copy: only ee_servo.servo_params_file (0.7 rad/s arm cap) differs. Run with SOBITS_AIRoA0_HOLD_LAST_ROW=1
 # SOBITS_AIRoA0_SEED_FIRST_ROW=1 (airoa0_policy.py switches, environment only).
-# Scoring reads mujoco_sim_server (entities cup / plate, the robot's ground truth); bring-up and reset: see
-# sobits_vla_common config/world_reset_sobit_home_mujoco_yubi_cup_floor.yaml.
 # AIRoA's plain pi0.5 YUBI policy (airoa-org/yubi-real2sim-policies, pi05_cup) on SOBIT HOME
 # with YUBI grippers, Isaac, cup -> plate on the floor (the real2sim SOBIT HOME layout, official YUBI). Same client as
 # AIRoA-0 with layout yubi16; policy server (upstream openpi venv, see README "AIRoA-0"):
 #   python -m sobits_vla_deploy.airoa0.serve_openpi --checkpoint ~/airoa0/weights_r2s/pi05_cup
 # ros2 launch sobits_vla_deploy vla_experiment.launch.py \
 #   deploy_config:=deploy_config_sobit_home_yubi_pi05cup_cup enable_servo_backend:=true \
-#   world_reset_scene:=world_reset_sobit_home_isaac_yubi_cup_floor num_episodes:=100
+#   world_reset_scene:=world_reset_sobit_home_yubi_cup_floor num_episodes:=100
 /**:
   ros__parameters:
     model:
@@ -75,9 +73,6 @@
     logging:
       enabled: false
       log_dir: ""
-      scene_backend: mujoco
-      isaac_entities: ["cup=cup", "plate=plate"]
-      isaac_robot_odom_topic: "/sobit_home/mujoco/ground_truth"
       # The cup is on the robot's right, the plate ahead-left.
       ee_name: right
 

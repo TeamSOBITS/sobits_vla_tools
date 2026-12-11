@@ -58,7 +58,6 @@
     logging:
       enabled: false
       log_dir: ""
-      scene_backend: gz
       # The bowl is on the robot's right: the right gripper is the one expected to carry the pear.
       ee_name: right
 
