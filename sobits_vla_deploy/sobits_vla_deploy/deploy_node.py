@@ -275,10 +275,10 @@ _SCHEMA = {
         # world_reset config YAML: its world_reset.task gives the world
         # and the rest poses (logger baselines).
         'scene_config': P(''),
-        # Pose source for scoring: gz (CLI) or isaac (simulation_interfaces).
+        # Pose source for scoring: gz (CLI), isaac or mujoco (simulation_interfaces).
         'scene_backend': P('gz'),
-        # isaac: "model=/prim/path" of each scored object's moving body, and the
-        # robot's ground-truth odometry topic (its prims must never be queried).
+        # isaac: "model=/prim/path" of each scored object's moving body (mujoco: "model=entity"), and
+        # the robot's ground-truth odometry topic (its prims must never be queried).
         'isaac_entities': P(['']),
         'isaac_robot_odom_topic': P('/sobit_home/isaac/ground_truth'),
     },
@@ -834,12 +834,13 @@ class LeRobotDeployNode(Node):
             self._obs_builder.state_vector, now_msg=self.get_clock().now().to_msg())
 
     def _scene_pose_fn(self) -> Optional[Any]:
-        """Pose source of the episode logger: None reads Gazebo, isaac builds a reader."""
+        """Pose source of the episode logger: None reads Gazebo, isaac / mujoco build a reader."""
         backend = str(self.get_parameter('logging.scene_backend').value)
         if backend == 'gz' or not (self._logging_enabled and self._sim_enabled):
             return None
-        if backend != 'isaac':
-            raise RuntimeError(f"logging.scene_backend must be 'gz' or 'isaac', got {backend!r}")
+        if backend not in ('isaac', 'mujoco'):
+            raise RuntimeError(
+                f"logging.scene_backend must be 'gz', 'isaac' or 'mujoco', got {backend!r}")
         from sobits_vla_common.isaac_scene import IsaacPoseReader
         paths = dict(
             item.split('=', 1)
@@ -847,12 +848,13 @@ class LeRobotDeployNode(Node):
         for name in (self._log_tracked_model, self._log_goal_model):
             if name and name not in paths:
                 raise RuntimeError(
-                    f'logging.scene_backend isaac: no prim path for {name!r} in '
+                    f'logging.scene_backend {backend}: no entity for {name!r} in '
                     f'logging.isaac_entities {sorted(paths)}')
         odom = str(self.get_parameter('logging.isaac_robot_odom_topic').value)
         return IsaacPoseReader(
             self, self._cb_group, paths,
-            {self._log_robot_model: odom} if (odom and self._log_robot_model) else {})
+            {self._log_robot_model: odom} if (odom and self._log_robot_model) else {},
+            service='/mujoco_sim_server/get_entity_state' if backend == 'mujoco' else '/get_entity_state')
 
     def _init_logging(self) -> None:
         self._episode_logger = EpisodeLogger(

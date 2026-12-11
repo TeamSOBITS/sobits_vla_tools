@@ -186,13 +186,14 @@ class IsaacPoseReader:
     """
     World poses for the episode logger, as gz_utils.gz_get_pose returns them.
 
-    Objects are read over /get_entity_state by prim path. The robot comes from its
-    ground-truth odometry topic: a state query inside the articulation kills the
-    ros2_control view.
+    Objects are read over service (/get_entity_state by prim path; MuJoCo: the server's, by entity
+    name). The robot comes from its ground-truth odometry topic: a state query inside the
+    articulation kills the ros2_control view (Isaac).
     """
 
     def __init__(self, node, callback_group, paths: Dict[str, str],
-                 odom_topics: Dict[str, str], timeout_s: float = 1.5) -> None:
+                 odom_topics: Dict[str, str], timeout_s: float = 1.5,
+                 service: str = '/get_entity_state') -> None:
         from nav_msgs.msg import Odometry
         from simulation_interfaces.srv import GetEntityState
 
@@ -200,7 +201,7 @@ class IsaacPoseReader:
         self._paths = dict(paths)
         self._timeout_s = timeout_s
         self._get_state = node.create_client(
-            GetEntityState, '/get_entity_state', callback_group=callback_group)
+            GetEntityState, service, callback_group=callback_group)
         self._lock = Lock()
         self._odom: Dict[str, Dict[str, float]] = {}
         self._subs = [

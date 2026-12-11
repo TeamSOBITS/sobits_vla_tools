@@ -30,7 +30,7 @@ Simulator-agnostic ground-truth scene access over simulation_interfaces.
 
 Entities are addressed by a logical name from the config; each backend maps it to its own
 identifiers. One client, sobits_sim_worlds' SceneClient, serves Isaac Sim (isaacsim.ros2.sim_control),
-Gazebo (ros_gz_sim gzserver) and MuJoCo (sobits_sim_worlds mujoco.sim_server). What a simulator cannot answer
+Gazebo (ros_gz_sim gzserver) and MuJoCo (mujoco_ros2_control's mujoco_sim_server). What a simulator cannot answer
 (Gazebo has no bounds service, MuJoCo no static-body poses) comes from sim.static.
 
 Isaac: any state/bounds query of a prim inside a robot articulation makes Isaac re-parse

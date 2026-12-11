@@ -1,5 +1,7 @@
 # MuJoCo copy for the real2sim joint_ik chain node (export/_staging_mujoco/r2s_chain, servo backend off): rows go out
-# at 10 Hz (multiplier 1), as real2sim's IK sees one target per 100 ms. Everything else as the Isaac file.
+# at 10 Hz (multiplier 1), as real2sim's IK sees one target per 100 ms. Everything else as the Isaac file but the scoring pose source.
+# Scoring reads mujoco_sim_server (entities cup / plate, the robot's ground truth); bring-up and reset: see
+# sobits_vla_common config/world_reset_sobit_home_mujoco_yubi_cup_floor.yaml.
 # AIRoA's plain pi0.5 YUBI policy (airoa-org/yubi-real2sim-policies, pi05_cup) on SOBIT HOME
 # with YUBI grippers, Isaac, cup -> plate on the floor (the real2sim SOBIT HOME layout, official YUBI). Same client as
 # AIRoA-0 with layout yubi16; policy server (upstream openpi venv, see README "AIRoA-0"):
@@ -73,9 +75,9 @@
     logging:
       enabled: false
       log_dir: ""
-      scene_backend: isaac
-      isaac_entities: ["cup=/cup/body", "plate=/plate/body"]
-      isaac_robot_odom_topic: "/sobit_home/isaac/ground_truth"
+      scene_backend: mujoco
+      isaac_entities: ["cup=cup", "plate=plate"]
+      isaac_robot_odom_topic: "/sobit_home/mujoco/ground_truth"
       # The cup is on the robot's right, the plate ahead-left.
       ee_name: right
 
