@@ -1,17 +1,16 @@
-# World-reset config for SOBIT HOME with YUBI grippers in Isaac Sim (rcw2026_arena):
+# World-reset config for SOBIT HOME with YUBI grippers (rcw2026_arena), in any simulator:
 # tomato can on the bookshelf, robot parked in front of it. Used by the AIRoA-0 evals
 # (deploy_config_sobit_home_yubi_airoa0*): the policy drives the grippers only, so the
 # base is never teleported and the robot is spawned at its stance by the bringup:
-#   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac \
+#   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=gz|isaac|mujoco \
 #     world_model:=rcw2026_arena world_closed:=true hand_left_type:=yubi hand_right_type:=yubi \
 #     enable_moveit:=true robot_coords_x:=-3.817 robot_coords_y:=1.201 robot_coords_Y:=-1.5708
-# Select with world_reset_scene:=world_reset_sobit_home_isaac_yubi.
+# Select with world_reset_scene:=world_reset_sobit_home_yubi_can.
 /**:
   ros__parameters:
     world_reset:
-      # Task (models, world): sobits_vla_common config/tasks/sobit_home_isaac_yubi.yaml (sobits_sim_worlds ADR 0003).
-      task: "sobits_vla_common/sobit_home_isaac_yubi"
-      backend: "isaac"
+      # Task (models, world): sobits_vla_common config/tasks/sobit_home_yubi_can.yaml (sobits_sim_worlds ADR 0003).
+      task: "sobits_vla_common/sobit_home_yubi_can"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"
       reset_pose:

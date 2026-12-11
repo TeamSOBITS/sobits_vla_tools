@@ -48,17 +48,14 @@ resetter = pytest.importorskip('sobits_sim_worlds.randomization.resetter')
 # task -> (world, {model: (furniture of that world, its surface)}): where each object stands (a pose, not on_surface:)
 FURNITURE = {
     'sobit_home_pear_bowl': ('rcw2026_arena', {'pear': ('laundry_desk', 'top'), 'bowl': ('laundry_desk', 'top')}),
-    'sobit_home_gz_yubi_pear': ('rcw2026_arena', {'pear': ('laundry_desk', 'top'),
-                                                            'bowl': ('laundry_desk', 'top')}),
-    'sobit_home_gz_yubi_pear_fixed': ('rcw2026_arena', {'pear': ('laundry_desk', 'top'),
-                                                                  'bowl': ('laundry_desk', 'top')}),
-    'sobit_home_gz_yubi_oranges': ('rcw2026_arena', {'orange_%s' % c: ('laundry_desk', 'top') for c in 'abcd'}),
-    'sobit_home_isaac_yubi_pear': ('rcw2026_arena', {'pear': ('laundry_desk', 'top')}),
-    'sobit_home_isaac_yubi_pear_cuplike': ('rcw2026_arena', {'pear': ('laundry_desk', 'top')}),
+    'sobit_home_pear_bowl_fixed': ('rcw2026_arena', {'pear': ('laundry_desk', 'top'),
+                                                     'bowl': ('laundry_desk', 'top')}),
+    'sobit_home_oranges': ('rcw2026_arena', {'orange_%s' % c: ('laundry_desk', 'top') for c in 'abcd'}),
+    'sobit_home_pear_cuplike': ('rcw2026_arena', {'pear': ('laundry_desk', 'top'), 'bowl': ('laundry_desk', 'top')}),
     'sobit_home_can_on_shelf': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level4')}),
     'sobit_home_can_on_shelf_jitter': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level4')}),
     'sobit_home_can_on_table': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level2')}),
-    'sobit_home_isaac_yubi': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level4')}),
+    'sobit_home_yubi_can': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level4')}),
     'tomato_can_trashbin': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level2')}),  # the bin: on the floor
     'sobit_home_pickup_block': ('rcjo2026_data_collection', {'box_to_pick': ('long_table', 'top')}),
     'sobit_home_sort_seen': ('rcjo2026_arena', {'container_left': ('long_table', 'top'),
@@ -115,7 +112,7 @@ def test_world_reset_configs_name_their_task():
 
 def test_logger_baseline_pose():
     """deploy_node's logger reads these from the task its world_reset config names."""
-    assert spec.load(TASKS / 'sobit_home_isaac_yubi.yaml').model_pose('sobit_home')['y'] == pytest.approx(1.201)
+    assert spec.load(TASKS / 'sobit_home_yubi_can.yaml').model_pose('sobit_home')['y'] == pytest.approx(1.201)
     assert spec.load(TASKS / 'sobit_home_can_on_shelf.yaml').model_pose('tomato_soup_can')['z'] == pytest.approx(1.0584)
     assert spec.load(TASKS / 'sobit_home_pear_bowl.yaml').model_pose('pear')['z'] == pytest.approx(0.7337)
 

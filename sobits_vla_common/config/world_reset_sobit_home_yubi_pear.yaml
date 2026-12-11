@@ -1,16 +1,16 @@
-# World-reset config for SOBIT HOME with YUBI grippers in Isaac Sim (rcw2026_arena):
-# pear and bowl on the laundry desk, as world_reset_sobit_home_gz_yubi_pear.yaml. The base is
-# never teleported: the bringup spawns the robot at its stance:
-#   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=isaac \
+# World-reset config for SOBIT HOME with YUBI grippers (rcw2026_arena), in any simulator:
+# pear and bowl on the laundry desk, robot parked 0.75 m in front of the pear. Used by the
+# AIRoA-0 / YUBI pi0.5 evals (deploy_config_sobit_home_yubi_*_pear): grippers only, base frozen:
+#   ros2 launch sobit_home_bringup sim_minimal.launch.py simulator:=gz|isaac|mujoco \
 #     world_model:=rcw2026_arena hand_left_type:=yubi hand_right_type:=yubi \
-#     enable_moveit:=true robot_coords_x:=-3.0 robot_coords_y:=3.60 robot_coords_Y:=1.5708
-# Select with world_reset_scene:=world_reset_sobit_home_isaac_yubi_pear.
+#     enable_moveit:=true enable_mobile_base:=false \
+#     robot_coords_x:=-3.0 robot_coords_y:=3.60 robot_coords_Y:=1.5708
+# Select with world_reset_scene:=world_reset_sobit_home_yubi_pear.
 /**:
   ros__parameters:
     world_reset:
-      # Task (models, world): sobits_vla_common config/tasks/sobit_home_isaac_yubi_pear.yaml (sobits_sim_worlds ADR 0003).
-      task: "sobits_vla_common/sobit_home_isaac_yubi_pear"
-      backend: "isaac"
+      # Task (models, world): sobits_vla_common config/tasks/sobit_home_pear_bowl.yaml (sobits_sim_worlds ADR 0003).
+      task: "sobits_vla_common/sobit_home_pear_bowl"
       settle_s: 1.0
       joint_states_topic: "/sobit_home/joint_states"
       reset_pose:

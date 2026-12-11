@@ -4,7 +4,7 @@
 #   python -m sobits_vla_deploy.airoa0.serve_openpi --checkpoint ~/airoa0/weights_r2s/pi05_cup
 # ros2 launch sobits_vla_deploy vla_experiment.launch.py \
 #   deploy_config:=deploy_config_sobit_home_yubi_pi05cup_pear enable_servo_backend:=true \
-#   world_reset_scene:=world_reset_sobit_home_gz_yubi_pear num_episodes:=100
+#   world_reset_scene:=world_reset_sobit_home_yubi_pear num_episodes:=100
 /**:
   ros__parameters:
     model:

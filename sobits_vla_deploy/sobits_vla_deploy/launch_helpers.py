@@ -83,7 +83,7 @@ def world_reset_scene_of(config_file: str, scene: str = '') -> str:
 WORLD_RESET_SCENE_DESCRIPTION = (
     'world_reset config YAML (robot reset pose + world_reset.task): a path, '
     'or a stem inside sobits_vla_common config/ (e.g. '
-    'world_reset_sobit_home_isaac_yubi). Empty = the deploy config\'s '
+    'world_reset_sobit_home_yubi_can). Empty = the deploy config\'s '
     'reset.world_reset_scene, else world_reset_<robot_name>.'
 )
 

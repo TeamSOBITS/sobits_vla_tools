@@ -191,7 +191,7 @@ XLA_PYTHON_CLIENT_MEM_FRACTION=0.63 PYTHONPATH=<sobits_vla_tools>/sobits_vla_dep
 # scored episodes (poses from whichever simulator runs: sobits_sim_worlds ScenePoses)
 ros2 launch sobits_vla_deploy vla_experiment.launch.py \
   deploy_config:=deploy_config_sobit_home_yubi_airoa0 enable_servo_backend:=true \
-  world_reset_scene:=world_reset_sobit_home_isaac_yubi num_episodes:=100
+  world_reset_scene:=world_reset_sobit_home_yubi_can num_episodes:=100
 ```
 
 `test/test_airoa0_policy.py` covers the client with a stand-in server.

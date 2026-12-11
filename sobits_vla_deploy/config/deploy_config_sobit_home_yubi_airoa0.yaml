@@ -4,7 +4,7 @@
 #   ~/airoa0/venv/bin/python -m sobits_vla_deploy.airoa0.serve --checkpoint ~/airoa0/weights/pretrained ...
 # ros2 launch sobits_vla_deploy vla_experiment.launch.py \
 #   deploy_config:=deploy_config_sobit_home_yubi_airoa0 enable_servo_backend:=true \
-#   world_reset_scene:=world_reset_sobit_home_isaac_yubi num_episodes:=100
+#   world_reset_scene:=world_reset_sobit_home_yubi_can num_episodes:=100
 /**:
   ros__parameters:
     model:
