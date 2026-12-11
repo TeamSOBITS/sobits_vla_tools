@@ -167,4 +167,20 @@ TEST(RobotDescriptorLoader, LoadsSobitHomeV11ViaDescriptorPackage)
   EXPECT_EQ(info.joint_names.at("arm_left").size(), 6u);
 }
 
+// One recorder config, any end effector: descriptor_args pick the hand groups and are kept for the metadata
+TEST(RobotDescriptorLoader, DescriptorArgsPickTheFloatingRigsEndEffector)
+{
+  if (sobits_vla::resolveRobotOverridesPath("yubi_floating").empty()) {
+    GTEST_SKIP() << "sobits_vla_common overrides for yubi_floating not installed";
+  }
+  const RobotInfo yubi = sobits_vla::loadRobotInfo("yubi_floating", {}, {"hand=yubi", "variant=lab"});
+  EXPECT_EQ(yubi.joint_names.at("hand_right"), (std::vector<std::string>{"right_right_finger_joint"}));
+  EXPECT_EQ(yubi.descriptor_args, (std::vector<std::string>{"hand=yubi", "variant=lab"}));
+  const RobotInfo en02 = sobits_vla::loadRobotInfo("yubi_floating", {}, {"hand=en02_op", "ignored"});
+  EXPECT_EQ(en02.joint_names.at("hand_right").size(), 7u);
+  EXPECT_EQ(en02.joint_names.at("float_right").size(), 6u);
+  EXPECT_EQ(en02.sensor_names.at("camera"), (std::vector<std::string>{"head_camera"}));  // no wrist cameras
+  EXPECT_EQ(en02.descriptor_args, (std::vector<std::string>{"hand=en02_op"}));
+}
+
 }  // namespace

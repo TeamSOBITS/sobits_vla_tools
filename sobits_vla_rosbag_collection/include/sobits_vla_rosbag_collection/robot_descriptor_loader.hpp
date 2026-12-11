@@ -54,7 +54,10 @@ YAML::Node loadRobotOverrides(const std::string & robot_id, const YAML::Node & e
 RobotInfo toRobotInfo(
   const sobits_robot_descriptor::RobotDescriptor & desc, const YAML::Node & overrides);
 
-RobotInfo loadRobotInfo(const std::string & robot_id, const YAML::Node & stage_overrides = {});
+/// descriptor_args: "name=value" xacro args picking the descriptor's `requires` variants (e.g. hand=en02_op)
+RobotInfo loadRobotInfo(
+  const std::string & robot_id, const YAML::Node & stage_overrides = {},
+  const std::vector<std::string> & descriptor_args = {});
 
 }  // namespace sobits_vla
 

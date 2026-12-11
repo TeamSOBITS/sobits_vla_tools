@@ -1,0 +1,25 @@
+# Floating YUBI grippers in simulation (sobits_teleop.launch.py robot_name:=yubi_floating hand_retarget_hand:=yubi);
+# recordings in rosbags/yubi_floating_yubi_<lab|official> (descriptor_args hand=yubi). EN02-OP: conversion_config_yubi_floating_en02_op.yaml.
+# State/action: finger + 6 float joints per side (x y z roll pitch yaw in base_footprint); the float action is
+# the next measured joint state (their command is a Float64MultiArray). The head group (camera pose following
+# the headset) and the head camera are recorded but excluded here: wrist-camera policies.
+/**:
+  ros__parameters:
+    rosbag_directory: ""
+    dataset_name: "team-sobits/yubi_floating_sim"
+    output_directory: ""
+    fps: 10
+    vcodec: "auto"
+    sync_threshold: 0.1
+    downsample_tolerance: 0.015
+    push_to_hub: false
+    hub_private: true
+    overwrite: false
+    skip_static_threshold: 0.0
+    robot_descriptor_id: yubi_floating
+    exclude:
+      groups: ["head"]
+      cameras: ["head_camera"]
+      ee: []
+    cameras:
+      primary: "hand_right_camera"

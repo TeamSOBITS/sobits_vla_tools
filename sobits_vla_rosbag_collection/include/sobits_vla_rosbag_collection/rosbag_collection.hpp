@@ -71,6 +71,8 @@ public:
   std::string name;
   std::string version;
   std::string morphology;
+  // Descriptor variant ("name=value" xacro args, e.g. hand=en02_op) the morphology was resolved with
+  std::vector<std::string> descriptor_args;
   std::vector<std::string> parts;
   std::map<std::string, bool> is_actionable;
   std::map<std::string, std::string> part_command_topic;  // joint_trajectory topic per part

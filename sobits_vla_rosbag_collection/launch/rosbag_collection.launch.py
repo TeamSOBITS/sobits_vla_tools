@@ -58,6 +58,8 @@ def generate_launch_description_impl(context, *args, **kwargs):
         'gamepad_config.yaml',
     )
 
+    descriptor_args = [
+        a for a in LaunchConfiguration('descriptor_args').perform(context).split() if '=' in a]
     record_directory = LaunchConfiguration('record_directory').perform(context)
     # If no record directory is specified, try the source tree first, then fall back to pkg_share
     if not record_directory:
@@ -74,6 +76,11 @@ def generate_launch_description_impl(context, *args, **kwargs):
                 record_directory = os.path.join(src_candidate_flat, 'rosbags')
         if not record_directory:
             record_directory = os.path.join(pkg_share, 'rosbags')
+        if descriptor_args:
+            # One directory per descriptor variant (its metadata holds one morphology), e.g.
+            # rosbags/yubi_floating_en02_op
+            record_directory = os.path.join(
+                record_directory, '_'.join([robot_name] + [a.split('=', 1)[1] for a in descriptor_args]))
     if not os.path.exists(record_directory):
         try:
             os.makedirs(record_directory, exist_ok=True)
@@ -83,6 +90,7 @@ def generate_launch_description_impl(context, *args, **kwargs):
     print(f'[INFO] Rosbags will be saved in: {record_directory}')
 
     overrides = {
+        'descriptor_args': descriptor_args or [''],
         # The RosbagCollection node's own advertised service (private ~/command);
         # the gamepad client below targets it by owner-node relative name instead.
         'gamepad.command_service': '~/command',
@@ -167,6 +175,13 @@ def generate_launch_description():
             'robot_name',
             default_value='sobit_home',
             description='Name of the robot to record rosbags for.',
+        ),
+        DeclareLaunchArgument(
+            'descriptor_args',
+            default_value='',
+            description=(
+                'Descriptor variant as space-separated name=value xacro args (e.g. "hand=en02_op"); '
+                'written to the recordings, and the default record_directory gets a subfolder per variant.'),
         ),
         DeclareLaunchArgument(
             'use_sim_time',

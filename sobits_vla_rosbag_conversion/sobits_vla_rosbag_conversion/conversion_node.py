@@ -96,6 +96,9 @@ _SCHEMA = {
     # processor). Kept declared so an old yaml fails loudly instead of silently.
     'use_relative_actions': P(False),
     'skip_static_threshold': P(0.0),
+    # xacro arg overrides "name=value" (e.g. hand=en02_op) picking the descriptor's `requires` variants;
+    # [''] takes them from the recordings (robot_info.descriptor_args of recorded_bags_meta.yaml).
+    'descriptor_args': P(['']),
     # Per-config trim of the shared robot descriptor.
     'exclude': {
         'groups': P(['']),
@@ -248,9 +251,10 @@ class RosbagConversionNode(Node):
 
         from sobits_vla_common.robot_descriptor import load_robot_descriptor
         from sobits_vla_common.robot_overrides import robot_overrides_from_params
+        self.descriptor_args = self._descriptor_args(params.descriptor_args)
         desc = load_robot_descriptor(
             self.robot_descriptor_id, overrides=robot_overrides_from_params(
-                getattr(self, '_parameter_overrides', None) or {}))
+                getattr(self, '_parameter_overrides', None) or {}), args=self.descriptor_args)
 
         # Per-config trim of the shared descriptor (e.g. left-arm-only runs),
         # so the descriptor keeps describing the whole robot.
@@ -381,6 +385,29 @@ class RosbagConversionNode(Node):
                 all_tasks.append((t_name, t_info))
 
         return all_tasks, all_users, robot_info, ref['sensors']
+
+    def _descriptor_args(self, given) -> dict:
+        """Descriptor args from the parameter, else the ones the recorder wrote (one dataset, one variant)."""
+        args = dict(item.split('=', 1) for item in given if '=' in item)
+        if args:
+            return args
+        found = {}
+        if not (self.recorded_bags_meta_file or os.path.isdir(self.rosbag_directory or '')):
+            return {}
+        for meta_file in self._discover_meta_files():
+            with open(meta_file) as f:
+                recorded = ((yaml.safe_load(f) or {}).get('robot_info') or {}).get('descriptor_args') or []
+            found[meta_file] = dict(item.split('=', 1) for item in recorded if '=' in item)
+        variants = {tuple(sorted(a.items())) for a in found.values()}
+        if len(variants) > 1:
+            raise RuntimeError(
+                'recordings of different descriptor variants (e.g. end effectors) in one dataset: '
+                + '; '.join(f'{m}: {a}' for m, a in found.items())
+                + ' -- convert them separately or set descriptor_args')
+        args = dict(variants.pop()) if variants else {}
+        if args:
+            self.log.info(f'descriptor_args from the recordings: {args}')
+        return args
 
     def _discover_meta_files(self) -> list:
         if self.recorded_bags_meta_file:

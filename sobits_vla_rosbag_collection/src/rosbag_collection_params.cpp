@@ -91,9 +91,12 @@ void RosbagCollection::declareAndReadParameters()
 
   if (!robot_descriptor_id.empty()) {
     RCLCPP_INFO(this->get_logger(), "Loading robot descriptor: %s", robot_descriptor_id.c_str());
+    // "name=value" xacro args picking the descriptor's variant (e.g. hand=en02_op); [""] = its defaults
+    this->declare_parameter<std::vector<std::string>>("descriptor_args", std::vector<std::string>{""});
     try {
       robot_info_ = loadRobotInfo(robot_descriptor_id,
-          stageRobotOverrides(this->get_node_parameters_interface()->get_parameter_overrides()));
+          stageRobotOverrides(this->get_node_parameters_interface()->get_parameter_overrides()),
+          this->get_parameter("descriptor_args").as_string_array());
     } catch (const std::exception & e) {
       RCLCPP_FATAL(this->get_logger(), "Failed to load robot descriptor: %s", e.what());
       throw;

@@ -1,0 +1,13 @@
+# yubi_floating (floating grippers + head camera in simulation), any end effector (descriptor arg hand=yubi | en02_op):
+# hands and float joints recorded. Every colour camera the variant has is recorded: the head camera always (the only
+# image with EN02-OP), the wrist cameras with YUBI; each conversion config picks its cameras. The head pose (head
+# group) is the operator's view in the Quest, not a policy input.
+groups:
+  hand_left:   {active: true, max_joint_delta: 0.0}
+  hand_right:  {active: true, max_joint_delta: 0.0}
+  float_left:  {active: true, max_joint_delta: 0.0}
+  float_right: {active: true, max_joint_delta: 0.0}
+  head:        {active: false, max_joint_delta: 0.0}
+ee:
+  left:  {active: true}
+  right: {active: true}

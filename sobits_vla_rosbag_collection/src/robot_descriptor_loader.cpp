@@ -208,14 +208,27 @@ RobotInfo toRobotInfo(const srd::RobotDescriptor & desc, const YAML::Node & over
   return info;
 }
 
-RobotInfo loadRobotInfo(const std::string & robot_id, const YAML::Node & stage_overrides)
+RobotInfo loadRobotInfo(
+  const std::string & robot_id, const YAML::Node & stage_overrides,
+  const std::vector<std::string> & descriptor_args)
 {
   const YAML::Node overrides = loadRobotOverrides(robot_id, stage_overrides);
   const std::string package =
     get<std::string>(overrides, "descriptor_package", robot_id + "_description");
+  srd::Args args;
+  std::vector<std::string> used;
+  for (const auto & item : descriptor_args) {
+    const auto eq = item.find('=');
+    if (eq != std::string::npos) {
+      args[item.substr(0, eq)] = item.substr(eq + 1);
+      used.push_back(item);
+    }
+  }
   const srd::RobotDescriptor desc =
-    srd::load(robot_id, "", {}, descriptorSearchDirs(package));
-  return toRobotInfo(desc, overrides);
+    srd::load(robot_id, "", args, descriptorSearchDirs(package));
+  RobotInfo info = toRobotInfo(desc, overrides);
+  info.descriptor_args = used;
+  return info;
 }
 
 }  // namespace sobits_vla
