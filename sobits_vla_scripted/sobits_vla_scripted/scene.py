@@ -92,8 +92,9 @@ class SimInterfacesScene(SimScene):
     """
     A simulator through sobits_sim_worlds' SceneClient (simulation_interfaces, its ADR 0002).
 
-    Config per entity: path (the model), body (the body that moves; defaults to path) and
-    uri (only needed to spawn); both are given to the client as explicit simulator ids (alias).
+    Config per entity: name (its scene name in every simulator, default the task name; the client maps it
+    per simulator, e.g. Isaac world models found under the world prim) and uri (registered: the body it moves,
+    the model it spawns). path and body instead give explicit simulator ids (alias), as robots need.
     static {name: {pose: [x y z roll pitch yaw], bounds: [[min], [max]]}} answers for fixed
     entities; local_bounds (box in the entity frame) gives the world box of a movable entity from
     its live pose. Gazebo poses go through Gazebo's own /world/<world>/set_pose (the client's gz
@@ -134,11 +135,19 @@ class SimInterfacesScene(SimScene):
         return self.entities.get(name, {}).get('path', '/' + name)
 
     def _id(self, name: str) -> str:
-        """The client's name for an entity, aliased to its configured ids on first use."""
-        if name not in self._aliased:
-            self.client.alias(name, self._path(name), self._body(name))
-            self._aliased.add(name)
-        return name
+        """Return the client's name for an entity: explicit ids aliased, else its scene name, uri registered."""
+        e = self.entities.get(name, {})
+        if 'path' in e:
+            if name not in self._aliased:
+                self.client.alias(name, self._path(name), self._body(name))
+                self._aliased.add(name)
+            return name
+        sim = e.get('name', name)
+        if sim not in self._aliased:
+            if e.get('uri'):
+                self.client.register(sim, e['uri'])
+            self._aliased.add(sim)
+        return sim
 
     def get_pose(self, name: str) -> Optional[np.ndarray]:
         if 'pose' in self.static.get(name, {}):

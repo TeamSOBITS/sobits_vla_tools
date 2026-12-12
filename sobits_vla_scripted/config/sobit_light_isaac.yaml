@@ -134,7 +134,6 @@ recording:
   mirror_controllers: [head_position_controller, arm_position_controller, hand_position_controller]
 
 sim:
-  service_namespace: ''
   robot_entity: robot
   guard_prefixes: [/sobit_light/Geometry/]
   teleport_only: [/sobit_light/Geometry/base_footprint]

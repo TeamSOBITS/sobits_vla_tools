@@ -40,10 +40,13 @@ class FakeClient:
     def __init__(self, sim='isaac'):
         from sobits_sim_worlds.sim_control import profiles
         self.profile = profiles.profile(sim)
-        self.aliases, self.calls, self.poses = {}, [], {}
+        self.aliases, self.calls, self.poses, self.registered = {}, [], {}, {}
 
     def alias(self, name, path, body=None):
         self.aliases[name] = (path, body or path)
+
+    def register(self, name, uri):
+        self.registered[name] = uri
 
     def get_pose(self, name):
         return self.poses.get(name)
@@ -91,6 +94,20 @@ def test_ids_and_pose_roundtrip():
     assert list(hi) == [1.0, 1.0, 1.0]
     assert sc.spawn('can', T) and client.calls[-1] == ('spawn', 'can', 'can.usda')
     assert sc.exists('can') and not sc.exists('other')
+
+
+@pytest.mark.parametrize('sim', ['isaac', 'gz', 'mujoco'])
+def test_neutral_names(sim):
+    """A task entity without a path goes to the client by its simulator name (profile naming), its uri registered."""
+    client = FakeClient(sim)
+    ents = {'bin': {'name': 'kitchen_trashbin'}, 'can': {'name': 'tomato_soup_can', 'uri': 'model://ycb_010_tomato_soup_can'}}
+    sc = SimInterfacesScene(SimpleNamespace(node=None, cb=None), ents, client=client)
+    T = make_T((1.0, 0.0, 0.0))
+    assert sc.set_pose('can', T) and sc.set_pose('bin', T)
+    assert client.calls == [('set_pose', 'tomato_soup_can'), ('set_pose', 'kitchen_trashbin')]
+    assert client.aliases == {} and client.registered == {'tomato_soup_can': 'model://ycb_010_tomato_soup_can'}
+    assert np.allclose(sc.get_pose('can'), T)
+    assert sc.spawn('can', T) and client.calls[-1] == ('spawn', 'tomato_soup_can', 'model://ycb_010_tomato_soup_can')
 
 
 def test_guard_allows_only_the_paused_teleport():

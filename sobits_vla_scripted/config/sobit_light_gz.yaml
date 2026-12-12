@@ -15,7 +15,6 @@ hand:
   closed: {hand_joint: -0.010}
 
 sim:
-  service_namespace: /gzserver
   # Poses go through Gazebo's own gz-transport /world/<world>/set_pose (sobits_sim_worlds SceneClient,
   # gz profile): gzserver's set_entity_state leaves a velocity command that makes the wheels slip.
   guard_prefixes: []              # model-level calls only: no articulation prims to protect
@@ -23,12 +22,6 @@ sim:
   entities:
     robot: {path: sobit_light}
     robot_body: {path: sobit_light}       # model origin = base_footprint
-    tomato_soup_can:
-      path: tomato_soup_can
-      body: tomato_soup_can
-      uri: model://ycb_010_tomato_soup_can  # tmc_wrs_gz_worlds: cylinder collision, origin at the base
-    shelf: {path: bookshelf}
-    bin: {path: kitchen_trashbin}
   static:
     # Measured from the model meshes with the SDF scale and pose (rcw26_shelf, rcw26_trashbin).
     shelf: {bounds: [[-4.1147, 0.1583, 0.0], [-3.2596, 0.4553, 2.0196]]}
