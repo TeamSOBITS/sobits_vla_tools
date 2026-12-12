@@ -1,8 +1,8 @@
 # World-reset config for SOBIT HOME with official YUBI grippers: AIRoA yubi-real2sim's SOBIT HOME cup -> plate run
 # (pi05_cup) in any simulator (the reset finds the running one). World first, e.g.
-#   sim_minimal simulator:=mujoco world_model:=cup_floor fix_base:=true \
+#   sim_minimal simulator:=mujoco world_model:=cup_floor \
 #     robot_mjcf:=<sobits_sim_worlds>/export/mujoco_yubi/mjcf/robots/sobit_home/sobit_home.xml   (real2sim-tuned robot)
-#   sim_minimal simulator:=isaac world_model:=cup_floor fix_base:=true
+#   sim_minimal simulator:=isaac world_model:=cup_floor robot_usd:=<local fixed-base, real2sim-tuned robot USD>
 # then world_reset_scene:=world_reset_sobit_home_yubi_cup_floor.
 /**:
   ros__parameters:
