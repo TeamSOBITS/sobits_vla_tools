@@ -22,6 +22,10 @@ a = ap.parse_args()
 with open(a.src) as f:
     d = yaml.safe_load(f)
 d['urdf'].setdefault('args', {}).update(dict(x.split('=', 1) for x in a.arg))
+if d.get('end_effectors'):  # hands by reference: copy this variant's hand groups in (they get mirrored too)
+    from sobits_robot_descriptor.loader import expand_end_effectors
+    d = expand_end_effectors(d, {str(k): str(v) for k, v in d['urdf']['args'].items()})
+    del d['end_effectors']
 for g in d.get('groups', []):
     if g['name'] in a.mirror and g.get('interface', 'trajectory') == 'trajectory':
         g['command_topic'] = '{}/{}/joint_trajectory'.format(a.prefix, g['controller'])
