@@ -55,7 +55,8 @@ class ChassisPose:
     is mapped to the base frame through /tf_static when it differs.
     entity_state: the simulator's state of the robot entity (entity_fn), polled at rate_hz;
     for simulators without a ground-truth topic (Gazebo). Same frame rules as odometry_topic.
-    ref (needed for teleports in both modes) can persist in ref_file across processes.
+    ref (the tf_pair zero-displacement pose; kept by teleports in every mode) can persist in
+    ref_file across processes.
     """
 
     def __init__(self, sn, cfg: dict,
@@ -152,9 +153,16 @@ class ChassisPose:
         return self.ref @ self.rel()
 
     def rel(self) -> np.ndarray:
-        """Return the base displacement since ref, in the ref base frame."""
+        """
+        Return the base pose part a teleport keeps (teleport target: want * inv(rel)).
+
+        tf_pair: the chassis displacement since ref, in the ref base frame. odometry_topic
+        and entity_state: none, a teleport sets the pose (identity; NaN if the pose is).
+        """
         if self.source in ('odometry_topic', 'entity_state'):
-            return inv(self.ref) @ self.pose()
+            # The drive since ref here sent the first reset teleport past the start (walls).
+            finite = np.all(np.isfinite(self.pose()))
+            return np.eye(4) if finite else np.full((4, 4), np.nan)
         s_bl = self._static[(self.base, self.link)]
         s_bc = s_bl @ self._static[(self.link, self.chassis)]
         return s_bl @ self._live_copy() @ inv(s_bc)
