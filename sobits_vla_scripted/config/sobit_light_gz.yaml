@@ -7,6 +7,7 @@ base:
     source: entity_state          # no ground-truth topic in Gazebo: poll the robot model
     rate_hz: 30.0
     ref_file: /tmp/sobits_vla_scripted_chassis_ref_light_gz.json
+    teleport_keeps_offset: true   # not measured in Gazebo yet (the old behaviour)
 
 hand:
   # Fingers meet the can at about -0.004 m here. The mimic finger is force-limited in Gazebo

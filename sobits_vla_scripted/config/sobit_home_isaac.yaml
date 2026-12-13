@@ -172,6 +172,7 @@ base:                           # holonomic swerve base via cmd_vel, closed loop
     topic: /sobit_home/isaac/ground_truth   # odometry_topic only: world -> base_footprint, sim time
     child_frame: base_footprint   # odometry_topic only: child frame of the odometry
     ref_file: /tmp/sobits_vla_scripted_chassis_ref.json   # teleport reference across processes
+    teleport_keeps_offset: true   # Isaac moves the robot xform; the driven chassis keeps its offset
     base_frame: base_footprint
     link_frame: base_link         # USD xform, does not follow physics
     chassis_frame: plate_middle_link   # articulation root body, follows physics

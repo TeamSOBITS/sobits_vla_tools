@@ -9,6 +9,7 @@ base:
     topic: /sobit_light/mujoco/ground_truth    # world pose of the root body (base_link)
     child_frame: base_link
     ref_file: /tmp/sobits_vla_scripted_chassis_ref_light_mujoco.json
+    teleport_keeps_offset: false   # MuJoCo sets the free body: the first reset landed past the start, in walls
 
 sim:
   guard_prefixes: []

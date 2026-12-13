@@ -56,6 +56,9 @@ class ChassisPose:
     entity_state: the simulator's state of the robot entity (entity_fn), polled at rate_hz;
     for simulators without a ground-truth topic (Gazebo). Same frame rules as odometry_topic.
     ref (needed for teleports in both modes) can persist in ref_file across processes.
+    teleport_keeps_offset (odometry_topic, entity_state; default true): the simulator's teleport
+    moves a frame the driven chassis stays offset from (Isaac: the robot's USD xform); false
+    when it sets the base pose itself (MuJoCo's free body), a reset then targets the pose as is.
     """
 
     def __init__(self, sn, cfg: dict,
@@ -66,6 +69,7 @@ class ChassisPose:
         self.chassis = cfg.get('chassis_frame', '')
         self.child = cfg.get('child_frame', self.base)
         self.ref_file = cfg.get('ref_file', '')
+        self.keeps_offset = bool(cfg.get('teleport_keeps_offset', True))
         self._live: Optional[np.ndarray] = None
         self._stamp = 0.0
         self._static: Dict[tuple, np.ndarray] = {}
@@ -152,8 +156,10 @@ class ChassisPose:
         return self.ref @ self.rel()
 
     def rel(self) -> np.ndarray:
-        """Return the base displacement since ref, in the ref base frame."""
+        """Return the base displacement a teleport keeps (since ref, in the ref base frame)."""
         if self.source in ('odometry_topic', 'entity_state'):
+            if not self.keeps_offset:  # identity, NaN while the pose is (physics invalid)
+                return np.eye(4) if np.all(np.isfinite(self.pose())) else np.full((4, 4), np.nan)
             return inv(self.ref) @ self.pose()
         s_bl = self._static[(self.base, self.link)]
         s_bc = s_bl @ self._static[(self.link, self.chassis)]

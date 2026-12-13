@@ -9,6 +9,7 @@ base:
     topic: /sobit_home/mujoco/ground_truth    # world pose of base_footprint
     child_frame: base_footprint
     ref_file: /tmp/sobits_vla_scripted_chassis_ref_home_mujoco.json
+    teleport_keeps_offset: false   # MuJoCo sets the free body: the first reset landed past the start, in walls
 
 sim:
   guard_prefixes: []

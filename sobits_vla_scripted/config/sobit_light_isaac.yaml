@@ -121,6 +121,7 @@ base:                           # Kachaka diff drive via cmd_vel, closed loop on
     topic: /sobit_light/isaac/ground_truth
     child_frame: base_footprint
     ref_file: /tmp/sobits_vla_scripted_chassis_ref_light.json
+    teleport_keeps_offset: true   # Isaac moves the robot xform; the driven chassis keeps its offset
     base_frame: base_footprint
     link_frame: base_link
     chassis_frame: base_link    # articulation root body
