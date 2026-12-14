@@ -50,7 +50,7 @@ _BASE_KEYS = {'active', 'features', 'max_vel_x', 'max_vel_y', 'max_vel_z', 'max_
               'linear_deadband', 'angular_deadband'}
 _STREAM_KEYS = {'active', 'compressed', 'encoding'}
 _CAMERA_KEYS = _STREAM_KEYS | {'depth'}
-_EE_KEYS = {'active'}
+_EE_KEYS = {'active', 'pose_action'}
 
 
 def merge_overrides(base: Mapping[str, Any], extra: Optional[Mapping[str, Any]]) -> Dict[str, Any]:

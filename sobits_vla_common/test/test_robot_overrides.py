@@ -195,3 +195,40 @@ def test_robot_overrides_from_flat_params():
         'groups': {'arm_left': {'max_joint_delta': 0.3}},
         'cameras': {'head_camera': {'depth': {'active': True}}},
     }
+
+
+# A floating rig: ee entries without control (no joint group or servo behind the pose).
+_NO_CONTROL_YAML = _MINIMAL_YAML.replace(
+    """    control:
+      group: arm_left
+      command_frame: left_target_link
+      enable_topic: arm_left/moveit_track_enabled
+""", '').replace(
+    """    control:
+      group: arm_right
+      command_frame: right_target_link
+      enable_topic: arm_right/moveit_track_enabled
+""", '')
+
+
+def test_pose_action_makes_ee_poses_actions_without_control():
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = _parse_descriptor_file(_write_yaml(tmp, _NO_CONTROL_YAML), {})
+        desc = _parse_descriptor_file(_write_yaml(tmp, _NO_CONTROL_YAML),
+                                      {'ee': {'left': {'pose_action': True}}})
+    assert plain.ee_control == [] and plain.derived_ee_action_arms() == []
+    assert [c.ee_pose for c in desc.ee_control] == ['left']
+    assert desc.ee_control[0].is_pose_action
+    # the arm groups stay active: a pose_action entry has no group to supersede
+    assert desc.derived_ee_action_arms() == ['left']
+
+
+def test_deploy_refuses_pose_action_entries():
+    deploy = os.path.join(os.path.dirname(__file__), '..', '..', 'sobits_vla_deploy')
+    sys.path.insert(0, deploy)
+    ee_control = pytest.importorskip('sobits_vla_deploy.ee_control')
+    with tempfile.TemporaryDirectory() as tmp:
+        desc = _parse_descriptor_file(_write_yaml(tmp, _NO_CONTROL_YAML),
+                                      {'ee': {'left': {'pose_action': True}}})
+    with pytest.raises(RuntimeError, match='pose_action'):
+        ee_control.resolve_ee_control(desc, [], 'rotvec')

@@ -49,6 +49,12 @@ def resolve_ee_control(
             'robot.exclude filtering -- nothing to servo. Check '
             "robot.exclude.ee against the descriptor's ee_control list."
         )
+    pose_only = [c.ee_pose for c in ee_control if c.is_pose_action]
+    if pose_only:
+        raise RuntimeError(
+            'model.action_space is "ee" but ee {} are pose_action entries (a floating rig: '
+            'no servo target frame) -- deploying to them is not supported.'.format(pose_only)
+        )
     still_active = [c.group for c in ee_control if c.group in active_groups]
     if still_active:
         raise RuntimeError(

@@ -186,9 +186,14 @@ class EEPoseSpec:
 @dataclass
 class EEControlSpec:
     ee_pose: str        # references an ee[].name ('left'/'right')
-    group: str          # joint group superseded by servo control ('arm_left')
-    target_frame: str   # TF child frame streamed to the servo bridge
+    group: str          # joint group superseded by servo control ('arm_left'); '' = pose_action
+    target_frame: str   # TF child frame streamed to the servo bridge; '' = pose_action (no servo)
     enable_topic: str   # relative topic, e.g. 'arm_left/moveit_track_enabled'
+
+    @property
+    def is_pose_action(self) -> bool:
+        """Return True for a pose_action entry (floating rig): no group or servo behind it."""
+        return not self.group and not self.target_frame
 
 
 @dataclass
@@ -502,6 +507,12 @@ def from_descriptor(desc: Any, overrides: Optional[Mapping[str, Any]] = None) ->
                       enable_topic=e.control.enable_topic)
         for e in desc.ee if e.control is not None
     ]
+    # pose_action: the EE pose is the action, no joint group or servo target (floating rigs).
+    ee_control += [
+        EEControlSpec(ee_pose=e.name, group='', target_frame='', enable_topic='')
+        for e in desc.ee
+        if e.control is None and (ee_ov.get(e.name) or {}).get('pose_action', False)
+    ]
     return RobotDescriptor(
         robot_id=desc.robot_id,
         joint_states_topic=desc.topic(desc.joint_states_topic),
@@ -581,10 +592,15 @@ def validate_descriptor(desc: RobotDescriptor) -> List[str]:
                     'compressed_topic or raw_topic defined.'
                 )
 
-    # 4. ee_control specs must reference real ee poses/groups, non-empty
-    # frame/topic, and not double-claim an ee_pose or a group. Unreachable
-    # via yaml today (control is nested under its ee[] entry) but kept for
-    # dataclasses constructed directly.
+    # 4. ee_control specs (see _ee_control_errors).
+    errors += _ee_control_errors(desc)
+
+    return errors
+
+
+def _ee_control_errors(desc: RobotDescriptor) -> List[str]:
+    """Errors of ee_control specs: real ee poses/groups, frame/topic set, no double claims."""
+    errors: List[str] = []
     known_ee = {e.name for e in (desc.ee_poses or [])}
     known_groups = {g.name for g in desc.groups}
     ee_poses_seen = []
@@ -594,6 +610,12 @@ def validate_descriptor(desc: RobotDescriptor) -> List[str]:
             errors.append(
                 f"ee_control entry references unknown ee_pose '{c.ee_pose}'."
             )
+        if c.is_pose_action:
+            if c.group or c.target_frame or c.enable_topic:
+                errors.append(
+                    f"pose_action entry for ee_pose '{c.ee_pose}' must have no group/frame/topic.")
+            ee_poses_seen.append(c.ee_pose)
+            continue
         if c.group not in known_groups:
             errors.append(
                 f"ee_control entry references unknown group '{c.group}'."
@@ -617,5 +639,4 @@ def validate_descriptor(desc: RobotDescriptor) -> List[str]:
     dup_groups = {n for n in groups_seen if groups_seen.count(n) > 1}
     if dup_groups:
         errors.append(f'Duplicate ee_control group name(s): {sorted(dup_groups)}')
-
     return errors

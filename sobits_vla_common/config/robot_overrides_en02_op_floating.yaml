@@ -1,0 +1,14 @@
+# VLA-only settings for the floating rig en02_op_floating (en02_op_description/config/en02_op_floating.robot.yaml): two EN02-OP
+# hands posed by the simulator's pose drive from the Quest, plus a head camera. Only the fingers are joints; the
+# hand poses are the TCPs in base_footprint (the Quest data frame on the floor), read from /tf.
+descriptor_package: en02_op_description
+
+groups:
+  # Fingers stay absolute, never delta-converted in relative-action mode.
+  hand_left:  {active: true, max_joint_delta: 0.0, relative_exclude: true}
+  hand_right: {active: true, max_joint_delta: 0.0, relative_exclude: true}
+
+# pose_action: the TCP pose is the arm action (no joint group drives it); relative at training (ee_relative_actions).
+ee:
+  left:  {active: true, pose_action: true}
+  right: {active: true, pose_action: true}
