@@ -2,7 +2,7 @@
 # rosbags/en02_op_floating_en02_op_en02_op (descriptor_args hand_*_type:=en02_op). YUBI: conversion_config_yubi_floating.yaml.
 # State/action: the driven finger joints per side (action = next measured) + ee.<side>.* = the TCP pose in base_footprint from /tf
 # (robot_overrides pose_action), stored absolute; train with robot.ee_relative_actions: true (UMI-style, invariant to the
-# Quest frame). EN02-OP has no wrist cameras: the head camera (headset view) is the image.
+# Quest frame). Images: the wrist cameras; the head camera is the headset view only (inactive in robot_overrides).
 /**:
   ros__parameters:
     rosbag_directory: ""
@@ -27,4 +27,4 @@
       # A /tf sample older than this at the frame's stamp is a dropout: skip the frame.
       tf_max_age_s: 0.5
     cameras:
-      primary: "head_camera"
+      primary: "hand_right_camera"

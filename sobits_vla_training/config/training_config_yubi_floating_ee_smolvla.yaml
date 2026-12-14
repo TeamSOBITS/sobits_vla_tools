@@ -26,7 +26,7 @@
       # is superseded by the ee.left.* EE-pose channels below.
       exclude:
         groups: []
-        cameras: ["head_camera"]
+        cameras: []
         ee: []
         mobile_base: false
       # true: ee.* chunks become SE(3) poses relative to the observed EE pose

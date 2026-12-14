@@ -12,3 +12,7 @@ groups:
 ee:
   left:  {active: true, pose_action: true}
   right: {active: true, pose_action: true}
+
+# The head camera is the operator's view in the Quest (visualization only): never recorded or in a dataset.
+cameras:
+  head_camera: {active: false}

@@ -1,6 +1,7 @@
 # Floating EN02-OP hands in simulation, teleoperated from the Quest (sobits_teleop.launch.py robot_name:=en02_op_floating record:=true).
 # Morphology comes from en02_op_description/config/en02_op_floating.robot.yaml via robot_descriptor_id: finger joints, the
-# cameras, and /tf for the hand TCP poses (base_footprint -> TCP, converted to EE actions offline).
+# wrist cameras and /tf for the hand TCP poses (base_footprint -> TCP, converted to EE actions offline). The head
+# camera is inactive (robot_overrides): the headset view only, never recorded.
 /**:
   ros__parameters:
     robot_descriptor_id: "en02_op_floating"

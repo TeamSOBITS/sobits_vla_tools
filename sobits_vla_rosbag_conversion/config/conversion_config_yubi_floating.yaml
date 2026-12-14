@@ -2,7 +2,7 @@
 # rosbags/yubi_floating_yubi_<lab|official> (descriptor_args hand_*_type:=yubi). EN02-OP: conversion_config_en02_op_floating.yaml.
 # State/action: finger joint per side (action = next measured) + ee.<side>.* = the TCP pose in base_footprint from /tf
 # (robot_overrides pose_action), stored absolute; train with robot.ee_relative_actions: true (UMI-style, invariant to the
-# Quest frame). The head camera (headset view) is recorded but excluded: wrist-camera policies.
+# Quest frame). Images: the wrist cameras; the head camera is the headset view only (inactive in robot_overrides).
 /**:
   ros__parameters:
     rosbag_directory: ""
@@ -20,7 +20,7 @@
     robot_descriptor_id: yubi_floating
     exclude:
       groups: []
-      cameras: ["head_camera"]
+      cameras: []
       ee: []
     ee_actions:
       rotation: rotvec
