@@ -36,6 +36,7 @@
   <exec_depend>sobits_interfaces</exec_depend>
   <exec_depend>simulation_interfaces</exec_depend>
   <exec_depend>sobits_sim_worlds</exec_depend>  <!-- sim.gz_set_pose: sim_control.gz_native -->
+  <exec_depend>sobits_robot_descriptor</exec_depend>  <!-- run_ee_pick: the rig's hands, TCPs and grip states -->
   <exec_depend>tf2_ros_py</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>

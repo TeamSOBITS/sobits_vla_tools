@@ -55,6 +55,7 @@ setup(
     entry_points={
         'console_scripts': [
             'run_pick = sobits_vla_scripted.run_pick:main',
+            'run_ee_pick = sobits_vla_scripted.run_ee_pick:main',
         ],
     },
 )
