@@ -142,7 +142,11 @@ class MoveItClient:
         # Optional () -> (x, y, yaw) in the planning frame used when no base is given.
         self.base_fn = None
         self.limit_margin = float(cfg.get('limit_margin', 1e-5))
+        # After an execution, wait (sim s, at most) until the moved joints are below settle_vel.
+        self.settle_s = float(cfg.get('settle_s', 0.5))
+        self.settle_vel = float(cfg.get('settle_vel', 0.02))
         self._js: Dict[str, float] = {}
+        self._jv: Dict[str, float] = {}
         self._js_stamp = 0.0
         self._lock = threading.Lock()
         self.urdf: Optional[UrdfModel] = None
@@ -168,6 +172,8 @@ class MoveItClient:
         with self._lock:
             for n, p in zip(msg.name, msg.position):
                 self._js[n] = p
+            for n, v in zip(msg.name, msg.velocity):
+                self._jv[n] = v
             self._js_stamp = time.monotonic()
 
     def _on_urdf(self, msg: String) -> None:
@@ -376,4 +382,19 @@ class MoveItClient:
         if res is None:
             return False, str(status), dt_sim, dt_wall
         ok = res.error_code.val == MoveItErrorCodes.SUCCESS
+        if ok:
+            # The controller reports success at the trajectory's end; the joints still lag it.
+            self.wait_settled(traj.joint_trajectory.joint_names, self.settle_s)
+            dt_sim, dt_wall = self._sn.now() - t_sim, time.monotonic() - t_wall
         return ok, '' if ok else error_name(res.error_code.val), dt_sim, dt_wall
+
+    def wait_settled(self, names: Sequence[str], timeout_s: float) -> float:
+        """Wait until every named joint's |velocity| < settle_vel (sim time); return the wait."""
+        t0, wall = self._sn.now(), time.monotonic() + 5.0 * timeout_s + 2.0
+        while self._sn.now() - t0 < timeout_s and time.monotonic() < wall:
+            with self._lock:
+                v = max((abs(self._jv.get(n, 0.0)) for n in names), default=0.0)
+            if v < self.settle_vel:
+                break
+            self._sn.sleep(0.01)
+        return self._sn.now() - t0

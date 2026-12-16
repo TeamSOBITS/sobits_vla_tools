@@ -392,7 +392,8 @@ class BaseDriver:
             return 'rotate' if eyaw >= tol_yaw else stage
         if stage == 'rotate' and eyaw < tol_yaw:
             return 'final'
-        if stage == 'final' and eyaw >= 2.0 * tol_yaw and d < tol_xy:
+        # In final with the position held nothing is commanded: any yaw error must rotate.
+        if stage == 'final' and eyaw >= tol_yaw and d < tol_xy:
             return 'rotate'
         return stage
 

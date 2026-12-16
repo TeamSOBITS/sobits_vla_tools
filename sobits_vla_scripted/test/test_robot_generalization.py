@@ -126,6 +126,14 @@ def test_make_driver_kind():
         make_driver(_Sn(), None, {'cmd_vel': 'x', 'kind': 'tracked'}, None)
 
 
+def test_final_stage_never_idles_off_goal():
+    """Position held, yaw just outside tolerance: rotate (final would command nothing)."""
+    tol_xy, tol_yaw = 0.01, math.radians(1.0)
+    st = BaseDriver._stage('final', 0.006, math.radians(1.05), 0.1, tol_xy, tol_yaw)
+    assert st == 'rotate'
+    assert BaseDriver._stage('final', 0.02, math.radians(1.05), 0.1, tol_xy, tol_yaw) == 'final'
+
+
 def test_base_back_keeps_heading():
     """Backing out moves along -x of the base, heading unchanged."""
     T = make_T((1.0, 2.0, 0.0), rpy_to_mat(0.0, 0.0, -math.pi / 2))
