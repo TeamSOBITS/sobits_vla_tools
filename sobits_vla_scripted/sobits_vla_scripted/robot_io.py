@@ -35,7 +35,7 @@ from typing import Dict, Optional, Sequence, Union
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from rclpy.action import ActionClient
-from trajectory_msgs.msg import JointTrajectoryPoint
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from .ros_util import wait_future
 
@@ -72,9 +72,9 @@ class RobotIO:
             vals = list(positions)
         return [self.moveit.clamp(j, v, margin) for j, v in zip(joints, vals)]
 
-    def send(self, controller: str, positions: Positions, duration: Optional[float] = None,
+    def plan(self, controller: str, positions: Positions, duration: Optional[float] = None,
              margin: float = 1e-4):
-        """Start a one-point move; returns (future-like handle, targets, duration)."""
+        """Clamped targets and the move duration (speed-limited unless given)."""
         c = self.ctrl[controller]
         joints = c['joints']
         target = self._targets(controller, positions, margin)
@@ -82,11 +82,21 @@ class RobotIO:
             cur = self.moveit.joints(joints)
             dist = max(abs(t - cur[j]) for j, t in zip(joints, target))
             duration = max(float(c.get('min_duration', 0.3)), dist / float(c.get('speed', 1.0)))
-        goal = FollowJointTrajectory.Goal()
-        goal.trajectory.joint_names = list(joints)
-        pt = JointTrajectoryPoint(positions=target, velocities=[0.0] * len(joints))
+        return target, duration
+
+    def trajectory(self, controller: str, target: list, duration: float) -> JointTrajectory:
+        """One-point JointTrajectory to *target*, reached at *duration*."""
+        joints = self.ctrl[controller]['joints']
+        pt = JointTrajectoryPoint(positions=list(target), velocities=[0.0] * len(joints))
         pt.time_from_start = Duration(sec=int(duration), nanosec=int((duration % 1) * 1e9))
-        goal.trajectory.points = [pt]
+        return JointTrajectory(joint_names=list(joints), points=[pt])
+
+    def send(self, controller: str, positions: Positions, duration: Optional[float] = None,
+             margin: float = 1e-4):
+        """Start a one-point move; returns (future-like handle, targets, duration)."""
+        target, duration = self.plan(controller, positions, duration, margin)
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory = self.trajectory(controller, target, duration)
         client = self._clients[controller]
         if not client.wait_for_server(timeout_sec=2.0):
             return None, target, duration

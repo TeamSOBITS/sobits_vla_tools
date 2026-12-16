@@ -41,6 +41,7 @@ import threading
 import time
 from typing import Dict, Optional, Union
 
+from control_msgs.msg import JointTrajectoryControllerState
 from geometry_msgs.msg import PoseStamped
 import numpy as np
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -48,6 +49,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 import tf2_ros
+from trajectory_msgs.msg import JointTrajectory
 
 from .moveit_client import UrdfModel
 from .robot_io import RobotIO
@@ -148,6 +150,16 @@ class FloatingRig:
                                'speed': finger_speed, 'min_duration': 0.3}
                 for g in self.groups.values()}
         self.io = RobotIO(sn, {'controllers': ctrl}, self.view)
+        # Fingers are commanded on the controller's topic, as teleop does: recordings then carry
+        # the finger command the converter takes as the action (the action goal is not recorded).
+        self._grip_pub = {s: node.create_publisher(
+            JointTrajectory, f'{self.ns}/{g.command_topic}', 10) for s, g in self.groups.items()}
+        self._reference: Dict[str, list] = {}
+        for s, g in self.groups.items():
+            node.create_subscription(
+                JointTrajectoryControllerState, f'{self.ns}/{g.state_topic}',
+                lambda m, s=s: self._reference.__setitem__(s, list(m.reference.positions)), 10,
+                callback_group=cb)
 
     def _on_urdf(self, msg: String) -> None:
         urdf = UrdfModel(msg.data)
@@ -266,10 +278,18 @@ class FloatingRig:
         A blocked finger never converges, so only the trajectory's end is awaited.
         """
         ctrl = self.groups[side].controller
-        h, tgt, dur = self.io.send(ctrl, self.grip_targets(side, grip), duration)
+        tgt, dur = self.io.plan(ctrl, self.grip_targets(side, grip), duration)
+        self._reference.pop(side, None)
+        self._grip_pub[side].publish(self.io.trajectory(ctrl, tgt, dur))
         if not wait:
-            return h is not None
-        return self.io.wait(h, ctrl, tgt, dur, 0.03, converge=False)
+            return True
+        deadline = time.monotonic() + 3.0 * dur + 5.0
+        while time.monotonic() < deadline:
+            ref = self._reference.get(side)
+            if ref and max(abs(r - t) for r, t in zip(ref, tgt)) <= 1e-5:
+                return True
+            time.sleep(0.02)
+        return False
 
     def fingers(self, side: str) -> Dict[str, float]:
         """Return the finger joint positions of one side."""
