@@ -327,3 +327,17 @@ class TestRelativeTrainingSpec:
             'action_names': ['j1', 'ee.left.x'], 'state_names': ['j1', 'ee.left.x'],
             'ee_rotation': 'rpy',
         }
+
+
+def test_pose_records_are_not_policy_features():
+    """Pose records (conversion ee_actions.pose_records) stay dataset-only after the patch."""
+    from sobits_vla_common import lerobot_compat
+
+    lerobot_compat.apply_training_patches()
+    assert lerobot_compat._pose_record_features_patched
+    feats = {k: None for k in (
+        'observation.state', 'action', 'observation.images.wrist',
+        'observation.pose.right.absolute', 'observation.pose.right.relative',
+        'observation.pose.right.absolute.is_fresh', 'action.pose.right.relative')}
+    assert set(lerobot_compat.without_pose_records(feats)) == {
+        'observation.state', 'action', 'observation.images.wrist'}

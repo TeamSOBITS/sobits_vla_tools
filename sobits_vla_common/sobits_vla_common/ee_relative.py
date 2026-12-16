@@ -219,6 +219,9 @@ def _prepare(actions: Tensor, state: Tensor) -> Tuple[Tensor, Tensor, bool]:
         raise ValueError(f'actions must be (B, D) or (B, T, D), got {tuple(actions.shape)}')
     if state.ndim == 1:
         state = state.unsqueeze(0)
+    elif state.ndim == 3:
+        # (B, T_obs, S), e.g. SmolVLA's observation_delta_indices [0]: the latest observation.
+        state = state[:, -1]
     state = state.to(device=actions.device, dtype=actions.dtype)
     return (actions.unsqueeze(1) if squeeze else actions), state, squeeze
 

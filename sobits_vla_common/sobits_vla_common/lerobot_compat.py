@@ -55,6 +55,9 @@ _pi05_from_pretrained_patched = False
 _vla_jepa_image_resize_patched = False
 _ee_relative_registered = False
 _pin_padded_action_dims_patched = False
+_pose_record_features_patched = False
+# Dataset records kept for other tools (yubi-sw / rebake pose records), never policy features.
+POSE_RECORD_PREFIXES = ('observation.pose.', 'action.pose.')
 # E0: pin padded action dims at inference (env SOBITS_PIN_PAD_DIMS=1); settable at runtime for A/B.
 PIN_PAD_DIMS = False
 
@@ -707,12 +710,36 @@ def _patch_pin_padded_action_dims() -> None:
     logger.info('pin padded action dims: patch installed, active=%s', PIN_PAD_DIMS)
 
 
+def without_pose_records(features: dict) -> dict:
+    """Return *features* without the pose-record keys (POSE_RECORD_PREFIXES)."""
+    return {k: v for k, v in features.items() if not k.startswith(POSE_RECORD_PREFIXES)}
+
+
+def _patch_pose_record_features() -> None:
+    """
+    Keep pose-record keys (POSE_RECORD_PREFIXES) out of the policy's input/output features.
+
+    lerobot types every observation.* key as STATE and action.* as ACTION, so a dataset with
+    conversion ee_actions.pose_records would put them into the policy config and normalizer.
+    """
+    global _pose_record_features_patched
+    if _pose_record_features_patched:
+        return
+    import lerobot.policies.factory as factory
+
+    orig = factory.dataset_to_policy_features
+
+    factory.dataset_to_policy_features = lambda features: without_pose_records(orig(features))
+    _pose_record_features_patched = True
+
+
 def apply_training_patches() -> None:
     _patch_bool_quantile_normalization()
     _patch_pi05_action_dim_padding()
     _patch_processor_registry()
     _patch_pi0fast_peft_targets()
     _patch_vla_jepa_image_resize()
+    _patch_pose_record_features()
     _register_ee_relative_steps()
 
 
