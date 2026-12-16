@@ -48,7 +48,7 @@ _TOP_KEYS = {'descriptor_package', 'morphology', 'groups', 'mobile_base', 'camer
 _GROUP_KEYS = {'active', 'max_joint_delta', 'relative_exclude', 'features'}
 _BASE_KEYS = {'active', 'features', 'max_vel_x', 'max_vel_y', 'max_vel_z', 'max_vel_theta',
               'linear_deadband', 'angular_deadband'}
-_STREAM_KEYS = {'active', 'compressed', 'encoding'}
+_STREAM_KEYS = {'active', 'compressed', 'encoding', 'record_raw'}
 _CAMERA_KEYS = _STREAM_KEYS | {'depth'}
 _EE_KEYS = {'active', 'pose_action'}
 

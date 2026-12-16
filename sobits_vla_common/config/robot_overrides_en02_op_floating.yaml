@@ -16,3 +16,6 @@ ee:
 # The head camera is the operator's view in the Quest (visualization only): never recorded or in a dataset.
 cameras:
   head_camera: {active: false}
+  # wrist cameras: only the JPEG stream is recorded (conversion reads it); the raw one made each bag ~10x larger
+  hand_left_camera: {record_raw: false}
+  hand_right_camera: {record_raw: false}

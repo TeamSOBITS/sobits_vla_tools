@@ -111,7 +111,10 @@ void addCamera(
   const std::string encoding = get<std::string>(o, "encoding", s.encoding);
   info.sensor_names["camera"].push_back(name);
   info.sensor_models["camera"].push_back(encoding.empty() ? "rgb8" : encoding);
-  if (!s.raw_topic.empty()) {info.sensor_topics["camera"].push_back(abs(s.raw_topic));}
+  // record_raw: false keeps the raw stream out of the bag (conversion reads the compressed one)
+  if (!s.raw_topic.empty() && get<bool>(o, "record_raw", true)) {
+    info.sensor_topics["camera"].push_back(abs(s.raw_topic));
+  }
   info.sensor_info_topics["camera"].push_back(abs(s.info_topic));
   info.sensor_compressed_topics["camera"].push_back(abs(s.compressed_topic));
 }

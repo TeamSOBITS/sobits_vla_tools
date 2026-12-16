@@ -124,6 +124,16 @@ cameras: {head_camera: {active: false, depth: {active: true}}}
   EXPECT_EQ(info.sensor_compressed_topics.at("camera").front(), "");
 }
 
+TEST(RobotDescriptorLoader, RecordRawFalseKeepsOnlyTheCompressedStream)
+{
+  const RobotInfo info = sobits_vla::toRobotInfo(
+    descriptor(), YAML::Load("cameras: {head_camera: {record_raw: false}}"));
+  EXPECT_EQ(info.sensor_names.at("camera"), (std::vector<std::string>{"head_camera"}));
+  EXPECT_EQ(info.sensor_topics.count("camera"), 0u);
+  EXPECT_EQ(info.sensor_compressed_topics.at("camera").front(),
+    "/test_ns/head_camera/color/image_raw/compressed");
+}
+
 TEST(RobotDescriptorLoader, UnknownOverrideNameThrows)
 {
   const YAML::Node ov = YAML::Load("groups: {wing: {active: false}}");
