@@ -2,7 +2,9 @@
 # rosbags/yubi_floating_yubi_<lab|official> (descriptor_args hand_*_type:=yubi). EN02-OP: conversion_config_en02_op_floating.yaml.
 # State/action: finger joint per side (action = next measured) + ee.<side>.* = the TCP pose in base_footprint from /tf
 # (robot_overrides pose_action), stored absolute; train with robot.ee_relative_actions: true (UMI-style, invariant to the
-# Quest frame). Images: the wrist cameras; the head camera is the headset view only (inactive in robot_overrides).
+# Quest frame). Each TCP also as the yubi-sw (rebake) records observation.pose.<ee>.absolute (x y z qx qy qz qw),
+# .relative (step from the previous row) and .is_fresh, and action.pose.<ee>.relative (step to the next row, aligned
+# with the fingers; rebake's is the step already taken). Images: the wrist cameras; the head camera is the headset view only (inactive in robot_overrides).
 /**:
   ros__parameters:
     rosbag_directory: ""
@@ -26,5 +28,6 @@
       rotation: rotvec
       # A /tf sample older than this at the frame's stamp is a dropout: skip the frame.
       tf_max_age_s: 0.5
+      pose_records: true
     cameras:
       primary: "hand_right_camera"

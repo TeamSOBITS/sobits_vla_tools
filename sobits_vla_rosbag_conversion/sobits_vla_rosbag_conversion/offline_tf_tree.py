@@ -80,16 +80,21 @@ class _DynamicEntry:
         from stamp_ns (a /tf dropout, or a stamp past the end of the recording) is a
         miss rather than a held pose.
         """
+        idx = self.index(stamp_ns, max_age_ns)
+        return None if idx is None else (self.parents[idx], self.matrices[idx])
+
+    def index(self, stamp_ns: int, max_age_ns: int | None = None) -> int | None:
+        """Index of the entry query() returns, or None on a miss."""
         idx = bisect.bisect_right(self.stamps, stamp_ns) - 1
         if idx < 0:
             if not self.stamps:
                 return None
             if max_age_ns is not None and self.stamps[0] - stamp_ns > max_age_ns:
                 return None
-            return self.parents[0], self.matrices[0]
+            return 0
         if max_age_ns is not None and stamp_ns - self.stamps[idx] > max_age_ns:
             return None
-        return self.parents[idx], self.matrices[idx]
+        return idx
 
 
 def _msg_to_mat(transform) -> np.ndarray:
@@ -160,16 +165,6 @@ class OfflineTFTree:
                     parent, mat,
                 )
 
-    def _parent_and_mat(self, child: str, stamp_ns: int) -> tuple[str, np.ndarray] | None:
-        """Best-effort lookup: prefer dynamic, fall back to static."""
-        if child in self._dynamic:
-            result = self._dynamic[child].query(stamp_ns, self._max_age_ns)
-            if result is not None:
-                return result
-        if child in self._static:
-            return self._static[child]
-        return None
-
     def resolve(
         self, target: str, source: str, stamp_ns: int, *, max_depth: int = 64
     ) -> np.ndarray | None:
@@ -179,24 +174,10 @@ class OfflineTFTree:
         Returns ``None`` when the chain cannot be completed (missing frames).
         *max_depth* guards against cycles in malformed TF trees.
         """
-        if source == target:
-            return np.eye(4, dtype=np.float64)
-
-        # Collect child→parent matrices along the chain
-        chain: list[np.ndarray] = []
-        current = source
-        for _ in range(max_depth):
-            if current == target:
-                break
-            result = self._parent_and_mat(current, stamp_ns)
-            if result is None:
-                return None
-            parent, mat = result
-            chain.append(mat)
-            current = parent
-        else:
-            return None  # depth exceeded
-
+        walk = self._walk(target, source, stamp_ns, max_depth)
+        if walk is None:
+            return None
+        chain = walk[0]
         if not chain:
             return np.eye(4, dtype=np.float64)
 
@@ -206,3 +187,31 @@ class OfflineTFTree:
         for mat in reversed(chain[:-1]):
             composed = composed @ mat
         return composed
+
+    def newest_stamp(
+        self, target: str, source: str, stamp_ns: int, *, max_depth: int = 64
+    ) -> int | None:
+        """Stamp of the newest dynamic sample resolve() uses; None = static chain or no chain."""
+        walk = self._walk(target, source, stamp_ns, max_depth)
+        return None if walk is None else walk[1]
+
+    def _walk(self, target: str, source: str, stamp_ns: int, max_depth: int):
+        """(child->parent matrices from source up to target, newest dynamic stamp) or None."""
+        chain: list[np.ndarray] = []
+        newest = None
+        current = source
+        for _ in range(max_depth):
+            if current == target:
+                return chain, newest
+            entry = self._dynamic.get(current)
+            idx = None if entry is None else entry.index(stamp_ns, self._max_age_ns)
+            if idx is not None:
+                parent, mat = entry.parents[idx], entry.matrices[idx]
+                newest = entry.stamps[idx] if newest is None else max(newest, entry.stamps[idx])
+            elif current in self._static:
+                parent, mat = self._static[current]
+            else:
+                return None
+            chain.append(mat)
+            current = parent
+        return None  # depth exceeded

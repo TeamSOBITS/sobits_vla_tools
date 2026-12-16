@@ -27,6 +27,8 @@
 
 """EE-pose synthesis via TF lookups: rotvec, rpy (per-axis unwrap, fb188e1) or quat."""
 
+import numpy as np
+from scipy.spatial.transform import Rotation
 from sobits_vla_common.geometry import quat_shortest_arc, unwrap_rpy
 from sobits_vla_rosbag_conversion.offline_tf_tree import (
     mat_to_pose6d, mat_to_pose6d_rotvec, mat_to_pose7d,
@@ -114,3 +116,70 @@ def synthesize_ee_action_quat(tf_tree, ee_src, ee_tgt, t_ns, fps, prev_state_qua
     action_pose[3:7] = quat_shortest_arc(action_pose[3:7], state_pose[3:7])
 
     return state_pose, action_pose
+
+
+# yubi-sw (rebake LeRobotV21) pose-record field names: absolute pose and per-step delta.
+POSE_RECORD_NAMES = ['x', 'y', 'z', 'qx', 'qy', 'qz', 'qw']
+DELTA_RECORD_NAMES = ['dx', 'dy', 'dz', 'dqx', 'dqy', 'dqz', 'dqw']
+_IDENTITY_DELTA = np.array([0, 0, 0, 0, 0, 0, 1], dtype=np.float32)
+
+
+def body_delta7(mat_a: np.ndarray, mat_b: np.ndarray) -> np.ndarray:
+    """Return inv(T_a) @ T_b as [dx, dy, dz, dqx, dqy, dqz, dqw] in a's frame, qw >= 0."""
+    rel = np.linalg.inv(mat_a) @ mat_b
+    q = Rotation.from_matrix(rel[:3, :3]).as_quat()
+    if q[3] < 0.0:
+        q = -q
+    return np.concatenate([rel[:3, 3], q]).astype(np.float32)
+
+
+def episode_pose_records(tf_tree, ee_src, ee_tgt, times_ns, fps) -> list:
+    """
+    yubi-sw style records for one episode's rows (times_ns = the kept frames' stamps).
+
+    Deltas are between consecutive rows, as rebake's on its grid, so chaining them rebuilds
+    the absolutes: relative[k] = inv(T_k-1) T_k (identity at k = 0); action_relative[k] =
+    relative[k+1], the step AHEAD (rebake's is the step taken), last row to t + 1/fps.
+    absolute quats are shortest-arc continuous; is_fresh = a /tf sample newer than the last row.
+    """
+    mats = [resolve_ee_pose(tf_tree, ee_src, ee_tgt, t) for t in times_ns]
+    if times_ns:
+        mats.append(resolve_ee_pose(tf_tree, ee_src, ee_tgt, times_ns[-1] + _future_ns(0, fps)))
+    if any(m is None for m in mats):
+        raise ValueError(f"EE pose '{ee_src}' -> '{ee_tgt}' unresolvable at a kept frame")
+    records, prev_q = [], None
+    for k, t in enumerate(times_ns):
+        absolute = mat_to_pose7d(mats[k])
+        if prev_q is not None:
+            absolute[3:7] = quat_shortest_arc(absolute[3:7], prev_q)
+        prev_q = absolute[3:7]
+        newest = tf_tree.newest_stamp(ee_tgt, ee_src, t)
+        fresh = k == 0 or newest is None or newest > times_ns[k - 1]
+        records.append({
+            'absolute': absolute,
+            'relative': _IDENTITY_DELTA.copy() if k == 0 else body_delta7(mats[k - 1], mats[k]),
+            'action_relative': body_delta7(mats[k], mats[k + 1]),
+            'is_fresh': np.array([1.0 if fresh else 0.0], dtype=np.float32),
+        })
+    return records
+
+
+def pose_record_features(name: str) -> dict:
+    """Return the LeRobot features of ee_pose_records for EE *name* (rebake YUBI model keys)."""
+    pose = {'dtype': 'float32', 'shape': (7,)}
+    flag = {'dtype': 'float32', 'shape': (1,), 'names': ['is_fresh']}
+    return {
+        f'observation.pose.{name}.absolute': {**pose, 'names': POSE_RECORD_NAMES},
+        f'observation.pose.{name}.relative': {**pose, 'names': DELTA_RECORD_NAMES},
+        f'observation.pose.{name}.absolute.is_fresh': flag,
+        f'action.pose.{name}.relative': {**pose, 'names': DELTA_RECORD_NAMES},
+        f'action.pose.{name}.relative.is_fresh': flag,
+    }
+
+
+def pose_record_values(name: str, rec: dict) -> dict:
+    """ee_pose_records output as frame values under the pose_record_features keys."""
+    keys = list(pose_record_features(name))
+    vals = [rec['absolute'], rec['relative'], rec['is_fresh'],
+            rec['action_relative'], rec['is_fresh']]
+    return dict(zip(keys, vals))

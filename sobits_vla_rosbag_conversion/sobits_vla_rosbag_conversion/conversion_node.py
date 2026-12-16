@@ -56,6 +56,7 @@ from sobits_vla_rosbag_conversion.pipeline.validator import (
     morphologies_match, resolve_cameras, sensors_match,
 )
 from sobits_vla_rosbag_conversion.progress import bar_mode, progress, TqdmLogger
+from sobits_vla_rosbag_conversion.sync.poses import pose_record_features
 import yaml
 
 
@@ -137,6 +138,9 @@ _SCHEMA = {
         # A /tf sample older than this at a frame's stamp is a dropout (or the
         # end of the recording): the frame is skipped, not labelled zero-motion.
         'tf_max_age_s': P(0.5),
+        # Also each EE as yubi-sw (rebake) records: observation.pose.<ee>.{absolute,relative,
+        # absolute.is_fresh}, action.pose.<ee>.relative (one step ahead); state/action unchanged.
+        'pose_records': P(False),
     },
 }
 
@@ -272,6 +276,10 @@ class RosbagConversionNode(Node):
 
         self.ee_action_specs = self._resolve_ee_actions(desc, params)
         self.tf_max_age_s = float(params.ee_actions.tf_max_age_s)
+        self.ee_pose_records = bool(params.ee_actions.pose_records)
+        if self.ee_pose_records and not self.ee_action_specs:
+            raise ValueError(
+                'ee_actions.pose_records needs EE actions (none derived from the descriptor)')
 
         # Exclude every camera name for a state/action-only dataset.
         self.skip_cameras = False
@@ -583,6 +591,9 @@ class RosbagConversionNode(Node):
                 'dtype': 'float32', 'shape': (total_dim,), 'names': state_names,
             },
         }
+        if getattr(self, 'ee_pose_records', False):
+            for spec in self.ee_action_specs:
+                features.update(pose_record_features(spec[0]))
         if self.has_subtasks:
             features['subtask_index'] = {
                 'dtype': 'int64', 'shape': (1,), 'names': ['subtask_index'],
@@ -602,7 +613,15 @@ class RosbagConversionNode(Node):
         return features
 
     def _action_convention(self) -> dict:
-        return action_convention(self.ee_action_specs, self.ee_rotation)
+        convention = action_convention(self.ee_action_specs, self.ee_rotation)
+        if getattr(self, 'ee_pose_records', False):
+            convention['ee_pose_records'] = {
+                'layout': 'yubi-sw (rebake LeRobotV21 robot model)',
+                'delta': 'inv(T_a) @ T_b in frame a, quat w >= 0',
+                'observation_relative': 'a = row k-1, b = row k (identity at k = 0)',
+                'action_relative': 'a = row k, b = row k+1 (last row: t + 1/fps)',
+            }
+        return convention
 
     def _make_writer(self, features: dict, robot_info: dict, all_users: list) -> DatasetWriter:
         return DatasetWriter(
@@ -628,7 +647,8 @@ class RosbagConversionNode(Node):
             depth_camera_topics=self.depth_camera_topics,
             subtask_label_to_idx=self.subtask_label_to_idx,
             ee_action_specs=self.ee_action_specs, ee_rotation=self.ee_rotation,
-            tf_max_age_s=self.tf_max_age_s, logger=self.log,
+            tf_max_age_s=self.tf_max_age_s, ee_pose_records=self.ee_pose_records,
+            logger=self.log,
         )
 
     def _run_episodes(self, dirs: list, all_tasks: list, pipeline: EpisodePipeline) -> None:

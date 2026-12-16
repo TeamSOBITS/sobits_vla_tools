@@ -28,7 +28,7 @@ Schema-driven (`_SCHEMA` in `conversion_node.py`, no dynamic sections):
 `output_directory`, `fps`, `vcodec`, `sync_threshold`,
 `downsample_tolerance`, `push_to_hub`, `skip_static_threshold`,
 `exclude.{groups,cameras,ee}` (trims the shared descriptor),
-`cameras.primary`, `robot_descriptor_id`, `ee_actions.{arms,rotation}`. See
+`cameras.primary`, `robot_descriptor_id`, `ee_actions.{arms,rotation,tf_max_age_s,pose_records}`. See
 `sobits_vla_rosbag_conversion/sobits_vla_rosbag_conversion/conversion_node.py:77`.
 
 Actions are always **absolute**. `ee_actions.rotation` picks the EE rotation
@@ -39,6 +39,14 @@ were removed and now raise: relative actions are a training-time option
 (`robot.ee_relative_actions`, `policy_overrides.use_relative_actions`). The
 convention is recorded as `action_convention` in `meta/sobits_vla_info.json`
 and `conversion_stats.yaml`.
+
+`ee_actions.pose_records: true` (the floating-rig configs) also stores each EE the
+yubi-sw (rebake) way, beside `observation.state` / `action`:
+`observation.pose.<ee>.absolute` (`x y z qx qy qz qw`), `observation.pose.<ee>.relative`
+(`inv(T_k-1) T_k` between dataset rows, identity on the first), `observation.pose.<ee>.absolute.is_fresh`
+and `action.pose.<ee>.relative` (`inv(T_k) T_k+1`, the last row to `t + 1/fps`), in the hand's own
+frame with quaternion `w >= 0`; chaining the deltas rebuilds the absolutes. The action delta looks one
+step ahead like every other action; rebake's is the step already taken.
 
 ## Topics / services
 

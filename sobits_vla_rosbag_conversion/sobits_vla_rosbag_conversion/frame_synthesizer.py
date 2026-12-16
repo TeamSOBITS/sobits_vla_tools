@@ -57,6 +57,7 @@ class FrameSynthesizer:
         ee_action_specs: list | None = None,
         ee_rotation: str = EE_ROTATION_DEFAULT,
         tf_max_age_s: float = 0.5,
+        ee_pose_records: bool = False,
         logger=None,
     ):
         self.fps = fps
@@ -75,6 +76,8 @@ class FrameSynthesizer:
         self.ee_action_specs = list(ee_action_specs or [])
         self.ee_rotation = ee_rotation
         self.tf_max_age_s = tf_max_age_s
+        # yubi-sw (rebake) pose records per EE beside state/action (poses.pose_record_features).
+        self.ee_pose_records = ee_pose_records
         self.logger = logger
 
     def log_warn(self, msg: str):
@@ -143,6 +146,8 @@ class FrameSynthesizer:
             frames.append((t_sec, frame))
             last_frame_time = t_sec
 
+        if self.ee_pose_records:
+            self._attach_pose_records(frames, tf_tree)
         self._log_summary(counters)
         return (
             frames, sync_deltas, counters['static'], counters['tf'],
@@ -317,6 +322,15 @@ class FrameSynthesizer:
             action.extend(action_pose.tolist())
             prev_ee_action_poses[name] = state_pose
         return True
+
+    def _attach_pose_records(self, frames, tf_tree) -> None:
+        """Add the yubi-sw pose records per EE to the kept frames (deltas between rows)."""
+        times_ns = [int(t_sec * 1e9) for t_sec, _ in frames]
+        for name, ee_src, ee_tgt in self.ee_action_specs:
+            recs = sync_poses.episode_pose_records(tf_tree, ee_src, ee_tgt, times_ns, self.fps)
+            for (_, frame), rec in zip(frames, recs):
+                for key, value in sync_poses.pose_record_values(name, rec).items():
+                    frame[key] = torch.from_numpy(value)
 
     def _sync_component_diffs(self, t_sec, ctx):
         joint_diff = abs(t_sec - get_closest_t(
