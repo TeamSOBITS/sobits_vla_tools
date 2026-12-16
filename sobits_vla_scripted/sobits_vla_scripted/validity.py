@@ -44,8 +44,11 @@ class ValidityMonitor:
 
     def __init__(self, sn, moveit, group: str, watched: Sequence[str], period: float = 0.1,
                  base_fn: Optional[Callable[[], tuple]] = None, padding: float = 0.0,
-                 trace_fn: Optional[Callable[[], tuple]] = None):
+                 trace_fn: Optional[Callable[[], tuple]] = None,
+                 lock: Optional[threading.Lock] = None):
         self.sn, self.mc, self.group, self.base_fn = sn, moveit, group, base_fn
+        # lock: held by the owner while it re-places the scene; one sample = base + check under it.
+        self.lock = lock or threading.Lock()
         self.padding = padding
         # trace_fn -> (world x, y, yaw); with it every sample's joints + world base are kept.
         self.trace_fn, self.trace = trace_fn, []
@@ -66,14 +69,15 @@ class ValidityMonitor:
         from .moveit_client import NonFiniteState
         while not self._stop.is_set():
             try:
-                # Ground-truth base in the scene's frame; move_group's own base pose is odom.
-                state = self.mc.current_state(
-                    base=self.base_fn() if self.base_fn is not None else None)
+                with self.lock:
+                    # Ground-truth base in the scene's frame; move_group's own base pose is odom.
+                    state = self.mc.current_state(
+                        base=self.base_fn() if self.base_fn is not None else None)
+                    res = self.mc.check_validity(self.group, state)
             except NonFiniteState:
                 self.nonfinite += 1
                 self.sn.sleep(self.period)
                 continue
-            res = self.mc.check_validity(self.group, state)
             if self.trace_fn is not None:
                 self.trace.append({'t': round(self.sn.now(), 3), 'phase': self.phase,
                                    'world_base': [round(float(v), 5) for v in self.trace_fn()],

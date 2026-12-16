@@ -220,9 +220,9 @@ class PickPlaceTask:
         self.tcp = robot_cfg['arm']['tcp_link']
         self.obj = task_cfg['object']['name']
         self.T_pw = np.eye(4)
-        # T_pw the planning-scene obstacles were last placed with: the validity monitor uses it,
-        # so a sample taken while refresh_obstacles() re-places them is not off by the odom drift.
-        self.T_pw_scene = np.eye(4)
+        # Held while T_pw changes and obstacles are re-placed, and by each validity sample:
+        # a sample never mixes obstacles and a base placed with different odom transforms.
+        self.scene_lock = threading.Lock()
         self.on_grasp: Optional[Callable[[], None]] = None
         self.on_release: Optional[Callable[[], None]] = None
         self.on_landed: Optional[Callable[[], None]] = None
@@ -254,9 +254,9 @@ class PickPlaceTask:
         T = self.robot_pose()
         return float(T[0, 3]), float(T[1, 3]), yaw_of(T)
 
-    def plan_base(self, T_world_base: np.ndarray, scene: bool = False) -> tuple:
-        """(x, y, yaw) of a world base pose in the planning frame (scene: as obstacles sit)."""
-        T = (self.T_pw_scene if scene else self.T_pw) @ T_world_base
+    def plan_base(self, T_world_base: np.ndarray) -> tuple:
+        """(x, y, yaw) of a world base pose in the planning frame."""
+        T = self.T_pw @ T_world_base
         return float(T[0, 3]), float(T[1, 3]), yaw_of(T)
 
     def base_goal(self, T_obj: np.ndarray, offset=None, spec: Optional[dict] = None,
@@ -556,6 +556,10 @@ class PickPlaceTask:
 
     def build_scene(self) -> dict:
         """Recreate obstacles and the object from simulator poses; returns their poses."""
+        with self.scene_lock:
+            return self._build_scene()
+
+    def _build_scene(self) -> dict:
         self.ps.clear(self.object_ids())
         self.apply_padding()
         self.update_frames()
@@ -589,7 +593,6 @@ class PickPlaceTask:
         T_c[:3, 3] = self.object_center(T_obj)
         if not self.ps.add_cylinder(self.obj, s['height'], s['radius'], self.to_plan(T_c)):
             raise PhaseFailure('other', 'planning scene: adding object failed')
-        self.T_pw_scene = self.T_pw.copy()
         return poses
 
     def add_world_boxes(self, name: str, geo: dict) -> None:
@@ -1185,8 +1188,9 @@ class PickPlaceTask:
             vm = ValidityMonitor(self.sn, self.mc,
                                  self.tc.get('validity_group', self.rc['arm']['groups'][0]['name']),
                                  [o['name'] for o in self.tc.get('obstacles', [])],
-                                 base_fn=lambda: self.plan_base(self.robot_pose(), scene=True),
+                                 base_fn=lambda: self.plan_base(self.robot_pose()),
                                  padding=float(self.rc['arm'].get('link_padding', 0.0)),
+                                 lock=self.scene_lock,
                                  trace_fn=self._world_base if os.environ.get(
                                      'SCRIPTED_VALIDITY_TRACE') else None)
         try:
@@ -1614,6 +1618,10 @@ class PickPlaceTask:
 
     def refresh_obstacles(self) -> dict:
         """Re-read the plan<->world transform and re-place obstacles (attached object kept)."""
+        with self.scene_lock:
+            return self._refresh_obstacles()
+
+    def _refresh_obstacles(self) -> dict:
         old = self.T_pw.copy()
         self.update_frames()
         for ob in self.tc.get('obstacles', []):
@@ -1628,7 +1636,6 @@ class PickPlaceTask:
                 lo, hi = self.sim.get_bounds(name)
                 pad = float(geo.get('padding', 0.0))
                 self.ps.add_box(name, hi - lo + 2 * pad, self.to_plan(make_T((lo + hi) / 2.0)))
-        self.T_pw_scene = self.T_pw.copy()
         d = self.T_pw @ inv(old)
         return {'odom_drift_xy': round(float(np.linalg.norm(d[:2, 3])), 4),
                 'odom_drift_yaw_deg': round(math.degrees(yaw_of(d)), 3)}
