@@ -1,9 +1,9 @@
-# Scripted pick of the tomato can from the bookshelf with a floating rig (<hand>_floating: any hand, any simulator), run_ee_pick.
+# Scripted pick of the tomato can from the bookshelf, placed into the trash bin, with a floating rig (<hand>_floating: any hand, any simulator), run_ee_pick.
 # Rig: <hand>_description sim_minimal.launch.py world_model:=rcw2026_arena world_task:=sobits_vla_common/tomato_can_trashbin
 #      robot_coords_x:=-3.5 robot_coords_y:=1.178 robot_coords_Y:=-1.57 (the can ~0.88 m ahead, 0.16 m right, 0.43 m up).
 # Poses in the rig's base_footprint; TCP of every hand: x along the approach, y the closing axis (waypoints.py).
 world_task: sobits_vla_common/tomato_can_trashbin
-label: "pick up the tomato can"
+label: "Throw the tomato can into the trash bin"   # as the robot task (task_tomato_s7 task_name)
 object: tomato_soup_can
 side: right
 # TCP rest per side (hands open there between episodes): in front of the operator, approach forward, closing axis level
@@ -23,5 +23,22 @@ steps:
   - {name: lift, frame: object, xyz: [0.0, 0.0, 0.06], duration: 1.5, tol_pos: 0.02, tol_rot: 0.1}
   - {name: retreat, frame: object, xyz: [-0.25, 0.0, 0.06], duration: 2.5, tol_pos: 0.02, tol_rot: 0.1}
   - {name: hold, wait: 1.0}
-# success: the can rose by lift_min [m] and moved with the TCP from after_step on (within follow_tol [m])
-score: {after_step: grasp, lift_min: 0.03, follow_tol: 0.03}
+  # to the bin round the shelf's corner (a straight line from the retreat clips its side panel): back and up from
+  # the shelf, in front of the bin, then over its opening (target frame: top centre, grasp axes), TCP 25 cm up, and
+  # open: the can drops ~19 cm in (EN02-OP's folded finger hangs below the TCP)
+  - {name: clear, frame: object, xyz: [-0.45, 0.0, 0.15], duration: 1.5, tol_pos: 0.03, tol_rot: 0.15}
+  - {name: pre_place, frame: target, xyz: [-0.20, 0.0, 0.25], duration: 2.5, tol_pos: 0.03, tol_rot: 0.15}
+  - {name: place, frame: target, xyz: [0.0, 0.0, 0.25], duration: 1.0, tol_pos: 0.03, tol_rot: 0.15}
+  - {name: release, grip: open, grip_duration: 0.8, wait: 0.5}
+  - {name: withdraw, frame: current, xyz: [0.0, 0.0, 0.10], duration: 1.0, tol_pos: 0.03, tol_rot: 0.15}
+# held: the can rose by lift_min [m] and moved with the TCP from after_step to check_step (within follow_tol [m]);
+# placed: then at rest inside the target (box half widths less margin [m], below its opening)
+score: {after_step: grasp, check_step: hold, lift_min: 0.03, follow_tol: 0.03}
+target:
+  name: kitchen_trashbin
+  # its box in its own frame where the simulator has no bounds (MuJoCo, Gazebo); as sobit_home_mujoco.yaml's bin
+  box: [[-0.1537, -0.1295, 0.0], [0.1550, 0.1300, 0.4000]]
+  # grasp: the grasp yaw kept (approach yaw turned YUBI's palm disk into the shelf's side panel in Isaac)
+  frame: {yaw: grasp}
+  margin: 0.03
+  settle: {still_speed: 0.02, still_time: 0.5, timeout: 5.0}

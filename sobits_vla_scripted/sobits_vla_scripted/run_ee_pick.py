@@ -26,15 +26,16 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 """
-Scripted pick-and-lift with a floating end-effector rig (<hand>_floating), MuJoCo, Isaac or Gazebo.
+Scripted pick (and place) with a floating end-effector rig (<hand>_floating), MuJoCo, Isaac or Gazebo.
 
 Any hand: sides, TCPs, finger controllers and grip states come from the rig's robot descriptor
 (ee_rig.FloatingRig). Each episode: the hands to rest (grip open), the task placed anew
 (SceneResetter, the simulator found by its services), the object's ground-truth pose read into an
-object frame, the task's steps played on one side (waypoints.play), scored (object lifted and moved
-with the TCP since the grasp), recorded through the collection node when --record (kept on
-success), then released and back to rest. One JSON line per episode in
-<out-dir>/<tag>_episodes.jsonl.
+object frame (and the task's target, e.g. a bin, into a target frame at its opening), the task's
+steps played on one side (waypoints.play), scored (held: object lifted and moved with the TCP from
+score.after_step to score.check_step; with a target also placed: at rest inside the target's box),
+recorded through the collection node when --record (kept on success), then released and back to
+rest. One JSON line per episode in <out-dir>/<tag>_episodes.jsonl.
 
   ros2 run sobits_vla_scripted run_ee_pick --robot yubi_floating --descriptor-args variant:=lab \
       --task-config <share>/config/ee_pick_tomato_can.yaml --episodes 10 [--record]
@@ -72,6 +73,24 @@ def object_frame(T_obj: np.ndarray, origin: np.ndarray, cfg: dict) -> np.ndarray
     else:
         yaw = math.atan2(p[1] - origin[1], p[0] - origin[0])
     return make_T(p, rpy_to_mat(0.0, 0.0, yaw))
+
+
+def target_top(client, name: str, T_w: np.ndarray, cfg: dict):
+    """
+    Return (world pose of the target's opening centre, target axes; xy half widths), None if unknown.
+
+    From the simulator's world box (half widths in world axes) or else cfg box (target frame).
+    """
+    bb = client.get_bounds(name)
+    if bb is not None:
+        lo, hi = np.asarray(bb[0], dtype=float), np.asarray(bb[1], dtype=float)
+        T = T_w.copy()
+        T[:3, 3] = ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2])
+        return T, (hi[:2] - lo[:2]) / 2
+    if 'box' not in cfg:
+        return None
+    lo, hi = (np.asarray(v, dtype=float) for v in cfg['box'])
+    return T_w @ make_T(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2])), (hi[:2] - lo[:2]) / 2
 
 
 class EEPickRunner:
@@ -148,23 +167,40 @@ class EEPickRunner:
         rest = self.rest[self.side]
         frames = {'base': np.eye(4), 'rest': rest,
                   'object': object_frame(T0, rest[:3, 3], self.task.get('object_frame', {}))}
+        tg = self.task.get('target')
+        if tg:
+            # target frame: the centre of its opening (box top), x along the approach from rest
+            Ttw = self.world_pose(tg['name'])
+            top = None if Ttw is None else target_top(self.client, tg['name'], Ttw, tg)
+            if top is None:
+                rec.update(success=False, failure_type='target_unknown',
+                           wall_s=round(time.monotonic() - t0, 1))
+                return rec
+            top_b = self.rig.to_base(top[0])
+            fc = tg.get('frame', {})
+            if fc.get('yaw') == 'grasp':    # the grasp orientation kept on the carry
+                frames['target'] = make_T(top_b[:3, 3], frames['object'][:3, :3])
+            else:
+                frames['target'] = object_frame(top_b, rest[:3, 3], fc)
+            # placement test: half widths less a margin, below the opening
+            box_check = (top_b, top[1] - float(tg.get('margin', 0.03)))
         if self.recorder is not None:
             ok, msg = self.recorder.start()
             rec['recording'] = {'start': ok, 'message': msg}
         sc = self.task.get('score', {})
         steps = self.task['steps']
-        k = next((i for i, st in enumerate(steps) if st.get('name') == sc.get('after_step')),
-                 len(steps) - 1)
+
+        def index(key):
+            return next((i for i, st in enumerate(steps) if st.get('name') == sc.get(key)),
+                        len(steps) - 1)
+        k, c = index('after_step'), index('check_step')
         out = play(self.rig, self.side, steps[:k + 1], frames, self.log)
         # held = the object moved with the TCP from the grasp on (any hand, any grasp offset)
         tcp_g, obj_g = self.rig.tcp_pose(self.side), self.rig.to_base(self.world_pose(name))
-        if out['ok']:
-            more = play(self.rig, self.side, steps[k + 1:], frames, self.log)
-            out = {'ok': more['ok'], 'steps': out['steps'] + more['steps'],
-                   'failed_step': more['failed_step']}
+        out = self.more(out, steps[k + 1:c + 1], frames)
+        T1w, tcp = self.world_pose(name), self.rig.tcp_pose(self.side)   # the held check
+        out = self.more(out, steps[c + 1:], frames)
         rec['steps'] = out['steps']
-        T1w = self.world_pose(name)
-        tcp = self.rig.tcp_pose(self.side)
         lift = float(T1w[2, 3] - T0w[2, 3]) if T1w is not None else float('nan')
         # the grasp point (object_frame offset, object axes): a swing about it is no lag
         off = self.task.get('object_frame', {}).get('offset', (0, 0, 0))
@@ -182,12 +218,48 @@ class EEPickRunner:
         if not rec['success']:
             rec['failure_type'] = ('step:' + out['failed_step'] if out['failed_step']
                                    else 'grasp_miss' if lift < 0.01 else 'drop')
+        elif tg:
+            rec['place'] = self.placed(name, *box_check, tg.get('settle', {}))
+            rec['success'] = rec['place']['in_target']
+            if not rec['success']:
+                rec['failure_type'] = 'not_at_rest' if rec['place']['inside'] else 'missed_target'
         if self.recorder is not None:
             keep = rec['success'] or self.args.keep_failures
             rec['recording'].update(self.recorder.finish(keep=keep))
         self.rig.grip(self.side, 'open')
         rec['wall_s'] = round(time.monotonic() - t0, 1)
         return rec
+
+    def more(self, out: dict, steps: list, frames: dict) -> dict:
+        """Play further steps after a successful play; the joined result."""
+        if not out['ok'] or not steps:
+            return out
+        more = play(self.rig, self.side, steps, frames, self.log)
+        return {'ok': more['ok'], 'steps': out['steps'] + more['steps'],
+                'failed_step': more['failed_step']}
+
+    def placed(self, name: str, T_top: np.ndarray, half: np.ndarray, st: dict) -> dict:
+        """Wait until the object rests (or timeout); inside = its origin within the target box."""
+        still_speed = float(st.get('still_speed', 0.02))
+        still_time = float(st.get('still_time', 0.5))
+        t0, since = self.sn.now(), None
+        while self.sn.now() - t0 < float(st.get('timeout', 5.0)):
+            tw = self.client.get_twist(name)
+            if tw is not None and float(np.linalg.norm(tw[0])) < still_speed:
+                since = self.sn.now() if since is None else since
+                if self.sn.now() - since >= still_time:
+                    break
+            else:
+                since = None
+            self.sn.sleep(0.05)
+        Tw = self.world_pose(name)
+        # relative to the opening's centre (target axes): within the half widths, below it
+        p = (np.linalg.inv(T_top) @ np.append(self.rig.to_base(Tw)[:3, 3], 1.0))[:3]
+        inside = bool(np.all(np.abs(p[:2]) <= half) and p[2] < 0.0)
+        at_rest = since is not None and self.sn.now() - since >= still_time
+        return {'in_target': inside and at_rest, 'inside': inside, 'at_rest': at_rest,
+                'object_in_target': [round(float(v), 4) for v in p],
+                'settle_s': round(self.sn.now() - t0, 2)}
 
     def run(self) -> int:
         """Run all episodes; returns the exit code."""
