@@ -12,7 +12,7 @@ hand:
   controller: hand_left
   limit_margin: 1.0e-4
   open:   {left_right_finger_joint: 0.78}  # [rad] from parallel; inside both limits (lab 0.94, official 0.7854)
-  closed: {left_right_finger_joint: -0.10}  # official full close (pad tips meet); the lab build clamps to its 0.0
+  closed: {left_right_finger_joint: -0.10}  # official full close (pad tips meet); lab pads 3 mm apart (its full close -0.115)
   presets:
     start: {left_right_finger_joint: 0.78}
 
