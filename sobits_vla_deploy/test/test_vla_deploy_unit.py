@@ -950,3 +950,45 @@ class TestServoParamsFile:
         from sobits_vla_deploy.launch_helpers import servo_params_file
         with pytest.raises(FileNotFoundError):
             servo_params_file(self._cfg(tmp_path, '      servo_params_file: nope.yaml\n'))
+
+
+class TestRandomResetHeightAndFixedRobot:
+    """Random reset heights take the settled read; a rig without a sim entity a fixed pose.
+
+    on_surface tasks (a random shelf level) use the settled block read as the lift baseline; a
+    floating rig stands at task.common.robot_world_pose.
+    """
+
+    def _sim_logger(self, tmp_path, block_z_live):
+        reads = iter([_pose(z=1.20), _pose(z=1.062), _pose(z=1.060)])  # mid-teleport, then settled
+        poses = {'block': None}
+
+        def pose_fn(name):
+            if name != 'block':
+                return None
+            poses['block'] = next(reads, poses['block'])
+            return dict(poses['block'])
+
+        logger = EpisodeLogger(log_dir=str(tmp_path), robot_name='', block_name='block',
+                               block_z=0.097, block_z_live=block_z_live, sim_enabled=True,
+                               pose_fn=pose_fn)
+        logger._scene.shutdown()  # no poller thread: the reads above are begin_episode's
+        return logger
+
+    def test_live_baseline_is_the_settled_read(self, tmp_path, monkeypatch):
+        import sobits_vla_deploy.episode_logger as el
+        monkeypatch.setattr(el.time, 'sleep', lambda s: None)
+        logger = self._sim_logger(tmp_path, True)
+        logger.begin_episode()
+        assert logger._baseline_block_z == pytest.approx(1.060)
+
+    def test_without_live_a_far_read_falls_back_to_the_configured_height(self, tmp_path):
+        logger = self._sim_logger(tmp_path, False)
+        logger.begin_episode()
+        assert logger._baseline_block_z == pytest.approx(0.097)
+
+    def test_fixed_robot_pose_without_a_sim_entity(self, tmp_path):
+        spot = _pose(x=-3.5, y=1.178, yaw=-1.57)
+        logger = _make_logger(tmp_path, robot_name='', robot_world_pose=spot)
+        robot, block = logger._scene.fresh_block_and_robot()
+        assert robot == spot and block is None

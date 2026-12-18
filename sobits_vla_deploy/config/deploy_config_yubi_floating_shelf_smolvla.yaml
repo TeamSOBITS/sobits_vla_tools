@@ -34,7 +34,8 @@
     task:
       mode: place
       common:
-        robot_model_name: ""
+        robot_model_name: ""                    # the floating rig has no sim entity
+        robot_world_pose: [-3.5, 1.178, -1.57]  # its spot (rig_spot.sh, as collected): EE logged in the world
         tracked_model_name: "tomato_soup_can"
         tilt_threshold_deg: 90.0
         episode_timeout_s: 60.0

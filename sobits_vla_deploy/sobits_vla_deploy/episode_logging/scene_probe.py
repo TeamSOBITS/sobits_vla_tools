@@ -53,6 +53,7 @@ class ScenePoller:
                  sim_enabled: bool, goal_name: str = '',
                  goal_lookup_fn: Optional[Callable[[str], Optional[Dict[str, float]]]] = None,
                  pose_fn: Optional[Callable[[str], Optional[Dict[str, float]]]] = None,
+                 fixed_robot_pose: Optional[Dict[str, float]] = None,
                  ) -> None:
         self.world_name = world_name
         self.robot_name = robot_name
@@ -62,6 +63,8 @@ class ScenePoller:
         self._goal_lookup_fn = goal_lookup_fn
         # model name -> pose dict; without one (real robot) every pose is unknown.
         self._pose_fn = pose_fn or (lambda name: None)
+        # A robot without a sim entity (floating rig) stands at this world pose.
+        self._fixed_robot = dict(fixed_robot_pose) if fixed_robot_pose else None
 
         self._robot_pose: Optional[Dict[str, float]] = None
         # Bumped on every robot-pose write: the fall check counts distinct readings, not ticks.
@@ -148,14 +151,17 @@ class ScenePoller:
             self._pose_fn(self.robot_name)
             if (self.sim_enabled and self.robot_name) else None
         )
-        return robot, block
+        return robot or self._robot_fixed(), block
+
+    def _robot_fixed(self) -> Optional[Dict[str, float]]:
+        return dict(self._fixed_robot) if self._fixed_robot else None
 
     def _poll_loop(self) -> None:
         while not self._stop.is_set():
             try:
                 with self.lock:
                     epoch = self._epoch
-                robot = self._pose_fn(self.robot_name)
+                robot = self._pose_fn(self.robot_name) or self._robot_fixed()
                 block = self._pose_fn(self.block_name)
                 with self.lock:
                     if epoch != self._epoch:

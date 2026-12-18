@@ -80,6 +80,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import time
 from typing import Any, Dict, List, Optional
 
 from sobits_vla_deploy.episode_logging.scene_probe import ScenePoller
@@ -110,6 +111,9 @@ class EpisodeLogger:
       robot_name       — simulator entity of the robot ('' = fall detection off)
       block_name       — simulator entity of the tracked object ('' = lift scoring off)
       spawn_z/block_z  — reset heights; the lift and fall baselines
+      block_z_live     — the object's reset height varies (on_surface): its settled pose at
+                         begin_episode is the lift baseline
+      robot_world_pose — fixed {x, y, z, roll, pitch, yaw} of a robot without a sim entity
       spawn_x/y, spawn_qx/y/z/w, block_x/y — recorded-only. None (the default)
                           omits the field rather than inventing a pose.
       tilt_threshold_deg — |roll| or |pitch| above this → fallen=True (default 30°)
@@ -135,6 +139,8 @@ class EpisodeLogger:
         # are recorded-only. None means unknown -- omitted, never invented.
         spawn_z: float = 0.0,
         block_z: float = 0.0,
+        block_z_live: bool = False,
+        robot_world_pose: Optional[Dict[str, float]] = None,
         spawn_x: Optional[float] = None,
         spawn_y: Optional[float] = None,
         spawn_qx: Optional[float] = None,
@@ -174,6 +180,7 @@ class EpisodeLogger:
         self._block_reset = (block_x, block_y, block_z)
         self._baseline_block_z: float = block_z
         self._baseline_robot_z: float = spawn_z
+        self._block_z_live = block_z_live
         self.enabled = enabled
         self._sim_enabled = sim_enabled
 
@@ -181,6 +188,7 @@ class EpisodeLogger:
         self._scene = ScenePoller(
             world_name, robot_name, block_name, sim_enabled,
             goal_name=goal_name, goal_lookup_fn=self._goal_lookup, pose_fn=pose_fn,
+            fixed_robot_pose=robot_world_pose,
         )
         self._term = TerminationLogic(
             self._scene, self._log,
@@ -302,6 +310,8 @@ class EpisodeLogger:
         self._log.open_episode(self._build_meta())
 
     def _resolve_block_baseline(self, block_pose) -> float:
+        if self._block_z_live:
+            return self._settled_block_z(block_pose)
         # Deviating further than this from the reset height means the read
         # caught the block mid-teleport -- use the configured value instead.
         max_dev = self._lift_success_m
@@ -317,6 +327,21 @@ class EpisodeLogger:
                 )
             )
         return self._block_reset[2]
+
+    def _settled_block_z(self, block_pose, tol_m=0.005, wait_s=0.3, tries=10) -> float:
+        # Random reset height: two reads wait_s apart agreeing within tol_m
+        # (not caught mid-teleport).
+        for _ in range(tries):
+            if block_pose is None:
+                break
+            time.sleep(wait_s)
+            _, again = self._scene.fresh_block_and_robot()
+            if again is not None and abs(float(again['z']) - float(block_pose['z'])) <= tol_m:
+                return float(again['z'])
+            block_pose = again
+        print('[WARN] begin_episode: no settled read of the block -- '
+              'using the configured baseline.')
+        return float(block_pose['z']) if block_pose is not None else self._block_reset[2]
 
     def _build_meta(self) -> dict:
         sx, sy, sz, sqx, sqy, sqz, sqw = self._spawn

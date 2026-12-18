@@ -166,13 +166,15 @@ _SCHEMA = {
         'airoa0': {
             'enabled': P(False),
             'server_url': P('http://127.0.0.1:8000'),
-            # a0: AIRoA-0 (11/20, tip-relative rows); yubi16: yubi-real2sim pi0.5 (9/16, row steps).
+            # a0: AIRoA-0 (11/20, tip-relative rows);
+            # yubi16: yubi-real2sim pi0.5 (9/16, row steps).
             'layout': P('a0'),
             # Lowest z of the ee link and pad tips in the reference frame; -1e9 = no floor.
             'floor_z_m': P(-1.0e9),
             # Finger joint angle = policy opening + this [rad] (yubi-real2sim calibration: -0.102).
             'finger_offset_rad': P(0.0),
-            # A-0 tip in the descriptor ee_link frame (tip 0.088 m, ee link 0.055 m on hand_root x).
+            # A-0 tip in the descriptor ee_link frame
+            # (tip 0.088 m, ee link 0.055 m on hand_root x).
             'tcp_offset_m': P([0.033, 0.0, 0.0]),
             # Rows of a reply to play (0 = all) and how early a row's finger opening goes out.
             'execute_rows': P(0),
@@ -291,6 +293,9 @@ _SCHEMA = {
             'success_settle_s': P(2.0),
             'fall_z_drop_m': P(0.15),
             'robot_model_name': P(''),
+            # [x, y, yaw] in the world of a robot without a sim entity (floating
+            # rigs: the rig spot), so the EE is logged in the world; [0.0] = none.
+            'robot_world_pose': P([0.0]),
             'tracked_model_name': P(''),
         },
         # lift_success_m appears in both: 'place' needs a lift before the
@@ -874,7 +879,7 @@ class LeRobotDeployNode(Node):
             self._obs_builder.state_vector, now_msg=self.get_clock().now().to_msg())
 
     def _scene_pose_fn(self) -> Optional[Any]:
-        """Pose source of the episode logger in any simulator (sobits_sim_worlds ScenePoses); None off sim."""
+        """Pose source of the episode logger in any simulator (ScenePoses); None off sim."""
         if not (self._logging_enabled and self._sim_enabled):
             return None
         from sobits_sim_worlds.sim_control.scene_poses import ScenePoses
@@ -891,6 +896,8 @@ class LeRobotDeployNode(Node):
             block_name=self._log_tracked_model,
             spawn_z=self._log_robot_spawn_z,
             block_z=self._log_tracked_z,
+            block_z_live=self._log_tracked_live,
+            robot_world_pose=self._log_robot_world_pose,
             tilt_threshold_deg=self._log_tilt_deg,
             episode_timeout_s=self._episode_timeout_s,
             lift_success_m=self._lift_success_m,
@@ -1049,6 +1056,14 @@ class LeRobotDeployNode(Node):
         # Optional: without it, fall detection is unavailable but the EE-frame
         # metrics and lift/place scoring still work.
         self._log_robot_model = str(params.task.common.robot_model_name)
+        rwp = [float(v) for v in params.task.common.robot_world_pose]
+        if len(rwp) not in (1, 3):
+            raise RuntimeError(
+                'task.common.robot_world_pose must be [x, y, yaw], got {}'.format(rwp))
+        self._log_robot_world_pose = (
+            {'x': rwp[0], 'y': rwp[1], 'z': 0.0, 'roll': 0.0, 'pitch': 0.0, 'yaw': rwp[2]}
+            if len(rwp) == 3 else None)
+        self._log_tracked_live = False
         self._log_tracked_model = str(params.task.common.tracked_model_name)
         # Only the selected mode's block is read, so a stale goal under
         # task.place can't leak into 'pick'. Unknown mode is a config error.
@@ -1265,6 +1280,11 @@ class LeRobotDeployNode(Node):
         scene = scene_spec.load(task_name)
         self._log_world_name = scene.world or self._log_world_name
         self._log_scene_uris = scene.uris()
+        # On a furniture surface (on_surface: one of several levels, a random
+        # spot): the settled pose is the lift baseline.
+        self._log_tracked_live = any(
+            e['name'] == self._log_tracked_model and e.get('on')
+            for e in scene.models + scene.pool)
 
         for name, attr in (
             (self._log_tracked_model, '_log_tracked_z'),
