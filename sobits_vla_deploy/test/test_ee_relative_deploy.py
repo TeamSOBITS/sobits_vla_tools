@@ -267,3 +267,66 @@ class TestObsBuilderRotation:
     def test_quat_rejected(self):
         with pytest.raises(ValueError, match='rotvec or rpy'):
             self._builder('quat')
+
+
+class _TimedTfBuffer:
+    """Poses keyed by stamp (ns); Time() (0 ns) returns the newest."""
+
+    def __init__(self, poses):
+        self.poses = poses
+
+    def lookup_transform(self, target, source, stamp, timeout=None):
+        ns = stamp.nanoseconds or max(self.poses)
+        if ns not in self.poses:
+            raise LookupError(ns)
+        p = self.poses[ns]
+        return SimpleNamespace(
+            header=SimpleNamespace(stamp=SimpleNamespace(sec=ns // 10**9, nanosec=ns % 10**9)),
+            transform=SimpleNamespace(
+                translation=SimpleNamespace(x=p[0], y=p[1], z=p[2]),
+                rotation=SimpleNamespace(x=p[3], y=p[4], z=p[5], w=p[6])))
+
+
+class TestObsBuilderRelativePoseRecord:
+
+    def _builder(self):
+        return ObsBuilder(
+            joint_features=['j0'], mobile_base_features=[], camera_names=[],
+            ee_state_specs=[('left', 'hand_left_end_effector_link', 'base_footprint')],
+            ee_rotation='rotvec')
+
+    def _poses(self):
+        prev = np.r_[[0.4, 0.1, 0.9], Rotation.from_rotvec([0.3, -0.2, 1.0]).as_quat()]
+        cur = np.r_[[0.42, 0.08, 0.93], Rotation.from_rotvec([0.35, -0.1, 1.1]).as_quat()]
+        t = 5 * 10**9
+        return prev, cur, {t - 10**8: prev, t: cur}
+
+    def test_frame_carries_the_record_over_the_dataset_period(self):
+        from sobits_vla_common.ee_relative import to_relative_state
+        from sobits_vla_common.ee_relative_processor import EERelativeStateProcessorStep
+        from sobits_vla_common.lerobot_adapter import TransitionKey
+
+        prev, cur, poses = self._poses()
+        builder = self._builder()
+        assert 'observation.pose.left.relative' not in builder.snapshot_observation(
+            _TimedTfBuffer(poses), None, None)
+        builder.relative_pose_period = 0.1
+        frame = builder.snapshot_observation(_TimedTfBuffer(poses), None, None)
+        rec = frame['observation.pose.left.relative']
+        rp, rc = Rotation.from_quat(prev[3:]), Rotation.from_quat(cur[3:])
+        np.testing.assert_allclose(rec[:3], rp.inv().apply(cur[:3] - prev[:3]), atol=1e-6)
+        assert (Rotation.from_quat(rec[3:]) * (rp.inv() * rc).inv()).magnitude() < 1e-6
+
+        names = ['j0'] + EE_NAMES
+        step = EERelativeStateProcessorStep(enabled=True, state_names=names, fps=10.0)
+        state = torch.as_tensor(frame[OBS_STATE]).unsqueeze(0)
+        obs = {OBS_STATE: state, 'observation.pose.left.relative': torch.as_tensor(rec)}
+        out = step({TransitionKey.OBSERVATION: obs})[TransitionKey.OBSERVATION][OBS_STATE]
+        want = to_relative_state(state, {'left': torch.as_tensor(rec)}, step.groups)
+        torch.testing.assert_close(out, want)
+
+    def test_missing_history_drops_the_frame(self):
+        _prev, cur, _poses = self._poses()
+        builder = self._builder()
+        builder.relative_pose_period = 0.1
+        assert builder.snapshot_observation(_TimedTfBuffer({5 * 10**9: cur}), None, None) is None

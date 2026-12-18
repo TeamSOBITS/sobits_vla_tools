@@ -572,6 +572,20 @@ class LeRobotDeployNode(Node):
             model_use_relative_actions=self._model_use_relative_actions,
         )
 
+    def _relative_state_period(self) -> Optional[float]:
+        """1 / dataset fps when the checkpoint's preprocessor uses the relative EE state."""
+        if self._preprocessor is None:
+            return None
+        from sobits_vla_common.ee_relative_processor import relative_state_period
+
+        period = relative_state_period(self._preprocessor)
+        if period is not None:
+            if not self._ee_state_specs:
+                raise RuntimeError('relative EE state model but no ee_state_specs to read TF from')
+            self.get_logger().info(
+                f'Relative EE state: pose records over {period:.3f} s from TF.')
+        return period
+
     def _init_collaborators(self) -> None:
         self._obs_builder = ObsBuilder(
             joint_features=self._joint_features,
@@ -580,6 +594,7 @@ class LeRobotDeployNode(Node):
             ee_state_specs=self._ee_state_specs,
             ee_rotation=self._ee_rotation,
         )
+        self._obs_builder.relative_pose_period = self._relative_state_period()
 
         self._play_enabled = False
 
