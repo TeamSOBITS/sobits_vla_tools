@@ -5,7 +5,7 @@
 # reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
 # sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
-# TEMP(eval): tomato_trash eval (rcw2026_arena closed as the SmolVLA run).
+# The tomato_trash eval scene (rcw2026_arena, as the SmolVLA run was collected).
 world: "rcw2026_arena"
 # Soup can on the bookshelf, robot standing in front of it. Poses read
 # back from the live sim. kitchen_trashbin_1 is listed only to send it

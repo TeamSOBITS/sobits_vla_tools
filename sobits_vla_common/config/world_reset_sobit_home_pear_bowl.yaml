@@ -35,7 +35,7 @@
         wait: true
         wait_s: 6.0
         groups: ["head", "body", "arm_left", "arm_right", "hand_left", "hand_right"]
-        # TEMP(eval): tomato_trash start = frame 0 of all 200 episodes (std < 0.01);
+        # Start = frame 0 of all 200 tomato_trash episodes (std < 0.01);
         # pickup_block eval used its v1.1 episode-0 pose instead.
         head:
           topic: "/sobit_home/head_position_controller/joint_trajectory"

@@ -6,7 +6,7 @@
 # sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
 # the asset root, SOBITS_SIM_ASSET_ROOT or export/).
 world: "rcjo2026_data_collection"
-# TEMP(eval): pickup_the_block scene in rcjo2026_data_collection --
+# The pickup_the_block scene in rcjo2026_data_collection --
 # robot south of the long_table facing +Y, blue cube at its world spot.
 models:
   sobit_home:
