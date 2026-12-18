@@ -29,7 +29,7 @@ import math
 import threading
 from typing import Dict, List, Optional
 
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped
 import numpy as np
 from sobits_vla_common.geometry import rpy_to_quat, unwrap_rpy
 from sobits_vla_common.robot_descriptor import (
@@ -269,3 +269,77 @@ class ServoTargetPublisher:
                     pub.publish(Bool(data=False))
             self._last_target = {}
             self._engaged = False
+
+
+class PoseTargetPublisher(ServoTargetPublisher):
+    """
+    Same targets for a floating rig (pose_action ee entries): no servo, the simulator's pose drive.
+
+    Each clamped TCP target becomes the hand root's target (root -> TCP from TF, the root
+    being the TCP's ancestor right below parent_frame) on that arm's PoseStamped topic in
+    parent_frame, as the teleop and sobits_vla_scripted's FloatingRig send it.
+    """
+
+    def __init__(self, arms: List[EEControlSpec], parent_frame: str, tf_buffer,
+                 pose_publishers: Dict[str, object], tcp_frames: Dict[str, str], **kw):
+        super().__init__(arms, parent_frame, tf_broadcaster=None, enable_publishers={}, **kw)
+        self.tf_buffer = tf_buffer
+        self.pose_publishers = pose_publishers
+        self.tcp_frames = tcp_frames
+        self._root_from_tcp: Dict[str, np.ndarray] = {}
+
+    def _root_tcp(self, ee_pose: str) -> Optional[np.ndarray]:
+        """Root -> TCP of one arm (fixed: the hand's URDF), looked up once."""
+        if ee_pose in self._root_from_tcp:
+            return self._root_from_tcp[ee_pose]
+        import yaml
+        from rclpy.time import Time
+
+        tcp = self.tcp_frames[ee_pose]
+        frames = yaml.safe_load(self.tf_buffer.all_frames_as_yaml()) or {}
+        parents = {k: v.get('parent') for k, v in frames.items()}
+        root, seen = tcp, set()
+        while parents.get(root) not in (None, self.parent_frame) and root not in seen:
+            seen.add(root)
+            root = parents[root]
+        if parents.get(root) != self.parent_frame:
+            self._warn(f'PoseTargetPublisher: no TF chain {self.parent_frame} -> {tcp} yet; '
+                       'target dropped.')
+            return None
+        try:
+            tr = self.tf_buffer.lookup_transform(root, tcp, Time()).transform
+        except Exception as ex:  # noqa: BLE001 -- tf2 raises several types
+            self._warn(f'PoseTargetPublisher: {root} -> {tcp}: {ex}')
+            return None
+        from scipy.spatial.transform import Rotation
+
+        T = np.eye(4)
+        q = tr.rotation
+        T[:3, :3] = Rotation.from_quat([q.x, q.y, q.z, q.w]).as_matrix()
+        T[:3, 3] = [tr.translation.x, tr.translation.y, tr.translation.z]
+        self._root_from_tcp[ee_pose] = T
+        return T
+
+    def _broadcast(self, spec: EEControlSpec, target: List[float], now_msg) -> None:
+        from scipy.spatial.transform import Rotation
+
+        T_rt = self._root_tcp(spec.ee_pose)
+        pub = self.pose_publishers.get(spec.ee_pose)
+        if T_rt is None or pub is None:
+            return
+        T = np.eye(4)
+        if self.rotation == 'rotvec':
+            T[:3, :3] = Rotation.from_rotvec(target[3:]).as_matrix()
+        else:
+            T[:3, :3] = Rotation.from_quat(rpy_to_quat(*target[3:])).as_matrix()
+        T[:3, 3] = target[:3]
+        T = T @ np.linalg.inv(T_rt)
+        qx, qy, qz, qw = Rotation.from_matrix(T[:3, :3]).as_quat()
+        msg = PoseStamped()
+        msg.header.stamp = now_msg
+        msg.header.frame_id = self.parent_frame
+        p = msg.pose.position
+        p.x, p.y, p.z = (float(v) for v in T[:3, 3])
+        msg.pose.orientation.x, msg.pose.orientation.y = float(qx), float(qy)
+        msg.pose.orientation.z, msg.pose.orientation.w = float(qz), float(qw)
+        pub.publish(msg)

@@ -356,3 +356,63 @@ class TestStartRamp:
             max_lin_step_m=0.03, max_ang_step_rad=0.15, ramp_steps=5,
             ramp_lin_step_m=1.0, ramp_ang_step_rad=1.0)
         assert pub.ramp_lin_step_m == 0.03 and pub.ramp_ang_step_rad == 0.15
+
+
+class _PoseSink:
+    def __init__(self):
+        self.msgs = []
+
+    def publish(self, msg):
+        self.msgs.append(msg)
+
+
+class _FakeTf:
+    """base_footprint -> left_root -> left_tcp, root -> TCP 0.1 m along x."""
+
+    def all_frames_as_yaml(self):
+        return 'left_root: {parent: base_footprint}\nleft_tcp: {parent: left_root}\n'
+
+    def lookup_transform(self, target, source, _t):
+        from geometry_msgs.msg import TransformStamped
+        assert (target, source) == ('left_root', 'left_tcp')
+        t = TransformStamped()
+        t.transform.translation.x = 0.1
+        t.transform.rotation.w = 1.0
+        return t
+
+
+def test_pose_target_publisher_sends_hand_root_targets():
+    from sobits_vla_deploy.servo_target_publisher import PoseTargetPublisher
+    arm = EEControlSpec(ee_pose='left', group='', target_frame='', enable_topic='')
+    sink = _PoseSink()
+    pub = PoseTargetPublisher(arms=[arm], parent_frame='base_footprint', tf_buffer=_FakeTf(),
+                              pose_publishers={'left': sink}, tcp_frames={'left': 'left_tcp'},
+                              max_lin_step_m=0.03, max_ang_step_rad=0.15, rotation='rotvec')
+    yaw90 = [0.0, 0.0, np.pi / 2]
+    state = {'ee.left.x': 0.5, 'ee.left.y': 0.0, 'ee.left.z': 1.0,
+             'ee.left.rx': yaw90[0], 'ee.left.ry': yaw90[1], 'ee.left.rz': yaw90[2]}
+    assert pub.engage(state, now_msg=None)
+    step = dict(state, **{'ee.left.x': 0.51})
+    pub.publish_step(step, now_msg=None)
+    msg = sink.msgs[-1]
+    assert msg.header.frame_id == 'base_footprint'
+    # TCP at (0.51, 0, 1) facing +y: the root sits 0.1 m behind it along -y
+    p = msg.pose.position
+    assert np.allclose([p.x, p.y, p.z], [0.51, -0.1, 1.0])
+    assert np.isclose(abs(msg.pose.orientation.z), np.sin(np.pi / 4))
+
+
+def test_pose_target_publisher_drops_targets_without_tf_chain():
+    from sobits_vla_deploy.servo_target_publisher import PoseTargetPublisher
+
+    class _NoTf(_FakeTf):
+        def all_frames_as_yaml(self):
+            return ''
+    arm = EEControlSpec(ee_pose='left', group='', target_frame='', enable_topic='')
+    sink = _PoseSink()
+    pub = PoseTargetPublisher(arms=[arm], parent_frame='base_footprint', tf_buffer=_NoTf(),
+                              pose_publishers={'left': sink}, tcp_frames={'left': 'left_tcp'},
+                              max_lin_step_m=0.03, max_ang_step_rad=0.15, rotation='rotvec')
+    pub.engage({'ee.left.x': 0.5, 'ee.left.y': 0.0, 'ee.left.z': 1.0,
+                'ee.left.rx': 0.0, 'ee.left.ry': 0.0, 'ee.left.rz': 0.1}, now_msg=None)
+    assert sink.msgs == []

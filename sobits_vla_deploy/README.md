@@ -229,6 +229,13 @@ holds the last commanded TF target until servo's `incoming_command_timeout`
 (0.5 s) pauses motion — it does not freeze instantly. The bridge also clamps
 commanded targets to a 1.10 m reach from its configured origin frame.
 
+Floating rigs (`<hand>_floating`, ee entries with `pose_action: true` in robot_overrides) need no
+servo: the same clamped targets go out as hand-root poses (`PoseStamped` in the EE reference frame) on
+`ee_servo.pose_target_topic` (default `hand_{side}/pose_target`, the simulator's pose drive, as the
+teleop sends them); root -> TCP is read from TF. A robot mixes no pose_action and servo arms. Example:
+`deploy_config_yubi_floating_shelf_smolvla` with `world_reset_yubi_floating_can_shelf` (world_reset
+`reset_pose` groups with `pose_topic` move the hands back to rest).
+
 `model.ee_rotation` (`rotvec`, default, or `rpy`) must match the checkpoint's
 `ee.*` feature names; the loader refuses a mismatch, and `quat` checkpoints
 are not deployable (ObsBuilder and the servo publisher handle rotvec and rpy

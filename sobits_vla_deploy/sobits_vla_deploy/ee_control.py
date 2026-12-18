@@ -50,10 +50,10 @@ def resolve_ee_control(
             "robot.exclude.ee against the descriptor's ee_control list."
         )
     pose_only = [c.ee_pose for c in ee_control if c.is_pose_action]
-    if pose_only:
+    if pose_only and len(pose_only) != len(ee_control):
         raise RuntimeError(
-            'model.action_space is "ee" but ee {} are pose_action entries (a floating rig: '
-            'no servo target frame) -- deploying to them is not supported.'.format(pose_only)
+            'model.action_space is "ee" mixes pose_action entries {} (a floating rig, driven by '
+            'pose targets) with servo arms -- one kind per robot.'.format(pose_only)
         )
     still_active = [c.group for c in ee_control if c.group in active_groups]
     if still_active:

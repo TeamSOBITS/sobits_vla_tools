@@ -223,12 +223,32 @@ def test_pose_action_makes_ee_poses_actions_without_control():
     assert desc.derived_ee_action_arms() == ['left']
 
 
-def test_deploy_refuses_pose_action_entries():
+def test_deploy_resolves_pose_action_entries():
     deploy = os.path.join(os.path.dirname(__file__), '..', '..', 'sobits_vla_deploy')
     sys.path.insert(0, deploy)
     ee_control = pytest.importorskip('sobits_vla_deploy.ee_control')
     with tempfile.TemporaryDirectory() as tmp:
         desc = _parse_descriptor_file(_write_yaml(tmp, _NO_CONTROL_YAML),
                                       {'ee': {'left': {'pose_action': True}}})
+    specs, features, states = ee_control.resolve_ee_control(desc, [], 'rotvec')
+    assert [c.ee_pose for c in specs] == ['left'] and specs[0].is_pose_action
+    assert features[:3] == ['ee.left.x', 'ee.left.y', 'ee.left.z'] and states[0][0] == 'left'
+
+
+def test_deploy_refuses_pose_action_mixed_with_servo_arms():
+    deploy = os.path.join(os.path.dirname(__file__), '..', '..', 'sobits_vla_deploy')
+    sys.path.insert(0, deploy)
+    ee_control = pytest.importorskip('sobits_vla_deploy.ee_control')
+    mixed = _MINIMAL_YAML.replace(
+        """    control:
+      group: arm_left
+      command_frame: left_target_link
+      enable_topic: arm_left/moveit_track_enabled
+""", '')
+    with tempfile.TemporaryDirectory() as tmp:
+        desc = _parse_descriptor_file(_write_yaml(tmp, mixed),
+                                      {'ee': {'left': {'pose_action': True}}})
+    if len(desc.ee_control) < 2:
+        pytest.skip('the minimal descriptor exposes one control entry')
     with pytest.raises(RuntimeError, match='pose_action'):
         ee_control.resolve_ee_control(desc, [], 'rotvec')

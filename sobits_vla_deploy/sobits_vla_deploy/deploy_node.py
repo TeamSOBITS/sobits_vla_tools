@@ -37,7 +37,7 @@ from threading import Lock, Thread  # noqa: E402
 from typing import Any, Dict, List, Optional  # noqa: E402
 
 from builtin_interfaces.msg import Duration  # noqa: E402
-from geometry_msgs.msg import Twist  # noqa: E402
+from geometry_msgs.msg import PoseStamped, Twist  # noqa: E402
 from nav_msgs.msg import Odometry  # noqa: E402
 import rclpy  # noqa: E402
 from rclpy.callback_groups import (  # noqa: E402
@@ -77,7 +77,9 @@ from sobits_vla_deploy.fake_policy import fake_bundle  # noqa: E402
 from sobits_vla_deploy.inference_engine import InferenceEngine  # noqa: E402
 from sobits_vla_deploy.model_checks import check_action_space_matches_model  # noqa: E402
 from sobits_vla_deploy.obs_builder import ObsBuilder  # noqa: E402
-from sobits_vla_deploy.servo_target_publisher import ServoTargetPublisher  # noqa: E402
+from sobits_vla_deploy.servo_target_publisher import (  # noqa: E402
+    PoseTargetPublisher, ServoTargetPublisher,
+)
 from std_msgs.msg import Bool, String  # noqa: E402
 import tf2_ros  # noqa: E402
 from trajectory_msgs.msg import JointTrajectory  # noqa: E402
@@ -226,6 +228,9 @@ _SCHEMA = {
         'max_lag_rad': P(0.5),
         # Extra MoveIt Servo params for this config, read by the launch (launch_helpers).
         'servo_params_file': P(''),
+        # Floating rig (pose_action ee entries): each arm's hand-root
+        # PoseStamped topic, {side} = ee name.
+        'pose_target_topic': P('hand_{side}/pose_target'),
         # Start ramp after PLAY (Dream docs: >= 2 s, joints <= 0.5 rad/s): these speeds cap
         # the first ramp_s of published steps. 0 = off.
         'ramp_s': P(0.0),
@@ -786,6 +791,41 @@ class LeRobotDeployNode(Node):
         if self._action_space != 'ee':
             return
 
+        tick_hz = self._control_hz * self._action_interpolation_multiplier
+        caps = {
+            'max_lin_step_m': self._ee_max_lin_step_m,
+            'max_ang_step_rad': self._ee_max_ang_step_rad,
+            'max_lag_m': self._ee_max_lag_m,
+            'max_lag_rad': self._ee_max_lag_rad,
+            'ramp_steps': round(self._ee_ramp_s * tick_hz),
+            'ramp_lin_step_m': self._ee_ramp_lin_mps / tick_hz,
+            'ramp_ang_step_rad': self._ee_ramp_ang_radps / tick_hz,
+            'rotation': self._ee_rotation,
+            'logger': self.get_logger(),
+        }
+        if all(spec.is_pose_action for spec in self._ee_control):
+            # Floating rig: the same clamped targets as hand-root poses
+            # for the simulator's pose drive.
+            frames = {name: (src, ref) for name, src, ref in self._ee_state_specs}
+            parents = sorted({ref for _, ref in frames.values()})
+            if len(parents) != 1:
+                raise RuntimeError(
+                    f'pose_action ee entries need one reference_frame, got {parents}.')
+            self._servo_targets = PoseTargetPublisher(
+                arms=self._ee_control,
+                parent_frame=parents[0],
+                tf_buffer=self._tf_buffer,
+                pose_publishers={
+                    spec.ee_pose: self.create_publisher(
+                        PoseStamped, self._ee_pose_target_topic.format(side=spec.ee_pose), 10,
+                        callback_group=self._cb_group)
+                    for spec in self._ee_control
+                },
+                tcp_frames={name: src for name, (src, _) in frames.items()},
+                **caps,
+            )
+            return
+
         enable_qos = QoSProfile(
             depth=1,
             reliability=ReliabilityPolicy.RELIABLE,
@@ -807,21 +847,12 @@ class LeRobotDeployNode(Node):
                 f'reference_frame, got {parent_frames}.'
             )
 
-        tick_hz = self._control_hz * self._action_interpolation_multiplier
         self._servo_targets = ServoTargetPublisher(
             arms=self._ee_control,
             parent_frame=parent_frames[0],
             tf_broadcaster=tf_broadcaster,
             enable_publishers=enable_publishers,
-            max_lin_step_m=self._ee_max_lin_step_m,
-            max_ang_step_rad=self._ee_max_ang_step_rad,
-            max_lag_m=self._ee_max_lag_m,
-            max_lag_rad=self._ee_max_lag_rad,
-            ramp_steps=round(self._ee_ramp_s * tick_hz),
-            ramp_lin_step_m=self._ee_ramp_lin_mps / tick_hz,
-            ramp_ang_step_rad=self._ee_ramp_ang_radps / tick_hz,
-            rotation=self._ee_rotation,
-            logger=self.get_logger(),
+            **caps,
         )
 
     def _refresh_and_engage_servo(self) -> None:
@@ -971,6 +1002,7 @@ class LeRobotDeployNode(Node):
         self._ee_max_ang_step_rad = float(params.ee_servo.max_ang_step_rad)
         self._ee_max_lag_m = float(params.ee_servo.max_lag_m)
         self._ee_max_lag_rad = float(params.ee_servo.max_lag_rad)
+        self._ee_pose_target_topic = str(params.ee_servo.pose_target_topic)
         self._ee_ramp_s = float(params.ee_servo.ramp_s)
         self._ee_ramp_lin_mps = float(params.ee_servo.ramp_max_lin_mps)
         self._ee_ramp_ang_radps = float(params.ee_servo.ramp_max_ang_radps)
