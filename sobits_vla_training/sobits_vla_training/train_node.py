@@ -194,6 +194,9 @@ _SCHEMA = {
         'ee_rotation': P('rotvec'),
         # Train ee.* actions as SE(3) poses relative to the observed EE pose (UMI-style).
         'ee_relative_actions': P(False),
+        # Also replace the ee.* state slots with the EE motion since the previous frame
+        # (pose records inv(T_{t-1}) . T_t); needs ee_relative_actions and the records.
+        'ee_relative_state': P(False),
     },
 }
 

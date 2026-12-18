@@ -282,3 +282,35 @@ def to_absolute_ee(rel: Tensor, state: Tensor, groups: Sequence[EEGroup]) -> Ten
             rot = quat_to_rotvec(q)
         out[..., idx] = torch.cat((p, rot), dim=-1)
     return out.squeeze(1) if squeeze else out
+
+
+def pose_record_key(arm: str) -> str:
+    """Dataset key of an EE's yubi-sw pose record inv(T_{t-1}) . T_t (dx..dz, qx..qw)."""
+    return f'observation.pose.{arm}.relative'
+
+
+def relative_pose7(prev: Tensor, cur: Tensor) -> Tensor:
+    """inv(T_prev) . T_cur of (..., 7) poses (x, y, z, qx, qy, qz, qw), as (..., 7)."""
+    q_prev, q_cur = quat_normalize(prev[..., 3:]), quat_normalize(cur[..., 3:])
+    p = quat_rotate_vec(quat_conj(q_prev), cur[..., :3] - prev[..., :3])
+    return torch.cat((p, quat_canonical(quat_relative(q_prev, q_cur))), dim=-1)
+
+
+def to_relative_state(
+    state: Tensor, records: Dict[str, Tensor], groups: Sequence[EEGroup],
+) -> Tensor:
+    """
+    State with each group's ee.<arm>.* slots replaced by its pose record, in the group's rep.
+
+    records maps arm -> (..., 7) inv(T_{t-1}) . T_t; state (B, S) or (B, T, S), a record
+    without the batch dim is broadcast. Other dims (fingers, joints) pass through.
+    """
+    out = state.clone()
+    for g in groups:
+        rec = records[g.arm].to(device=state.device, dtype=state.dtype)
+        while rec.ndim < state.ndim:
+            rec = rec.unsqueeze(0)
+        rot = quat_to_rot(quat_normalize(rec[..., 3:]), g.rotation)
+        out[..., list(g.state_idx)] = torch.cat((rec[..., :3], rot), dim=-1).expand(
+            *state.shape[:-1], len(g.state_idx))
+    return out

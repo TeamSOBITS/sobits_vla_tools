@@ -8,7 +8,7 @@
     #
     # Launch  : ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=yubi_floating_ee_smolvla
     # Dataset : k-valentin/yubi_official_ee_can_shelf_trash_isaac (10 fps, 100 scripted episodes, right hand)
-    # Policy  : SmolVLA full fine-tune from lerobot/smolvla_base, relative EE actions
+    # Policy  : SmolVLA full fine-tune from lerobot/smolvla_base, relative EE actions + state
     # NOTE    : smolvla has no gradient_checkpointing; batch 16 fits 32 GB
     # =========================================================================
 
@@ -25,6 +25,9 @@
       # true: ee.* chunks become SE(3) poses relative to the observed EE pose
       # (stats recomputed in that space). Arms derive from exclude.groups/ee.
       ee_relative_actions: true
+      # true: the ee.* state slots hold the EE motion since the previous frame (pose records
+      # inv(T_{t-1}) . T_t), no absolute pose; fingers stay absolute (UMI proprioception).
+      ee_relative_state: true
 
     dataset:
       repo_id: "k-valentin/yubi_official_ee_can_shelf_trash_isaac"
@@ -56,15 +59,15 @@
     wandb:
       project: "sobits_vla_training"
       entity: ""
-      run_name: "yubi_official_can_shelf_trash-ee-rel-smolvla-fft-30k"
+      run_name: "yubi_official_can_shelf_trash-ee-rel-relstate-smolvla-fft-30k"
       run_id: ""
       mode: "online"
-      notes: "SmolVLA full fine-tune on the floating YUBI rig (10 fps, both TCPs, UMI-style relative EE actions)"
+      notes: "SmolVLA full fine-tune on the floating YUBI rig (10 fps, both TCPs, UMI-style relative EE actions and EE state)"
       disable_artifact: true
 
     hub:
       push_to_hub: false
-      repo_id: "k-valentin/yubi_official_can_shelf_trash_ee_rel_smolvla_fft_30k"
+      repo_id: "k-valentin/yubi_official_can_shelf_trash_ee_rel_relstate_smolvla_fft_30k"
       private: false
 
     peft:

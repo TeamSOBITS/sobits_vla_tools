@@ -56,11 +56,24 @@ def relative_training_spec(
         log_warn('meta/info.json not found locally; action stats stay absolute-space.')
         return None
     features = info.get('features', {})
+    state_names = features.get('observation.state', {}).get('names') or []
+    ee_relative_state = bool(params.get('robot.ee_relative_state', False))
+    if ee_relative_state:
+        if not ee_relative:
+            raise RuntimeError('robot.ee_relative_state needs robot.ee_relative_actions.')
+        arms = sorted({n[3:].rpartition('.')[0] for n in state_names if n.startswith('ee.')})
+        missing = [f'observation.pose.{a}.relative' for a in arms
+                   if f'observation.pose.{a}.relative' not in features]
+        if not arms or missing:
+            raise RuntimeError(
+                'robot.ee_relative_state needs the pose records of every ee.<arm> state group '
+                f'(conversion ee_actions.pose_records); missing {missing or "ee.* state"}.')
     return {
         'ee_relative': ee_relative,
+        'ee_relative_state': ee_relative_state,
         'joint_relative': joint_relative,
         'joint_exclude': list(getattr(policy_cfg, 'relative_exclude_joints', []) or []),
         'action_names': features.get('action', {}).get('names') or [],
-        'state_names': features.get('observation.state', {}).get('names') or [],
+        'state_names': state_names,
         'ee_rotation': robot_ee_rotation(params),
     }

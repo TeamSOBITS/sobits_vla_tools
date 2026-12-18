@@ -36,10 +36,12 @@ subtraction on joint_mask dims, then to_relative_ee on the EE groups.
 from __future__ import annotations
 
 import logging
-from typing import Dict, Sequence
+from typing import Dict, Sequence, Tuple
 
 import numpy as np
-from sobits_vla_common.ee_relative import EEGroup, to_relative_ee
+from sobits_vla_common.ee_relative import (
+    EEGroup, relative_pose7, rot_to_quat, to_relative_ee, to_relative_state,
+)
 from sobits_vla_common.lerobot_adapter import RunningQuantileStats
 import torch
 
@@ -115,4 +117,50 @@ def compute_relative_action_stats(
         f'Relative action stats ({len(starts)} chunks, chunk_size={chunk_size}): '
         f'joint_dims={sum(mask)}, ee_groups={[g.arm for g in ee_groups]}, '
         f'mean={np.abs(stats["mean"]).mean():.4f}, std={stats["std"].mean():.4f}')
+    return stats
+
+
+def relative_state_frames(
+    states: np.ndarray, records: Dict[str, np.ndarray], groups: Sequence[EEGroup],
+) -> np.ndarray:
+    """(N, S) states with the ee.<arm>.* slots replaced by the pose records (N, 7)."""
+    return to_relative_state(
+        torch.from_numpy(np.asarray(states, dtype=np.float64)),
+        {arm: torch.from_numpy(np.asarray(r, dtype=np.float64)) for arm, r in records.items()},
+        groups).numpy()
+
+
+def record_vs_state_error(
+    states: np.ndarray, records: Dict[str, np.ndarray], episode_index: np.ndarray,
+    groups: Sequence[EEGroup],
+) -> Tuple[float, float]:
+    """
+    Max (m, rad) gap between the pose records and inv(T_{t-1}) . T_t from consecutive states.
+
+    Deploy rebuilds the record from poses, so a large gap means training and deploy disagree.
+    """
+    episode_index = np.asarray(episode_index)
+    same = np.flatnonzero(episode_index[1:] == episode_index[:-1]) + 1
+    s = torch.from_numpy(np.asarray(states, dtype=np.float64))
+    worst_p = worst_r = 0.0
+    for g in groups:
+        blk = s[:, list(g.state_idx)]
+        pose7 = torch.cat((blk[:, :3], rot_to_quat(blk[:, 3:], g.rotation)), dim=-1)
+        rel = relative_pose7(pose7[same - 1], pose7[same])
+        rec = torch.from_numpy(np.asarray(records[g.arm], dtype=np.float64))[same]
+        worst_p = max(worst_p, float((rel[:, :3] - rec[:, :3]).norm(dim=-1).max()))
+        dot = (rel[:, 3:] * rec[:, 3:]).sum(-1).abs().clamp(max=1.0)
+        worst_r = max(worst_r, float((2.0 * torch.acos(dot)).max()))
+    return worst_p, worst_r
+
+
+def compute_relative_state_stats(
+    states: np.ndarray, records: Dict[str, np.ndarray], groups: Sequence[EEGroup],
+) -> Dict[str, np.ndarray]:
+    """Return RunningQuantileStats of observation.state in relative-state space (all frames)."""
+    running = RunningQuantileStats()
+    running.update(relative_state_frames(states, records, groups).astype(np.float32))
+    stats = running.get_statistics()
+    logging.info(
+        f'Relative state stats ({len(states)} frames): ee_groups={[g.arm for g in groups]}')
     return stats

@@ -41,7 +41,8 @@ from dataclasses import dataclass, field
 from typing import Any, List, Optional, Sequence, Tuple
 
 from sobits_vla_common.ee_relative import (
-    ee_groups_from_names, EEGroup, to_absolute_ee, to_relative_ee,
+    ee_groups_from_names, EEGroup, pose_record_key, to_absolute_ee, to_relative_ee,
+    to_relative_state,
 )
 from sobits_vla_common.lerobot_adapter import (
     AbsoluteActionsProcessorStep, NormalizerProcessorStep, OBS_STATE, PipelineFeatureType,
@@ -52,6 +53,7 @@ import torch
 
 EE_RELATIVE_STEP_NAME = 'sobits_ee_relative_actions'
 EE_ABSOLUTE_STEP_NAME = 'sobits_ee_absolute_actions'
+EE_RELATIVE_STATE_STEP_NAME = 'sobits_ee_relative_state'
 # GR00T normalizes inside these steps; matched by name so groot stays an optional import.
 _GROOT_PACK_STEPS = ('GrootN17PackInputsStep',)
 _GROOT_DECODE_STEPS = ('GrootN17ActionDecodeStep', 'GrootActionUnpackUnnormalizeStep')
@@ -152,6 +154,75 @@ class EEAbsoluteActionsProcessorStep(ProcessorStep):
         self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
     ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
         return features
+
+
+@ProcessorStepRegistry.register(EE_RELATIVE_STATE_STEP_NAME)
+@dataclass
+class EERelativeStateProcessorStep(ProcessorStep):
+    """
+    Replace the ee.<arm>.* state slots with the EE's motion since the previous frame (UMI-style).
+
+    Reads observation.pose.<arm>.relative = inv(T_{t-1}) . T_t (the dataset's pose record; deploy
+    builds it from TF at t and t - 1/fps). Runs after EERelativeActionsProcessorStep cached the
+    absolute state, so actions still compose onto the absolute pose.
+    """
+
+    enabled: bool = False
+    state_names: List[str] = field(default_factory=list)
+    _groups: List[EEGroup] = field(default_factory=list, init=False, repr=False)
+
+    def __post_init__(self):
+        self.state_names = list(self.state_names)
+        self._groups = ee_groups_from_names(self.state_names, self.state_names)
+
+    @property
+    def groups(self) -> List[EEGroup]:
+        return self._groups
+
+    def __call__(self, transition):
+        if not self.enabled:
+            return transition
+        observation = transition.get(TransitionKey.OBSERVATION) or {}
+        state = observation.get(OBS_STATE)
+        if state is None:
+            return transition
+        missing = [pose_record_key(g.arm) for g in self._groups
+                   if pose_record_key(g.arm) not in observation]
+        if missing:
+            raise KeyError(
+                f'EERelativeStateProcessorStep needs {missing} in the observation '
+                '(dataset pose records, or the deploy ObsBuilder relative pose).')
+        records = {g.arm: torch.as_tensor(observation[pose_record_key(g.arm)])
+                   for g in self._groups}
+        new_observation = dict(observation)
+        new_observation[OBS_STATE] = to_relative_state(
+            torch.as_tensor(state), records, self._groups)
+        new_transition = transition.copy()
+        new_transition[TransitionKey.OBSERVATION] = new_observation
+        return new_transition
+
+    def get_config(self) -> dict[str, Any]:
+        return {'enabled': self.enabled, 'state_names': list(self.state_names)}
+
+    def transform_features(
+        self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
+    ) -> dict[PipelineFeatureType, dict[str, PolicyFeature]]:
+        return features
+
+
+def insert_ee_relative_state_step(preprocessor, state_names: Sequence[str]):
+    """Put the relative-state step right after the EE relative-actions step; idempotent."""
+    steps = [s for s in preprocessor.steps if not isinstance(s, EERelativeStateProcessorStep)]
+    i = _first_index(steps, lambda s: isinstance(s, EERelativeActionsProcessorStep))
+    if i is None:
+        raise ValueError(
+            'insert_ee_relative_state_step: insert the EE relative-actions step first')
+    step = EERelativeStateProcessorStep(enabled=True, state_names=list(state_names))
+    if not step.groups:
+        raise ValueError('insert_ee_relative_state_step: no ee.<arm>.<axis> state names')
+    steps.insert(i + 1, step)
+    preprocessor.steps = steps
+    return step
 
 
 def _first_index(steps, pred) -> Optional[int]:

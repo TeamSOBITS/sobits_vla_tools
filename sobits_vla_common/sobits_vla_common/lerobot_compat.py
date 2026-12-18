@@ -541,6 +541,27 @@ def _replace_action_stats(datasets, cfg, spec: dict) -> None:
         meta.stats['action'] = {k: np.asarray(v) for k, v in stats.items()}
 
 
+def _replace_state_stats(datasets, spec: dict) -> None:
+    """Swap meta.stats['observation.state'] for relative-state stats (ee slots = pose records)."""
+    import numpy as np
+    from sobits_vla_common.ee_relative import ee_groups_from_names, pose_record_key
+    from sobits_vla_common.ee_relative_stats import (
+        compute_relative_state_stats, record_vs_state_error)
+
+    hf = datasets[0].hf_dataset
+    names = list(spec['state_names'])
+    groups = ee_groups_from_names(names, names)
+    states = np.array(hf['observation.state'], dtype=np.float32)
+    records = {g.arm: np.array(hf[pose_record_key(g.arm)], dtype=np.float32) for g in groups}
+    gap_m, gap_rad = record_vs_state_error(states, records, np.array(hf['episode_index']), groups)
+    logger.info(f'Pose records vs consecutive states: max {gap_m * 1e3:.3f} mm, '
+                f'{np.degrees(gap_rad):.3f} deg (deploy rebuilds the record from poses).')
+    stats = compute_relative_state_stats(states, records, groups)
+    metas = {id(d.meta): d.meta for d in datasets if d is not None}
+    for meta in metas.values():
+        meta.stats['observation.state'] = {k: np.asarray(v) for k, v in stats.items()}
+
+
 def _groot_native_relative(preprocessor, postprocessor) -> bool:
     """Report whether GR00T's pack/decode steps apply checkpoint-native relative actions."""
     if any(getattr(s, 'use_relative_action', False) for s in postprocessor.steps):
@@ -558,7 +579,7 @@ def install_ee_relative_training(spec: dict) -> None:
     """
     Patch lerobot_train so relative stats and EE steps apply to this training run.
 
-    spec keys: ee_relative, joint_relative (bool), joint_exclude, action_names,
+    spec keys: ee_relative, ee_relative_state, joint_relative (bool), joint_exclude, action_names,
     state_names (list[str]), ee_rotation (str). Re-installing replaces the spec.
     """
     import lerobot.scripts.lerobot_train as lt
@@ -577,6 +598,9 @@ def install_ee_relative_training(spec: dict) -> None:
                 f'{spec["ee_rotation"]!r}')
     if spec['ee_relative'] or spec['joint_relative']:
         _relative_stats_inputs(spec)
+    if spec.get('ee_relative_state') and not spec['ee_relative']:
+        raise RuntimeError('robot.ee_relative_state needs robot.ee_relative_actions (the action '
+                           'step caches the absolute state the actions compose onto).')
 
     orig_datasets = _unwrapped(lt.make_train_eval_datasets)
     orig_processors = _unwrapped(lt.make_pre_post_processors)
@@ -587,10 +611,14 @@ def install_ee_relative_training(spec: dict) -> None:
             _replace_action_stats((dataset, eval_dataset), cfg, spec)
             logger.info('Replaced action stats with relative-space stats '
                         f'(ee={spec["ee_relative"]}, joints={spec["joint_relative"]}).')
+        if spec.get('ee_relative_state'):
+            _replace_state_stats((dataset, eval_dataset), spec)
+            logger.info('Replaced observation.state stats with relative-state stats.')
         return dataset, eval_dataset
 
     def make_pre_post_processors(*args, **kwargs):
-        from sobits_vla_common.ee_relative_processor import insert_ee_relative_steps
+        from sobits_vla_common.ee_relative_processor import (
+            insert_ee_relative_state_step, insert_ee_relative_steps)
 
         preprocessor, postprocessor = orig_processors(*args, **kwargs)
         if spec['ee_relative']:
@@ -601,6 +629,9 @@ def install_ee_relative_training(spec: dict) -> None:
             insert_ee_relative_steps(
                 preprocessor, postprocessor, spec['action_names'], spec['state_names'])
             logger.info('Inserted SE(3) EE relative/absolute processor steps.')
+            if spec.get('ee_relative_state'):
+                insert_ee_relative_state_step(preprocessor, spec['state_names'])
+                logger.info('Inserted the EE relative-state step (ee state = pose records).')
         return preprocessor, postprocessor
 
     for wrapper, orig in ((make_train_eval_datasets, orig_datasets),

@@ -323,10 +323,24 @@ class TestRelativeTrainingSpec:
             {'robot.ee_relative_actions': True, 'robot.ee_rotation': 'rpy'},
             policy, self._info(), lambda m: None)
         assert spec == {
-            'ee_relative': True, 'joint_relative': True, 'joint_exclude': ['j1'],
-            'action_names': ['j1', 'ee.left.x'], 'state_names': ['j1', 'ee.left.x'],
-            'ee_rotation': 'rpy',
+            'ee_relative': True, 'ee_relative_state': False, 'joint_relative': True,
+            'joint_exclude': ['j1'], 'action_names': ['j1', 'ee.left.x'],
+            'state_names': ['j1', 'ee.left.x'], 'ee_rotation': 'rpy',
         }
+
+    def test_relative_state_needs_relative_actions_and_the_pose_records(self):
+        from sobits_vla_training.relative_training import relative_training_spec
+        policy = SimpleNamespace(use_relative_actions=False)
+        with pytest.raises(RuntimeError, match='needs robot.ee_relative_actions'):
+            relative_training_spec(
+                {'robot.ee_relative_state': True}, SimpleNamespace(use_relative_actions=True),
+                self._info(), lambda m: None)
+        params = {'robot.ee_relative_actions': True, 'robot.ee_relative_state': True}
+        with pytest.raises(RuntimeError, match='observation.pose.left.relative'):
+            relative_training_spec(params, policy, self._info(), lambda m: None)
+        info = self._info()
+        info['features']['observation.pose.left.relative'] = {'names': ['dx']}
+        assert relative_training_spec(params, policy, info, lambda m: None)['ee_relative_state']
 
 
 def test_pose_records_are_not_policy_features():
