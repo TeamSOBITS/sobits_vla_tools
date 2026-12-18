@@ -57,6 +57,7 @@ FURNITURE = {
     'sobit_home_can_on_table': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level2')}),
     'sobit_home_yubi_can': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level4')}),
     'tomato_can_trashbin': ('rcw2026_arena', {'tomato_soup_can': ('bookshelf', 'level2')}),  # the bin: on the floor
+    'tomato_can_shelf_trashbin': ('rcw2026_arena', {}),  # can: on_surface (any bookshelf level); bin on the floor
     'sobit_home_pickup_block': ('rcjo2026_data_collection', {'box_to_pick': ('long_table', 'top')}),
     'sobit_home_sort_seen': ('rcjo2026_arena', {'container_left': ('long_table', 'top'),
                                                 'container_right': ('long_table', 'top'),
@@ -68,8 +69,8 @@ FURNITURE = {
 
 
 def record(scene, seed, resets):
-    """Every set_pose / remove call of `resets` resets of a task, seeded once (sobits_sim_worlds
-    test/reset_baseline/record_reset_baseline.py)."""
+    """Every set_pose / remove call of `resets` resets of a task (a Scene: on_surface models stand on its layout's
+    furniture), seeded once (sobits_sim_worlds test/reset_baseline/record_reset_baseline.py)."""
     calls = []
 
     def set_pose(name, *pose):
@@ -81,7 +82,7 @@ def record(scene, seed, resets):
         return True
 
     random.seed(seed)
-    r = resetter.WorldResetter(scene, set_pose, remove_fn=remove)
+    r = resetter.WorldResetter(scene.resetter_scene(), set_pose, remove_fn=remove, frame_fn=scene.frame)
     runs = []
     for _ in range(resets):
         calls.clear()
@@ -99,7 +100,7 @@ def test_task_reproduces_reset_baseline(data):
     want = json.loads(data.read_text())
     task = spec.load(TASKS / (data.stem + '.yaml'))
     assert want['task'] == data.stem
-    assert record(task.resetter_scene(), want['seed'], want['resets']) == want['runs']
+    assert record(task, want['seed'], want['resets']) == want['runs']
 
 
 def test_world_reset_configs_name_their_task():

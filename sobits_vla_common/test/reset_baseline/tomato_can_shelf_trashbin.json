@@ -1,0 +1,627 @@
+{
+ "task": "tomato_can_shelf_trashbin",
+ "seed": 0,
+ "resets": 20,
+ "runs": [
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.834454703,
+     0.34135319,
+     1.062,
+     0.0,
+     0.0,
+     0.726636115,
+     0.68702253
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.682119455,
+     0.301541289,
+     1.382,
+     -0.0,
+     0.0,
+     0.509433879,
+     -0.860509804
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.610507611,
+     0.303667709,
+     1.062,
+     0.0,
+     0.0,
+     0.633648022,
+     0.773621473
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.567829234,
+     0.314536539,
+     0.437,
+     -0.0,
+     0.0,
+     0.931648873,
+     -0.363359847
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.962865324,
+     0.332392883,
+     0.717,
+     -0.0,
+     0.0,
+     0.79935651,
+     -0.60085703
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.915213235,
+     0.350186518,
+     1.382,
+     -0.0,
+     0.0,
+     0.750456976,
+     -0.660919304
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.594910598,
+     0.330215582,
+     1.657,
+     0.0,
+     0.0,
+     0.896351743,
+     0.443343606
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.752096653,
+     0.301958638,
+     0.717,
+     -0.0,
+     0.0,
+     0.104709796,
+     -0.99450282
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.65790846,
+     0.333291923,
+     1.062,
+     0.0,
+     0.0,
+     0.194411585,
+     0.980920046
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.922957339,
+     0.367536517,
+     1.382,
+     -0.0,
+     0.0,
+     0.481497126,
+     -0.87644767
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.871913279,
+     0.321546385,
+     1.657,
+     0.0,
+     0.0,
+     0.003590273,
+     0.999993555
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.873715725,
+     0.348347817,
+     1.062,
+     -0.0,
+     0.0,
+     0.749528468,
+     -0.66197211
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.897464263,
+     0.359713087,
+     1.657,
+     -0.0,
+     0.0,
+     0.977591958,
+     -0.210508822
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.859873631,
+     0.363599178,
+     0.437,
+     -0.0,
+     0.0,
+     0.99089313,
+     -0.134650681
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.445049955,
+     0.349397409,
+     0.097,
+     -0.0,
+     0.0,
+     0.999688765,
+     -0.024947407
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.471072555,
+     0.330900207,
+     1.062,
+     -0.0,
+     0.0,
+     0.796726663,
+     -0.604339826
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.59634023,
+     0.301220688,
+     1.382,
+     0.0,
+     0.0,
+     0.595894412,
+     0.803062793
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.716449175,
+     0.351987203,
+     1.382,
+     0.0,
+     0.0,
+     0.283911851,
+     0.958850385
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.587546577,
+     0.355632158,
+     1.062,
+     0.0,
+     0.0,
+     0.546050018,
+     0.837752575
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "tomato_soup_can",
+    "kitchen_trashbin"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.42846446,
+     0.29649792,
+     0.437,
+     0.0,
+     0.0,
+     0.729090804,
+     0.684416978
+    ],
+    [
+     "set_pose",
+     "kitchen_trashbin",
+     -2.97,
+     0.323,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}
