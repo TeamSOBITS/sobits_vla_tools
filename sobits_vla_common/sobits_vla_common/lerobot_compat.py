@@ -579,8 +579,9 @@ def install_ee_relative_training(spec: dict) -> None:
     """
     Patch lerobot_train so relative stats and EE steps apply to this training run.
 
-    spec keys: ee_relative, ee_relative_state, joint_relative (bool), joint_exclude, action_names,
-    state_names (list[str]), ee_rotation (str). Re-installing replaces the spec.
+    spec keys: ee_relative, ee_relative_state, joint_relative (bool), joint_exclude,
+    action_names, state_names (list[str]), ee_rotation (str), fps (dataset fps).
+    Re-installing replaces the spec.
     """
     import lerobot.scripts.lerobot_train as lt
     from sobits_vla_common.robot_descriptor import ee_rotation_from_names
@@ -630,7 +631,7 @@ def install_ee_relative_training(spec: dict) -> None:
                 preprocessor, postprocessor, spec['action_names'], spec['state_names'])
             logger.info('Inserted SE(3) EE relative/absolute processor steps.')
             if spec.get('ee_relative_state'):
-                insert_ee_relative_state_step(preprocessor, spec['state_names'])
+                insert_ee_relative_state_step(preprocessor, spec['state_names'], spec['fps'])
                 logger.info('Inserted the EE relative-state step (ee state = pose records).')
         return preprocessor, postprocessor
 

@@ -29,6 +29,7 @@
 
 import os
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -41,7 +42,7 @@ from sobits_vla_common.ee_relative import (  # noqa: E402
 )
 from sobits_vla_common.ee_relative_processor import (  # noqa: E402
     EERelativeActionsProcessorStep, EERelativeStateProcessorStep, insert_ee_relative_state_step,
-    insert_ee_relative_steps,
+    insert_ee_relative_steps, relative_state_period,
 )
 from sobits_vla_common.ee_relative_stats import (  # noqa: E402
     compute_relative_state_stats, record_vs_state_error, relative_state_frames,
@@ -136,10 +137,14 @@ def _pipelines():
 def test_state_step_after_action_step_keeps_actions_on_the_absolute_pose():
     pre, post = _pipelines()
     with pytest.raises(ValueError):
-        insert_ee_relative_state_step(pre, NAMES)
+        insert_ee_relative_state_step(pre, NAMES, 10.0)
+    assert relative_state_period(pre) is None
     rel_step, _ = insert_ee_relative_steps(pre, post, NAMES, NAMES)
-    insert_ee_relative_state_step(pre, NAMES)
-    insert_ee_relative_state_step(pre, NAMES)
+    with pytest.raises(ValueError, match='fps'):
+        insert_ee_relative_state_step(pre, NAMES, 0.0)
+    insert_ee_relative_state_step(pre, NAMES, 10.0)
+    insert_ee_relative_state_step(pre, NAMES, 10.0)
+    assert relative_state_period(pre) == pytest.approx(0.1)
     assert [type(s) for s in pre.steps] == [
         EERelativeActionsProcessorStep, EERelativeStateProcessorStep, NormalizerProcessorStep]
 
@@ -171,4 +176,6 @@ def test_state_step_needs_the_records_and_broadcasts_an_unbatched_one():
         OBS_STATE: state, pose_record_key('left'): rec, pose_record_key('right'): rec}})
     got = out[TransitionKey.OBSERVATION][OBS_STATE][0, 2:5].numpy()
     np.testing.assert_allclose(got, [0.1, 0.2, 0.3], atol=1e-6)
-    assert step.get_config() == {'enabled': True, 'state_names': NAMES}
+    assert step.get_config() == {'enabled': True, 'state_names': NAMES, 'fps': 0.0}
+    with pytest.raises(RuntimeError, match='fps'):
+        relative_state_period(SimpleNamespace(steps=[step]))

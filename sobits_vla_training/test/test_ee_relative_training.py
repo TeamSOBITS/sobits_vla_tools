@@ -325,7 +325,7 @@ class TestRelativeTrainingSpec:
         assert spec == {
             'ee_relative': True, 'ee_relative_state': False, 'joint_relative': True,
             'joint_exclude': ['j1'], 'action_names': ['j1', 'ee.left.x'],
-            'state_names': ['j1', 'ee.left.x'], 'ee_rotation': 'rpy',
+            'state_names': ['j1', 'ee.left.x'], 'ee_rotation': 'rpy', 'fps': 0.0,
         }
 
     def test_relative_state_needs_relative_actions_and_the_pose_records(self):

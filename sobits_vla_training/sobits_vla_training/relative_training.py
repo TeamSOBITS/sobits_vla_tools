@@ -75,5 +75,6 @@ def relative_training_spec(
         'joint_exclude': list(getattr(policy_cfg, 'relative_exclude_joints', []) or []),
         'action_names': features.get('action', {}).get('names') or [],
         'state_names': state_names,
+        'fps': float(info.get('fps') or 0.0),
         'ee_rotation': robot_ee_rotation(params),
     }

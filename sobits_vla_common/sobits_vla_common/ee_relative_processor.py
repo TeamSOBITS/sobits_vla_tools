@@ -169,10 +169,13 @@ class EERelativeStateProcessorStep(ProcessorStep):
 
     enabled: bool = False
     state_names: List[str] = field(default_factory=list)
+    # Dataset fps: the record spans 1 / fps, which deploy must reproduce.
+    fps: float = 0.0
     _groups: List[EEGroup] = field(default_factory=list, init=False, repr=False)
 
     def __post_init__(self):
         self.state_names = list(self.state_names)
+        self.fps = float(self.fps)
         self._groups = ee_groups_from_names(self.state_names, self.state_names)
 
     @property
@@ -202,7 +205,7 @@ class EERelativeStateProcessorStep(ProcessorStep):
         return new_transition
 
     def get_config(self) -> dict[str, Any]:
-        return {'enabled': self.enabled, 'state_names': list(self.state_names)}
+        return {'enabled': self.enabled, 'state_names': list(self.state_names), 'fps': self.fps}
 
     def transform_features(
         self, features: dict[PipelineFeatureType, dict[str, PolicyFeature]]
@@ -210,19 +213,32 @@ class EERelativeStateProcessorStep(ProcessorStep):
         return features
 
 
-def insert_ee_relative_state_step(preprocessor, state_names: Sequence[str]):
+def insert_ee_relative_state_step(preprocessor, state_names: Sequence[str], fps: float):
     """Put the relative-state step right after the EE relative-actions step; idempotent."""
+    if not fps or fps <= 0:
+        raise ValueError(f'insert_ee_relative_state_step: dataset fps must be > 0, got {fps!r}')
     steps = [s for s in preprocessor.steps if not isinstance(s, EERelativeStateProcessorStep)]
     i = _first_index(steps, lambda s: isinstance(s, EERelativeActionsProcessorStep))
     if i is None:
         raise ValueError(
             'insert_ee_relative_state_step: insert the EE relative-actions step first')
-    step = EERelativeStateProcessorStep(enabled=True, state_names=list(state_names))
+    step = EERelativeStateProcessorStep(enabled=True, state_names=list(state_names), fps=fps)
     if not step.groups:
         raise ValueError('insert_ee_relative_state_step: no ee.<arm>.<axis> state names')
     steps.insert(i + 1, step)
     preprocessor.steps = steps
     return step
+
+
+def relative_state_period(preprocessor) -> Optional[float]:
+    """Seconds between the two poses of the relative-state record, None if the step is absent."""
+    step = next((s for s in getattr(preprocessor, 'steps', []) or []
+                 if isinstance(s, EERelativeStateProcessorStep) and s.enabled), None)
+    if step is None:
+        return None
+    if step.fps <= 0:
+        raise RuntimeError('EERelativeStateProcessorStep has no fps; retrain with fps set.')
+    return 1.0 / step.fps
 
 
 def _first_index(steps, pred) -> Optional[int]:
