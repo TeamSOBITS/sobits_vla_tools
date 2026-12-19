@@ -18,7 +18,6 @@
   <author email="team.sobits@gmail.com">Team SOBITS</author>
   <author email="kvalentincardenas@gmail.com">VALENTIN Keith</author>
 
-  <buildtool_depend>ament_python</buildtool_depend>
   <depend>sobits_vla_common</depend>
   <!-- controller:=... bring-up includes the teleop input-driver launch -->
   <exec_depend>sobits_teleop</exec_depend>
@@ -36,6 +35,8 @@
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>sobits_interfaces</exec_depend>
   <exec_depend>simulation_interfaces</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>sobits_robot_descriptor</exec_depend>
 
   <!--
     Python (non-ROS) deps — numpy, torch, lerobot, huggingface_hub, accelerate,
