@@ -47,8 +47,14 @@ uniform `*\n!.gitignore\n` ignore.
 ## How to run
 
 ```
-ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=sobit_home_left_smolvla_fft steps:=30000
+ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=sobit_home steps:=30000
+ros2 launch sobits_vla_training sobits_vla_training.launch.py config_file:=<experiment>/training_config_x.yaml
 ```
+
+`config/` holds the template and one default per robot (`training_config_sobit_home.yaml`: left arm,
+PI0.5 VLM-LoRA; `training_config_yubi_floating.yaml`: shelf -> bin SmolVLA, relative EE). An experiment's
+config starts with `extends: training_config_sobit_home` and lists only what differs (see
+sobits_vla_deploy's README, "Configs").
 
 Verified args (`--show-args`): `robot`, `config_file`, `node_name`,
 `enable_gpu` (default `true`), `pixi_env`, `pixi_manifest`, plus per-field

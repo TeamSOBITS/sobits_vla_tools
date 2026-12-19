@@ -102,12 +102,13 @@ measured pose (zero for `*.vel` keys), so PLAY/STOP/RESET, the deadman and the
 status feed can run in the sim without lerobot, torch or pixi:
 
 ```
-ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py deploy_config:=deploy_config_sobit_home_fake fake_policy:=true use_sim_time:=true robot_name:=sobit_home
+ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py deploy_config:=<fake.yaml> fake_policy:=true use_sim_time:=true robot_name:=sobit_home
 ```
 
 The `fake_policy` launch arg runs the node on the system python
-(`PYTHONNOUSERSITE=1`, no pixi prefix). `deploy_config_sobit_home_fake.yaml`
-excludes the right arm and the hand cameras, so only `head_camera` must stream.
+(`PYTHONNOUSERSITE=1`, no pixi prefix). `<fake.yaml>` is a layered config (see
+"Configs") with `model.fake_policy: true`; excluding the right arm and the hand
+cameras leaves only `head_camera` to stream.
 
 ## Dream-1 backend (`model.dream`)
 
@@ -124,14 +125,14 @@ dreamlabs-docs pages "Your own control loop" / "On another arm" describe.
   the `arm_group` / `hand_group` features. Every other active feature holds
   its measured value (`*.vel` -> 0), like the fake policy.
 - `model.dream.ik` picks the route of the docs' "Two ways to run your arm":
-  - `client` (route A, `deploy_config_sobit_home_dream.yaml`): the client's IK
+  - `client` (route A): the client's IK
     solves the model's hand poses to joints from `arm_file`. One arm only, run
     as the model's **right** arm (`arm_group`, default `arm_left`); the model's
     left is reported parked (`parked_joints`, grip 1, black `video.wrist_l`).
     Name only the right arm in the prompt. SOBIT's right arm is a mirror of the
     left, and one arm file is one chain on both sides, so this route cannot
     drive both.
-  - `own` (route B, `deploy_config_sobit_home_dream_ee.yaml`, `dream_pose.py`):
+  - `own` (route B, `dream_pose.py`):
     no `ik`, `robot: other_embodiment`. The node sends each hand's TCP pose
     (the `ee.<name>.*` TF state, moved into the arm's `base_frame` and to the
     TCP by `tcp_xyz/approach/jaw`) and grip, six zeros as the joints, and
@@ -149,12 +150,11 @@ dreamlabs-docs pages "Your own control loop" / "On another arm" describe.
 **Before it moves anything, the tool center point is yours to measure.**
 `model.dream.arm_file` is the JSON arm file (`urdf`, `base`, `flange`, `tcp`,
 `approach`, `jaw`, `rest`) the client solves the model's hand poses with.
-`config/dream_arm_sobit_home_left.json` is the template for the left arm
-(`arm_left_base_link` -> `arm_left_wrist_roll_link`, 7 joints) with `tcp`,
-`approach` and `jaw` **left empty on purpose**: the node refuses it until they
-are set. Run `dreamcli tcp` (in `~/dream-env`), give it the SOBIT HOME URDF
-with its meshes, mark where the fingertips close, and point `arm_file` at the
-file it writes (or copy its three vectors into the template). A link in the
+For the left arm it chains `arm_left_base_link` -> `arm_left_wrist_roll_link`
+(7 joints); `tcp`, `approach` and `jaw` must be measured: the node refuses the
+file until they are set. Run `dreamcli tcp` (in `~/dream-env`), give it the
+SOBIT HOME URDF with its meshes, mark where the fingertips close, and point
+`arm_file` at the file it writes. A link in the
 URDF is not the tool center point. On route B the same three vectors go per
 side under `model.dream.<side>.tcp_*`, in the descriptor's `ee_link` frame
 (`hand_<side>_end_effector_link`); the node refuses to start while they are
@@ -164,7 +164,7 @@ The node needs the dream library, which lives in its own venv, not pixi:
 
 ```
 ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py \
-  deploy_config:=deploy_config_sobit_home_dream dream_env:=~/dream-env robot_name:=sobit_home
+  deploy_config:=<dream.yaml> dream_env:=~/dream-env robot_name:=sobit_home
 ```
 
 `dream_env` runs the node on that venv's interpreter (rclpy comes from the ROS
@@ -202,8 +202,8 @@ XLA_PYTHON_CLIENT_MEM_FRACTION=0.63 PYTHONPATH=<sobits_vla_tools>/sobits_vla_dep
   ~/airoa0/venv/bin/python -m sobits_vla_deploy.airoa0.serve --checkpoint <folder with params/>
 # scored episodes (poses from whichever simulator runs: sobits_sim_worlds ScenePoses)
 ros2 launch sobits_vla_deploy vla_experiment.launch.py \
-  deploy_config:=deploy_config_sobit_home_yubi_airoa0 enable_servo_backend:=true \
-  world_reset_scene:=world_reset_sobit_home_yubi_can num_episodes:=100
+  deploy_config:=<airoa0.yaml> enable_servo_backend:=true \
+  world_reset_scene:=<world_reset.yaml> num_episodes:=100
 ```
 
 `test/test_airoa0_policy.py` covers the client with a stand-in server.
@@ -219,8 +219,31 @@ resolved via `output_root('sobits_vla_deploy', 'logs')`; `eval/cli.py`'s
 
 ```
 ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py deploy_config:=deploy_config_sobit_home robot_name:=sobit_home
-ros2 launch sobits_vla_deploy vla_experiment.launch.py deploy_config:=deploy_config_sobit_home_left_smolvla num_episodes:=20
+ros2 launch sobits_vla_deploy vla_experiment.launch.py deploy_config:=<experiment>/deploy_config_x.yaml num_episodes:=20
 ```
+
+### Configs
+
+`config/` holds one default per robot: `deploy_config.yaml` (template), `deploy_config_sobit_home.yaml`
+(tomato can -> kitchen bin, with sobits_vla_common's `world_reset_sobit_home`) and
+`deploy_config_yubi_floating.yaml` (shelf -> bin SmolVLA from the Hub, `world_reset_yubi_floating`).
+Experiment configs live with the experiment and name a default plus only what differs:
+
+```yaml
+extends: deploy_config_sobit_home          # a package stem, or a path relative to this file
+/**:
+  ros__parameters:
+    model: {repo_id: "<hf_user>/<checkpoint>", policy_class: "...SmolVLAPolicy"}
+    robot: {exclude: {groups: [arm_right, hand_right]}}
+    task: {common: {tracked_model_name: pear}}
+    reset: {world_reset_scene: world_reset_pear.yaml}   # beside this file
+```
+
+Mappings merge key by key, lists and scalars replace, `__unset__` drops a default key; relative file
+names (servo params, world_reset, arm files) resolve beside the file that names them. The launch writes
+the merged file to `~/.cache/sobits_vla/configs/` (`sobits_vla_common.layered_config`). The same works
+for `world_reset_scene:=`, conversion `config_file:=`, collection `collection_config:=` and training
+`config_file:=`.
 
 Verified args (`--show-args`, both files): `enable_gpu` (default `true`,
 runs under the `gpu` pixi env — needed for torch/lerobot), `pixi_env`,
@@ -245,7 +268,7 @@ Floating rigs (`<hand>_floating`, ee entries with `pose_action: true` in robot_o
 servo: the same clamped targets go out as hand-root poses (`PoseStamped` in the EE reference frame) on
 `ee_servo.pose_target_topic` (default `hand_{side}/pose_target`, the simulator's pose drive, as the
 teleop sends them); root -> TCP is read from TF. A robot mixes no pose_action and servo arms. Example:
-`deploy_config_yubi_floating_shelf_smolvla` with `world_reset_yubi_floating_can_shelf` (world_reset
+`deploy_config_yubi_floating` with `world_reset_yubi_floating` (world_reset
 `reset_pose` groups with `pose_topic` move the hands back to rest).
 
 `model.ee_rotation` (`rotvec`, default, or `rpy`) must match the checkpoint's

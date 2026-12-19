@@ -6,7 +6,7 @@
     # =========================================================================
     # Floating YUBI (official, Isaac): tomato can from any bookshelf board -> trash bin — SmolVLA
     #
-    # Launch  : ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=yubi_floating_ee_smolvla
+    # Launch  : ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=yubi_floating
     # Dataset : k-valentin/yubi_official_ee_can_shelf_trash_isaac (10 fps, 100 scripted episodes, right hand)
     # Policy  : SmolVLA full fine-tune from lerobot/smolvla_base, relative EE actions + state
     # NOTE    : smolvla has no gradient_checkpointing; batch 16 fits 32 GB

@@ -66,6 +66,11 @@ resolved via `output_root('sobits_vla_rosbag_conversion', 'lerobotdataset')`
 ros2 launch sobits_vla_rosbag_conversion rosbag_conversion.launch.py robot:=sobit_home
 ```
 
+`config/` holds one default per robot (`conversion_config_<robot>.yaml`). An experiment's variant is a
+file that starts with `extends: conversion_config_sobit_home` and lists only what differs; pass it as
+`config_file:=<path>` (see sobits_vla_deploy's README, "Configs"). A params file run straight through
+the node, as below, must be a plain (non-layered) file.
+
 `ros2 launch` relays the node's output one complete line at a time, so
 progress is printed as a line every 10 s (`episodes: 40%|... 80/200`), never
 as an in-place bar. For live bars run the node directly in a terminal:
@@ -73,7 +78,7 @@ as an in-place bar. For live bars run the node directly in a terminal:
 ```
 P=$(ros2 pkg prefix sobits_vla_rosbag_conversion)
 pixi run -e gpu python $P/lib/sobits_vla_rosbag_conversion/ros2bag_to_lerobotdataset \
-  --ros-args --params-file $P/share/sobits_vla_rosbag_conversion/config/conversion_config_sobit_home_left_ee.yaml \
+  --ros-args --params-file $P/share/sobits_vla_rosbag_conversion/config/conversion_config_sobit_home.yaml \
   -p rosbag_directory:=$BAGS -p recorded_bags_meta_file:=$BAGS/recorded_bags_meta.yaml \
   -p overwrite:=true
 ```

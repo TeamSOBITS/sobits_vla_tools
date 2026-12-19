@@ -20,9 +20,9 @@ NUM_EPISODES="${1:-20}"
 LOG_DIR="${2:-/tmp/vla_logs}"
 OUT_DIR="${3:-/tmp/vla_eval}"
 
-SMOLVLA_CONFIG="${SMOLVLA_CONFIG:-deploy_config_sobit_home_left_smolvla}"
+SMOLVLA_CONFIG="${SMOLVLA_CONFIG:?set SMOLVLA_CONFIG: a deploy config stem or path}"
 SMOLVLA_LABEL="${SMOLVLA_LABEL:-smolvla}"
-PI05_CONFIG="${PI05_CONFIG:-deploy_config_sobit_home_left_pi05}"
+PI05_CONFIG="${PI05_CONFIG:?set PI05_CONFIG: a deploy config stem or path}"
 PI05_LABEL="${PI05_LABEL:-pi05}"
 
 run_model() {

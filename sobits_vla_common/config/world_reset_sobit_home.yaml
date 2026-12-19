@@ -3,9 +3,9 @@
     # Robot side of the reset (joint reset pose, wheel straightening) for sobits_sim_worlds' world_reset_node;
     # the scene (models, poses, randomize ranges) is the task named by world_reset.task.
     world_reset:
-      # Task (models, world): config/tasks/sobit_home_pickup_block.yaml of this package (sobits_sim_worlds ADR 0003);
-      # until 2026-12-08 the active preset pickup_block of sobits_sim_worlds' sobit_home task.
-      task: "sobits_vla_common/sobit_home_pickup_block"
+      # Task (models, world): config/tasks/tomato_can_trashbin.yaml of this package (sobits_sim_worlds ADR 0003),
+      # the SOBIT HOME default (tomato can on the kitchen table -> trash bin). Other tasks: an experiment override.
+      task: "sobits_vla_common/tomato_can_trashbin"
       settle_s: 0.5
       # Robot re-pose, published straight to the joint controllers before the
       # teleports (arm reaction torque shoves the brake-less base, so posing
@@ -32,8 +32,7 @@
         wait: true
         wait_s: 6.0
         groups: ["head", "body", "arm_left", "arm_right", "hand_left", "hand_right"]
-        # Start = frame 0 of all 200 tomato_trash episodes (std < 0.01);
-        # pickup_block eval used its v1.1 episode-0 pose instead.
+        # Start = frame 0 of all 200 tomato_trash episodes (std < 0.01).
         head:
           topic: "/sobit_home/head_position_controller/joint_trajectory"
           joints: ["head_pan_joint", "head_tilt_joint"]

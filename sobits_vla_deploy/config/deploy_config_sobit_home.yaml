@@ -30,18 +30,25 @@
 
     task:
       # Selects which block below defines success.
-      mode: pick
+      # SOBIT HOME default task: the tomato can into the kitchen bin (world_reset_sobit_home).
+      mode: place
 
       common:
         robot_model_name: sobit_home
-        tracked_model_name: box_to_pick
+        tracked_model_name: tomato_soup_can
         episode_timeout_s: 60.0
-        tilt_threshold_deg: 30.0
+        tilt_threshold_deg: 90.0
         fall_z_drop_m: 0.15
 
-      # success_lift once tracked_model rises lift_success_m.
+      # success_lift once tracked_model rises lift_success_m; placed once it rests in the goal.
       pick:
         lift_success_m: 0.05
+      place:
+        lift_success_m: 0.03
+        goal_model_name: "kitchen_trashbin"
+        place_radius_m: 0.13
+        place_z_max_m: 0.35
+        place_settle_s: 1.0
 
 
     robot:

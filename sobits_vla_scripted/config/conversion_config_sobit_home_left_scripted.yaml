@@ -1,4 +1,4 @@
-# Conversion of scripted pilot bags (copy of conversion_config_sobit_home_left.yaml adapted).
+# Conversion of scripted pilot bags (adapted from the former conversion_config_sobit_home_left.yaml).
 # Joint actions come from the CommandMirror topics (scripted descriptor copy in this package),
 # the base action from cmd_vel (base_drive), the base state from odom, as in the reference.
 /**:

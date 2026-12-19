@@ -163,8 +163,9 @@ def generate_launch_description() -> LaunchDescription:
                 'deploy_config',
                 default_value='',
                 description=(
-                    'Config filename (with or without .yaml) inside the package config/ dir. '
-                    'e.g. deploy_config_sobit_home  — takes precedence over config_file.'
+                    'Deploy config: a stem in the package config/ (deploy_config_sobit_home) or a '
+                    'path (an experiment file may `extends:` a package default). Takes precedence '
+                    'over config_file.'
                 ),
             ),
             DeclareLaunchArgument(
@@ -230,7 +231,7 @@ def generate_launch_description() -> LaunchDescription:
                 default_value='false',
                 description=(
                     'Dry run with a hold-pose stand-in policy: no pixi, lerobot '
-                    'or torch. Pair with deploy_config:=deploy_config_sobit_home_fake.'
+                    'or torch. Pair with a deploy config whose model is the fake policy.'
                 ),
             ),
             DeclareLaunchArgument(
@@ -238,8 +239,8 @@ def generate_launch_description() -> LaunchDescription:
                 default_value='',
                 description=(
                     'Python venv holding the dream library (e.g. ~/dream-env): runs the '
-                    'node on its interpreter instead of pixi. Pair with '
-                    'deploy_config:=deploy_config_sobit_home_dream.'
+                    'node on its interpreter instead of pixi. Pair with a deploy config whose '
+                    'policy_class is the dream policy.'
                 ),
             ),
             DeclareLaunchArgument(

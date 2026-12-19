@@ -4,7 +4,7 @@
 # VERSION NOTE: lerobot 0.6.0 removed GR00T N1.5 support entirely; only N1.7
 # (Cosmos-Reason2-2B backbone, base model nvidia/GR00T-N1.7-3B) is available.
 # Existing N1.5 fine-tunes are NOT loadable by lerobot 0.6.0 — a retrain
-# against N1.7 is required (see training_config_sobit_home_left_groot.yaml).
+# against N1.7 is required (the SOBIT HOME GR00T training config of 2026-09).
 # N1.7 drops the Eagle2 VLM tokenizer assets (tokenizer_assets_repo) used by
 # N1.5 — GrootConfig now raises if that field is set at all, so it is not
 # listed here.

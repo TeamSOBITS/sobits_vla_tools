@@ -135,7 +135,7 @@ ros2 launch sobits_vla_rosbag_collection rosbag_collection.launch.py enable_worl
 ros2 launch sobits_vla_rosbag_conversion rosbag_conversion.launch.py robot:=sobit_home
 
 # 3. データセット上でポリシーを学習する
-ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=sobit_home_left_smolvla_fft steps:=30000
+ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=sobit_home steps:=30000
 
 # 4. 学習したポリシーをデプロイする
 ros2 launch sobits_vla_deploy sobits_vla_deploy.launch.py deploy_config:=deploy_config_sobit_home robot_name:=sobit_home

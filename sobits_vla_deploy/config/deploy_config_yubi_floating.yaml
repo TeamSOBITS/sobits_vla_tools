@@ -1,11 +1,11 @@
-# The floating-YUBI shelf SmolVLA (deploy_config_yubi_floating_shelf_smolvla) on the floating EN02-OP rig: TCP actions
-# and state are hand-agnostic; the model's YUBI finger value (rad, close -0.1 .. open 0.7854) maps to the same fraction
-# between the EN02-OP close and open states (2-finger mode), and the measured hand maps back for the state input.
-# Wrist images differ (H120 lens, other fingers in view): a transfer probe, not a tuned deploy.
+# Floating official YUBI (yubi_floating, both hands) default: shelf -> trash task, EE-only SmolVLA with UMI-style
+# relative EE actions and state (v2 30k on the Hub), wrist cameras. EE targets go to the rig's hand_<side>/pose_target;
+# fingers as joint actions. Scored with world_reset_yubi_floating (can inside the bin = place success).
+# model.repo_id: a Hub id, or a local checkpoint dir through an experiment override.
 /**:
   ros__parameters:
     model:
-      repo_id: "/home/rg-station-04-keith/colcon_ws/src/_checkpoints/yubi_official_shelf_relstate_smolvla_30k/pretrained_model"
+      repo_id: "team-sobits/yubi_floating_official_sim-pnp_can_shelf_trash-relee-100ep-smolvla-steps30k-decay30k"
       policy_class: "lerobot.policies.smolvla.modeling_smolvla.SmolVLAPolicy"
       device: "cuda"
       use_amp: false
@@ -49,13 +49,9 @@
     reset:
       world_service: "world_reset_node/reset_simulation"
       timeout_s: 45.0
-      world_reset_scene: world_reset_en02_op_floating_can_shelf
+      world_reset_scene: world_reset_yubi_floating
     robot:
-      descriptor_id: en02_op_floating
-      grip_remap:
-        groups: ["hand_left", "hand_right"]
-        features: ["left_right_finger_joint", "right_right_finger_joint"]
-        model_close: [-0.1, -0.1]
-        model_open: [0.7854, 0.7854]
+      descriptor_id: yubi_floating
+      descriptor_args: ["variant=official"]
       exclude:
         cameras: ["head_camera"]

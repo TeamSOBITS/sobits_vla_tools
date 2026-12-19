@@ -39,7 +39,7 @@ so the 60 s episode timeout is measured against the simulation clock.
 Example:
 -------
   ros2 launch sobits_vla_deploy vla_experiment.launch.py \\
-    deploy_config:=deploy_config_sobit_home_left_smolvla \\
+    deploy_config:=<experiment>/deploy_config_sobit_home_left_smolvla.yaml \\
     model_label:=smolvla num_episodes:=20
 
 """
@@ -243,8 +243,8 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             'deploy_config',
-            default_value='deploy_config_sobit_home_left_smolvla',
-            description='Config filename stem inside the package config/ dir.',
+            default_value='deploy_config_sobit_home',
+            description='Deploy config: a stem in the package config/ or a path (may extend one).',
         ),
         DeclareLaunchArgument(
             'model_label',

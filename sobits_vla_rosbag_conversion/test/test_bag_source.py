@@ -35,7 +35,6 @@ import pytest
 from sobits_vla_rosbag_conversion.conversion_node import RosbagConversionNode
 
 _PKG = Path(__file__).resolve().parents[1]
-_REQUIRED = ('conversion_config_sobit_home_left.yaml', 'conversion_config_sobit_home_left_ee.yaml')
 
 
 def _params(required, directory='', meta=''):
@@ -74,13 +73,18 @@ def _launch(**args):
         raise
 
 
-@pytest.mark.parametrize('name', _REQUIRED)
-def test_launch_refuses_the_config_without_its_recordings(name):
+def test_launch_refuses_the_config_without_its_recordings(tmp_path):
+    # An experiment config (layered on the package default) that names no machine path.
+    cfg = tmp_path / 'conversion_config_exp.yaml'
+    cfg.write_text('extends: conversion_config_sobit_home\n/**:\n  ros__parameters:\n'
+                   '    rosbag_directory: ""\n    bag_source_required: true\n')
     with pytest.raises(RuntimeError, match='rosbag_directory:='):
-        _launch(config_file=str(_PKG / 'config' / name))
+        _launch(config_file=str(cfg))
 
 
-@pytest.mark.parametrize('name', _REQUIRED)
-def test_launch_takes_the_recordings_as_arguments(name, tmp_path):
-    nodes = _launch(config_file=str(_PKG / 'config' / name), rosbag_directory=str(tmp_path))
+def test_launch_takes_the_recordings_as_arguments(tmp_path):
+    cfg = tmp_path / 'conversion_config_exp.yaml'
+    cfg.write_text('extends: conversion_config_sobit_home\n/**:\n  ros__parameters:\n'
+                   '    bag_source_required: true\n')
+    nodes = _launch(config_file=str(cfg), rosbag_directory=str(tmp_path))
     assert len(nodes) == 1
