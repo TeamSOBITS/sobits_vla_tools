@@ -282,6 +282,7 @@ class InferenceEngine:
                 self.expected_state_dim,
                 self.model_action_feature_names,
             )
+            obs_state = dict(obs_builder.state_vector) if self.chunk_feed is not None else None
             if obs_frame is None:
                 with self.inference_cond:
                     self.inference_cond.wait(timeout=0.1)
@@ -317,7 +318,7 @@ class InferenceEngine:
                     executed = max(0, q_len_at_obs - chunk_buffer.size())
                     chunk_buffer.merge_aligned(chunk, q_len_at_obs)
                 if self.chunk_feed is not None:
-                    self.chunk_feed.publish(chunk, obs_ns, executed)
+                    self.chunk_feed.publish(chunk, obs_ns, executed, obs_state)
                 self._notify_chunk()
 
     # refactor-exempt: inference hot path kept linear for latency

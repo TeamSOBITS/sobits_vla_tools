@@ -29,7 +29,7 @@
 
 import json
 
-from sobits_vla_deploy.chunk_feed import chunk_payload
+from sobits_vla_deploy.chunk_feed import chunk_payload, sent_payload
 
 
 def test_payload_aligns_rows_to_sorted_keys_and_carries_meta():
@@ -48,3 +48,16 @@ def test_a_key_missing_from_one_row_is_nan():
     d = json.loads(chunk_payload([{'a': 1.0}, {'b': 2.0}], 0, 0, {}))
     assert d['keys'] == ['a', 'b']
     assert d['rows'][0][1] != d['rows'][0][1]
+
+
+def test_chunk_carries_state_and_merge_time():
+    """The state the model saw and the merge instant ride along; non-finite state is dropped."""
+    d = json.loads(chunk_payload([{'a': 1.0}], 10, 0, {}, {'s': 0.5, 'bad': float('nan')}, 25))
+    assert d['state'] == {'s': 0.5}
+    assert (d['stamp_ns'], d['merged_ns']) == (10, 25)
+
+
+def test_sent_payload():
+    """One control tick: sent values and measured joints."""
+    d = json.loads(sent_payload(5, {'ee.r.x': 0.123456789, 'j': 1}, {'j': 0.9}))
+    assert d == {'stamp_ns': 5, 'sent': {'ee.r.x': 0.123457, 'j': 1.0}, 'measured': {'j': 0.9}}

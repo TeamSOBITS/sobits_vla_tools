@@ -622,6 +622,11 @@ class LeRobotDeployNode(Node):
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
         self._cmd_vector: Dict[str, float] = {}
 
+        self._chunk_feed = ChunkFeed(
+            self, self._control_hz, self._camera_topics,
+            {e.name: [e.source_frame, e.target_frame] for e in self._ee_poses
+             if getattr(e, 'active', True)},
+            self._ee_rotation, self._joint_states_topic)
         self._inference_engine = InferenceEngine(
             policy=self._policy,
             model_device=self._model_device,
@@ -649,9 +654,7 @@ class LeRobotDeployNode(Node):
                 ) else None
             ),
             on_chunk=self._status.chunk,
-            chunk_feed=ChunkFeed(
-                self, self._control_hz, self._camera_topics,
-                {name: [src, ref] for name, src, ref in self._ee_state_specs}, self._ee_rotation),
+            chunk_feed=self._chunk_feed,
             # Dream-1: the client paces the calls (refill_due), not the chunk threshold.
             refill_due_fn=self._policy.refill_due if self._dream_enabled else None,
         )
@@ -1793,8 +1796,21 @@ class LeRobotDeployNode(Node):
 
         if self._logging_enabled:
             self._log_step(step, joint_log, base_log)
+        self._feed_sent(step)
 
         self.get_logger().debug('CMD -> {}{}'.format(joint_log, base_log))
+
+    def _feed_sent(self, step) -> None:
+        """Visualizer feed: joints as commanded, EE as clamped (else as stepped), base as is."""
+        joints = [f for g in self._joint_groups for f in g.features]
+        sent = {k: v for k, v in step.items() if not k.startswith('ee.')}
+        sent.update({f: self._cmd_vector[f] for f in joints if f in self._cmd_vector})
+        if self._servo_targets is not None:
+            sent.update(self._servo_targets.sent_targets())
+        else:
+            sent.update({k: v for k, v in step.items() if k.startswith('ee.')})
+        state = self._obs_builder.state_vector
+        self._chunk_feed.publish_sent(sent, {f: state[f] for f in joints if f in state})
 
     def _publish_servo_step(self, step, now) -> None:
         """Servo targets for one step, their lead bounded by the EE pose measured now."""

@@ -36,16 +36,21 @@ import uuid
 import numpy as np
 import rerun as rr
 import rerun.blueprint as rrb
-from sobits_vla_visualization.chunk_track import Chunk, grip_color, grip_fraction, rotvec_to_matrix
+from sobits_vla_visualization.chunk_track import grip_color, grip_fraction
 
 APP_ID = 'sobits_vla_inference'
-# Per-side colours of the predicted chunk, the commanded target and the measured TCP.
-COLORS = {'chunk': (255, 170, 0), 'prev': (255, 170, 0, 70), 'cmd': (80, 160, 255),
-          'meas': (200, 40, 200)}
+COLORS = {'chunk': (255, 170, 0), 'prev': (255, 170, 0, 70), 'sent': (80, 160, 255),
+          'meas': (200, 40, 200), 'belief': (0, 200, 200), 'ghost': (0, 190, 255)}
 AXIS_COLORS = [(230, 60, 60), (60, 200, 60), (60, 110, 230)]
-# Error plots: one shade per side so left and right read apart.
-SIDE_ERR_COLORS = {'chunk': {'left': (255, 200, 90), 'right': (230, 110, 0)},
-                   'cmd': {'left': (130, 200, 255), 'right': (20, 90, 220)}}
+# Plots: one shade per side so left and right read apart (unknown sides fall back to COLORS).
+SIDE_SHADES = {'left': {'due': (255, 200, 90), 'sent': (130, 200, 255), 'clamp': (150, 150, 150),
+                        'jump': (255, 200, 90), 'state': (0, 220, 220)},
+               'right': {'due': (230, 110, 0), 'sent': (20, 90, 220), 'clamp': (60, 60, 60),
+                         'jump': (230, 110, 0), 'state': (0, 130, 130)}}
+
+
+def shade(side: str, kind: str):
+    return SIDE_SHADES.get(side, {}).get(kind, (120, 120, 120))
 
 
 def resolve_package_uris(urdf: str) -> str:
@@ -60,12 +65,6 @@ def resolve_package_uris(urdf: str) -> str:
     return re.sub(r'package://([^/]+)/([^"\']+)', sub, urdf)
 
 
-def joint_limits(urdf_path: str) -> Dict[str, Tuple[float, float]]:
-    tree = rr.urdf.UrdfTree.from_file_path(urdf_path)
-    return {j.name: (j.limit_lower, j.limit_upper) for j in tree.joints()
-            if j.limit_lower is not None and j.limit_upper is not None}
-
-
 def write_urdf(urdf: str) -> str:
     fd, path = tempfile.mkstemp(prefix='sobits_vla_viz_', suffix='.urdf')
     with os.fdopen(fd, 'w') as f:
@@ -73,24 +72,57 @@ def write_urdf(urdf: str) -> str:
     return path
 
 
-def blueprint(fixed_frame: str, cameras: Sequence[str], sides: Sequence[str]) -> rrb.Blueprint:
-    """3D scene left, camera column right, error / gripper / position plots below."""
+def joint_limits(urdf_path: str) -> Dict[str, Tuple[float, float]]:
+    tree = rr.urdf.UrdfTree.from_file_path(urdf_path)
+    return {j.name: (j.limit_lower, j.limit_upper) for j in tree.joints()
+            if j.limit_lower is not None and j.limit_upper is not None}
+
+
+def _plots(name: str, origin: str) -> rrb.TimeSeriesView:
+    return rrb.TimeSeriesView(name=name, origin=origin)
+
+
+def blueprint(fixed_frame: str, cameras: Sequence[str], sides: Sequence[str],
+              has_joints: bool = False, has_base: bool = False,
+              look_at: Optional[np.ndarray] = None) -> rrb.Blueprint:
+    """3D scene + camera column on top; tabs of plots below. `look_at` aims the 3D eye."""
+    eye = None
+    if look_at is not None:
+        # Front-left of and above the hands: arm, gripper and target stay in view.
+        eye = rrb.EyeControls3D(position=np.asarray(look_at) + [1.1, 1.0, 0.9],
+                                look_target=np.asarray(look_at))
     scene = rrb.Spatial3DView(
-        name='scene', origin='/', contents=['/robot/**', '/tf/**', '/tf_static/**', '/ee/**'],
-        spatial_information=rrb.SpatialInformation(target_frame=fixed_frame, show_axes=True))
+        name='scene', origin='/',
+        contents=['/robot/**', '/ghost/**', '/tf/**', '/tf_static/**', '/ee/**'],
+        spatial_information=rrb.SpatialInformation(target_frame=fixed_frame),
+        eye_controls=eye)
     cams = [rrb.Spatial2DView(name=c, origin=f'/cams/{c}') for c in cameras]
     top = rrb.Horizontal(scene, rrb.Vertical(*cams), column_shares=[3, 1]) if cams else scene
-    plots = [rrb.TimeSeriesView(name='tracking error [m]', origin='/plots/err'),
-             rrb.TimeSeriesView(name='gripper: predicted vs measured', origin='/plots/grip')]
-    plots += [rrb.TimeSeriesView(name=f'{s} TCP xyz: predicted vs measured',
-                                 origin=f'/plots/pos/{s}') for s in sides]
-    return rrb.Blueprint(rrb.Vertical(top, rrb.Horizontal(*plots), row_shares=[3, 1]),
+    tabs = [
+        rrb.Horizontal(_plots('EE tracking [m]', '/plots/track'),
+                       _plots('gripper: predicted / sent / measured', '/plots/grip'),
+                       name='tracking'),
+        rrb.Horizontal(_plots('inference latency [ms] / rows skipped / chunk period [ms]',
+                              '/plots/timing'),
+                       _plots('chunk switch jump [m]', '/plots/jump'),
+                       _plots('model state vs measured TCP [m]', '/plots/state'),
+                       name='chunks'),
+        rrb.Horizontal(*[_plots(f'{s} TCP xyz: predicted (thin) vs measured', f'/plots/pos/{s}')
+                         for s in sides] or [_plots('TCP xyz', '/plots/pos')], name='TCP xyz'),
+    ]
+    if has_joints:
+        tabs.append(rrb.Horizontal(_plots('joints: predicted / sent / measured', '/plots/joint'),
+                                   name='joints'))
+    if has_base:
+        tabs.append(rrb.Horizontal(_plots('base velocity: predicted / sent', '/plots/base'),
+                                   name='base'))
+    return rrb.Blueprint(rrb.Vertical(top, rrb.Tabs(*tabs), row_shares=[3, 1]),
                          rrb.TimePanel(state='expanded', timeline='sim_time'),
                          collapse_panels=True)
 
 
 class Recorder:
-    """One Rerun recording per episode: live to the gRPC server, optionally also to an .rrd."""
+    """One Rerun recording per episode: live to the relay, optionally also to an .rrd."""
 
     def __init__(self, url: str, save_dir: str = '') -> None:
         self.url = url
@@ -117,23 +149,32 @@ class Recorder:
     def log(self, path: str, *archetypes, static: bool = False) -> None:
         rr.log(path, *archetypes, static=static, recording=self.rec)
 
+    def blueprint(self, bp: rrb.Blueprint) -> None:
+        rr.send_blueprint(bp, recording=self.rec)
+
     def flush(self) -> None:
         if self.rec is not None:
             self.rec.flush()
 
 
 def log_urdf(recorder: Recorder, urdf_path: str) -> None:
-    """Geometry bound to the URDF link frames; joint poses come from TF."""
+    """Geometry bound to the URDF link frames; poses come from TF."""
     tree = rr.urdf.UrdfTree.from_file_path(urdf_path, entity_path_prefix='/robot')
     rr.send_chunks(tree.stream(include_joint_transforms=False), recording=recorder.rec)
 
 
-def log_transform(recorder: Recorder, parent: str, child: str, xyz, quat_xyzw,
+def log_ghost(recorder: Recorder, segments: List[Tuple[np.ndarray, np.ndarray]],
+              joints: np.ndarray) -> None:
+    """Predicted robot as a skeleton (link-to-link lines, joint dots) in the URDF root frame."""
+    recorder.log('/ghost/links', rr.LineStrips3D([np.array(s) for s in segments],
+                                                 colors=[COLORS['ghost']], radii=0.006))
+    recorder.log('/ghost/joints', rr.Points3D(joints, colors=[COLORS['ghost']], radii=0.012))
+
+
+def log_transform(recorder: Recorder, path: str, parent: str, child: str, xyz, quat_xyzw,
                   static: bool = False) -> None:
-    root = '/tf_static' if static else '/tf'
-    recorder.log(f'{root}/{child}', rr.Transform3D(
-        translation=xyz, quaternion=quat_xyzw, parent_frame=parent, child_frame=child),
-        static=static)
+    recorder.log(path, rr.Transform3D(translation=xyz, quaternion=quat_xyzw,
+                                      parent_frame=parent, child_frame=child), static=static)
 
 
 def bind_frames(recorder: Recorder, frames: Dict[str, str]) -> None:
@@ -142,11 +183,10 @@ def bind_frames(recorder: Recorder, frames: Dict[str, str]) -> None:
         recorder.log(path, rr.CoordinateFrame(frame), static=True)
 
 
-def log_chunk(recorder: Recorder, side: str, chunk: Chunk, previous: Iterable[np.ndarray],
-              limits: Optional[Tuple[float, float]]) -> None:
-    pos = chunk.positions(side)
-    key = chunk.grip_key(side)
-    grip = chunk.column(key) if key else None
+def log_chunk(recorder: Recorder, side: str, pos: np.ndarray, rots: Optional[np.ndarray],
+              grip: Optional[np.ndarray], limits: Optional[Tuple[float, float]],
+              previous: Iterable[np.ndarray]) -> None:
+    """Predicted TCP path: line, one dot per row (gripper colour), axes at first/mid/last row."""
     colors = ([grip_color(grip_fraction(v, limits)) for v in grip] if grip is not None
               else [COLORS['chunk']] * len(pos))
     base = f'/ee/{side}/chunk'
@@ -155,18 +195,16 @@ def log_chunk(recorder: Recorder, side: str, chunk: Chunk, previous: Iterable[np
     prev = [p for p in previous if len(p)]
     recorder.log(f'{base}/previous', rr.LineStrips3D(prev, colors=[COLORS['prev']] * len(prev),
                                                      radii=0.0015))
-    rv = chunk.rotvecs(side)
-    if rv is not None and len(rv):
-        idx = sorted({0, len(rv) // 2, len(rv) - 1})
-        origins, vectors, cols = [], [], []
-        for i in idx:
-            m = rotvec_to_matrix(rv[i])
-            for a in range(3):
-                origins.append(pos[i])
-                vectors.append(m[:, a] * 0.04)
-                cols.append(AXIS_COLORS[a])
-        recorder.log(f'{base}/axes', rr.Arrows3D(vectors=vectors, origins=origins, colors=cols,
-                                                 radii=0.0015))
+    if rots is None or not len(rots):
+        return
+    origins, vectors, cols = [], [], []
+    for i in sorted({0, len(rots) // 2, len(rots) - 1}):
+        for a in range(3):
+            origins.append(pos[i])
+            vectors.append(rots[i][:, a] * 0.04)
+            cols.append(AXIS_COLORS[a])
+    recorder.log(f'{base}/axes', rr.Arrows3D(vectors=vectors, origins=origins, colors=cols,
+                                             radii=0.0015))
 
 
 def log_trail(recorder: Recorder, path: str, pts: List[np.ndarray], color) -> None:
@@ -177,26 +215,34 @@ def log_trail(recorder: Recorder, path: str, pts: List[np.ndarray], color) -> No
         recorder.log(f'{path}/now', rr.Points3D([pts[-1]], colors=[color], radii=0.01))
 
 
+def log_point(recorder: Recorder, path: str, p: np.ndarray, color, radius: float = 0.012,
+              label: Optional[str] = None) -> None:
+    recorder.log(path, rr.Points3D([p], colors=[color], radii=radius,
+                                   labels=[label] if label else None))
+
+
 def log_scalar(recorder: Recorder, path: str, value: float) -> None:
     recorder.log(path, rr.Scalars([float(value)]))
 
 
-def style_series(recorder: Recorder, path: str, color, name: str, dashed: bool = False) -> None:
-    width = 1.0 if dashed else 2.0
+def style_series(recorder: Recorder, path: str, color, name: str, width: float = 2.0) -> None:
     recorder.log(path, rr.SeriesLines(colors=[color], names=[name], widths=[width]), static=True)
 
 
-def log_image(recorder: Recorder, name: str, data: bytes, fmt: str = 'jpeg',
-              array: Optional[np.ndarray] = None) -> None:
-    if array is not None:
-        recorder.log(f'/cams/{name}', rr.Image(array, color_model='RGB'))
+def log_image(recorder: Recorder, name: str, data: bytes = b'', fmt: str = 'jpeg',
+              array: Optional[np.ndarray] = None, depth: Optional[np.ndarray] = None) -> None:
+    path = f'/cams/{name}'
+    if depth is not None:
+        recorder.log(path, rr.DepthImage(depth, meter=1000.0 if depth.dtype == np.uint16 else 1.0))
+    elif array is not None:
+        recorder.log(path, rr.Image(array, color_model='RGB' if array.ndim == 3 else 'L'))
     else:
         media = 'image/png' if 'png' in fmt else 'image/jpeg'
-        recorder.log(f'/cams/{name}', rr.EncodedImage(contents=data, media_type=media))
+        recorder.log(path, rr.EncodedImage(contents=data, media_type=media))
 
 
-def clear_ee(recorder: Recorder) -> None:
-    recorder.log('/ee', rr.Clear(recursive=True))
+def clear(recorder: Recorder, path: str) -> None:
+    recorder.log(path, rr.Clear(recursive=True))
 
 
 def log_text(recorder: Recorder, text: str, level: str = 'INFO') -> None:

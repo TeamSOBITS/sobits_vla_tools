@@ -54,7 +54,8 @@ Owner-private naming: node name `sobits_vla_deploy`.
 | `~/update_task` (`VlaUpdateTask`), `~/command` (`VlaCommand`) | `world_reset_node/reset_simulation` (`ResetSimulation`, consumer form) |
 | `~/episode_done` (String) | — |
 | `~/status` (`sobits_interfaces/VlaStatus`, reliable + transient-local, depth 1) | — |
-| `~/action_chunk` (String, JSON: every merged chunk stamped at its observation, plus EE frames and input cameras; read by `sobits_vla_visualization`) | — |
+| `~/action_chunk` (String, JSON: every merged chunk stamped at its observation and merge, the model's input state, EE frames and input cameras; read by `sobits_vla_visualization`, sent only while subscribed) | — |
+| `~/action_sent` (String, JSON: per control tick, the clamped command sent and the measured joints; sent only while subscribed) | — |
 
 `vla_experiment_runner` is a consumer: `command_service` defaults to
 `sobits_vla_deploy/command`, `episode_done_topic` to

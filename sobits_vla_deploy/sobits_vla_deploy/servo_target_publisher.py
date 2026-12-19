@@ -200,6 +200,12 @@ class ServoTargetPublisher:
             if published and ramping:
                 self._ramp_left -= 1
 
+    def sent_targets(self) -> Dict[str, float]:
+        """Last clamped target per arm as ee.<arm>.<axis> (what the robot was asked for)."""
+        with self._lock:
+            return {k: v for spec in self.arms if spec.ee_pose in self._last_target
+                    for k, v in zip(self._keys(spec), self._last_target[spec.ee_pose])}
+
     def _limit(
         self, anchor: List[float], target: List[float], max_lin: float, max_ang: float
     ) -> List[float]:

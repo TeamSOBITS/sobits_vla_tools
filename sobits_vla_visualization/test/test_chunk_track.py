@@ -31,7 +31,8 @@ import math
 import numpy as np
 import pytest
 from sobits_vla_visualization.chunk_track import (
-    Chunk, grip_color, grip_fraction, quat_to_matrix, rotation_error_rad, rotvec_to_matrix)
+    Chunk, ee_pose_from, grip_color, grip_fraction, is_grip_key, quat_to_matrix,
+    rotation_error_rad, rotvec_to_matrix)
 
 
 def _payload(rows, keys, hz=10.0, stamp=5_000_000_000):
@@ -82,3 +83,32 @@ def test_grip_fraction_closed_end_is_the_limit_nearer_zero():
     assert grip_fraction(5.0, limits) == 1.0
     assert grip_color(0.0)[0] > grip_color(0.0)[1]
     assert grip_color(1.0)[1] > grip_color(1.0)[0]
+
+
+def test_state_merge_time_and_declared_sides():
+    d = json.loads(_payload([[0.1, 0.2, 0.3, 0, 0, 0, 0.5]], KEYS))
+    d.update(merged_ns=d['stamp_ns'] + 7, state={'ee.right.x': 0.1},
+             ee_frames={'left': ['tcp_l', 'base'], 'right': ['tcp_r', 'base']},
+             joint_states_topic='/r/joint_states')
+    c = Chunk.from_json(json.dumps(d))
+    assert c.merged_ns - c.stamp_ns == 7
+    assert c.state == {'ee.right.x': 0.1}
+    assert c.all_sides() == ['left', 'right']
+    assert c.joint_states_topic == '/r/joint_states'
+
+
+def test_joint_model_has_no_ee_sides_but_keeps_grip_and_rows():
+    keys = ['arm_left_elbow_joint', 'hand_left_finger_joint']
+    c = Chunk.from_json(_payload([[0.1, 0.2], [0.3, float('nan')]], keys))
+    assert c.sides() == []
+    assert c.grip_key('left') == 'hand_left_finger_joint'
+    assert c.row(1) == {'arm_left_elbow_joint': 0.3}
+
+
+def test_ee_pose_from_keys():
+    m = ee_pose_from({'ee.r.x': 1.0, 'ee.r.y': 2.0, 'ee.r.z': 3.0, 'ee.r.rx': 0.0,
+                      'ee.r.ry': 0.0, 'ee.r.rz': math.pi / 2}, 'r')
+    assert np.allclose(m[:3, 3], [1, 2, 3])
+    assert np.allclose(m[:3, :3], rotvec_to_matrix([0, 0, math.pi / 2]))
+    assert ee_pose_from({'ee.r.x': 1.0}, 'r') is None
+    assert is_grip_key('left_right_finger_joint') and not is_grip_key('arm_left_elbow_joint')

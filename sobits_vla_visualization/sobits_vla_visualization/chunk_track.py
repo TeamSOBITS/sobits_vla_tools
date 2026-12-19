@@ -50,13 +50,26 @@ class Chunk:
     ee_frames: Dict[str, List[str]] = field(default_factory=dict)
     rotation: str = 'rotvec'
 
+    merged_ns: int = 0
+    state: Dict[str, float] = field(default_factory=dict)
+    joint_states_topic: str = ''
+
     @classmethod
     def from_json(cls, text: str) -> 'Chunk':
         d = json.loads(text)
         rows = np.asarray(d.get('rows') or [], dtype=float).reshape(-1, len(d.get('keys') or []))
         return cls(int(d['stamp_ns']), int(d.get('skipped', 0)), list(d['keys']), rows,
                    float(d.get('control_hz') or 10.0), dict(d.get('cameras') or {}),
-                   dict(d.get('ee_frames') or {}), str(d.get('rotation') or 'rotvec'))
+                   dict(d.get('ee_frames') or {}), str(d.get('rotation') or 'rotvec'),
+                   int(d.get('merged_ns') or d['stamp_ns']), dict(d.get('state') or {}),
+                   str(d.get('joint_states_topic') or ''))
+
+    def all_sides(self) -> List[str]:
+        """Every EE the robot declares (ee_frames) plus any the chunk predicts directly."""
+        return sorted(set(self.ee_frames) | set(self.sides()))
+
+    def row(self, i: int) -> Dict[str, float]:
+        return {k: float(v) for k, v in zip(self.keys, self.rows[i]) if np.isfinite(v)}
 
     def sides(self) -> List[str]:
         """EE names with a full x, y, z triple in the chunk (e.g. left, right)."""
@@ -79,8 +92,10 @@ class Chunk:
         return [k for k in self.keys if not k.startswith('ee.')]
 
     def grip_key(self, side: str) -> Optional[str]:
-        """First joint key named after the side (left_right_finger_joint -> left)."""
-        return next((k for k in self.joint_keys() if k.startswith(f'{side}_')), None)
+        """First gripper key naming the side (left_right_finger_joint, hand_left_joint)."""
+        grips = [k for k in self.joint_keys() if is_grip_key(k)]
+        return next((k for k in grips if k.startswith(f'{side}_')),
+                    next((k for k in grips if f'_{side}' in k or f'{side}_' in k), None))
 
     def times_ns(self) -> np.ndarray:
         step = 1e9 / max(self.control_hz, 1e-6)
@@ -92,6 +107,23 @@ class Chunk:
             return None
         i = int((t_ns - self.stamp_ns) * self.control_hz // 1e9)
         return i if i < len(self.rows) else None
+
+
+def ee_pose_from(values: Dict[str, float], side: str) -> Optional[np.ndarray]:
+    """4x4 TCP pose from ee.<side>.{x,y,z,rx,ry,rz} keys (rotation identity if absent)."""
+    if not all(f'ee.{side}.{a}' in values for a in 'xyz'):
+        return None
+    m = np.eye(4)
+    m[:3, 3] = [values[f'ee.{side}.{a}'] for a in 'xyz']
+    if all(f'ee.{side}.{a}' in values for a in ('rx', 'ry', 'rz')):
+        m[:3, :3] = rotvec_to_matrix([values[f'ee.{side}.{a}'] for a in ('rx', 'ry', 'rz')])
+    return m
+
+
+def is_grip_key(key: str) -> bool:
+    """Gripper / hand joints by name (finger, grip, hand), plotted apart from arm joints."""
+    k = key.lower()
+    return any(t in k for t in ('finger', 'grip', 'hand'))
 
 
 def rotvec_to_matrix(rv: Sequence[float]) -> np.ndarray:
