@@ -56,8 +56,8 @@ from .robot_io import RobotIO
 from .transforms import inv, mat_to_quat, quat_to_mat, T_to_pose, transform_to_T
 
 Grip = Union[str, float]
-# 'upper' / 'lower' states resolve this far inside the limit: in Gazebo a finger held at its hard limit
-# while the hand moved fell into a +-velocity-limit cycle and ignored later commands
+# 'upper' / 'lower' states resolve this far inside the limit: in Gazebo a finger held at its hard
+# limit while the hand moved fell into a +-velocity-limit cycle and ignored later commands
 LIMIT_INSET = 0.02
 TF_ERRORS = (tf2_ros.LookupException, tf2_ros.ConnectivityException,
              tf2_ros.ExtrapolationException)
@@ -254,7 +254,7 @@ class FloatingRig:
 
     # -- fingers -----------------------------------------------------------------------------
     def state(self, side: str, name: str) -> Dict[str, float]:
-        """Return a group state with 'upper' / 'lower' resolved from the URDF (LIMIT_INSET inside)."""
+        """Return a group state, 'upper' / 'lower' resolved from the URDF (LIMIT_INSET inside)."""
         out = {}
         for j, v in self.groups[side].states[name].items():
             if isinstance(v, str):

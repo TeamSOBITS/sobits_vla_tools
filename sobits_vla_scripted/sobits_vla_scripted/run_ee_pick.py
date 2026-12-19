@@ -26,16 +26,16 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 """
-Scripted pick (and place) with a floating end-effector rig (<hand>_floating), MuJoCo, Isaac or Gazebo.
+Scripted pick (and place) with a floating end-effector rig (<hand>_floating).
 
-Any hand: sides, TCPs, finger controllers and grip states come from the rig's robot descriptor
-(ee_rig.FloatingRig). Each episode: the hands to rest (grip open), the task placed anew
-(SceneResetter, the simulator found by its services), the object's ground-truth pose read into an
-object frame (and the task's target, e.g. a bin, into a target frame at its opening), the task's
-steps played on one side (waypoints.play), scored (held: object lifted and moved with the TCP from
-score.after_step to score.check_step; with a target also placed: at rest inside the target's box),
-recorded through the collection node when --record (kept on success), then released and back to
-rest. One JSON line per episode in <out-dir>/<tag>_episodes.jsonl.
+MuJoCo, Isaac or Gazebo. Any hand: sides, TCPs, finger controllers and grip states come from the
+rig's robot descriptor (ee_rig.FloatingRig). Each episode: the hands to rest (grip open), the task
+placed anew (SceneResetter, the simulator found by its services), the object's ground-truth pose
+read into an object frame (and the task's target, e.g. a bin, into a target frame at its opening),
+the task's steps played on one side (waypoints.play), scored (held: object lifted and moved with
+the TCP from score.after_step to score.check_step; with a target also placed: at rest inside the
+target's box), recorded through the collection node when --record (kept on success), then released
+and back to rest. One JSON line per episode in <out-dir>/<tag>_episodes.jsonl.
 
   ros2 run sobits_vla_scripted run_ee_pick --robot yubi_floating --descriptor-args variant:=lab \
       --task-config <share>/config/ee_pick_tomato_can.yaml --episodes 10 [--record]
@@ -77,7 +77,7 @@ def object_frame(T_obj: np.ndarray, origin: np.ndarray, cfg: dict) -> np.ndarray
 
 def target_top(client, name: str, T_w: np.ndarray, cfg: dict):
     """
-    Return (world pose of the target's opening centre, target axes; xy half widths), None if unknown.
+    Return (world pose of the target's opening centre, target axes; xy half widths) or None.
 
     From the simulator's world box (half widths in world axes) or else cfg box (target frame).
     """
@@ -141,7 +141,8 @@ class EEPickRunner:
 
     def to_rest(self, grip='open') -> None:
         """Grip every hand, then move each to its rest pose."""
-        # grip first: in Gazebo fingers moving while the hand moves fell into a +-velocity-limit cycle
+        # grip first: in Gazebo fingers moving while the hand moves fell into a
+        # +-velocity-limit cycle
         for s in self.rig.sides:
             self.rig.grip(s, grip)
         for s, T in self.rest.items():

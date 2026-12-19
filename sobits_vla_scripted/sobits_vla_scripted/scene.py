@@ -29,9 +29,10 @@
 Simulator-agnostic ground-truth scene access over simulation_interfaces.
 
 Entities are addressed by a logical name from the config; each backend maps it to its own
-identifiers. One client, sobits_sim_worlds' SceneClient, serves Isaac Sim (isaacsim.ros2.sim_control),
-Gazebo (ros_gz_sim gzserver) and MuJoCo (mujoco_ros2_control's mujoco_sim_server). What a simulator cannot answer
-(Gazebo has no bounds service, MuJoCo no static-body poses) comes from sim.static.
+identifiers. One client, sobits_sim_worlds' SceneClient, serves Isaac Sim
+(isaacsim.ros2.sim_control), Gazebo (ros_gz_sim gzserver) and MuJoCo (mujoco_ros2_control's
+mujoco_sim_server). What a simulator cannot answer (Gazebo has no bounds service, MuJoCo no
+static-body poses) comes from sim.static.
 
 Isaac: any state/bounds query of a prim inside a robot articulation makes Isaac re-parse
 the robot and kills its ros2_control physics view, so such paths are refused (guard).
@@ -92,9 +93,10 @@ class SimInterfacesScene(SimScene):
     """
     A simulator through sobits_sim_worlds' SceneClient (simulation_interfaces, its ADR 0002).
 
-    Config per entity: name (its scene name in every simulator, default the task name; the client maps it
-    per simulator, e.g. Isaac world models found under the world prim) and uri (registered: the body it moves,
-    the model it spawns). path and body instead give explicit simulator ids (alias), as robots need.
+    Config per entity: name (its scene name in every simulator, default the task name; the client
+    maps it per simulator, e.g. Isaac world models found under the world prim) and uri (registered:
+    the body it moves, the model it spawns). path and body instead give explicit simulator ids
+    (alias), as robots need.
     static {name: {pose: [x y z roll pitch yaw], bounds: [[min], [max]]}} answers for fixed
     entities; local_bounds (box in the entity frame) gives the world box of a movable entity from
     its live pose. Gazebo poses go through Gazebo's own /world/<world>/set_pose (the client's gz
@@ -135,7 +137,11 @@ class SimInterfacesScene(SimScene):
         return self.entities.get(name, {}).get('path', '/' + name)
 
     def _id(self, name: str) -> str:
-        """Return the client's name for an entity: explicit ids aliased, else its scene name, uri registered."""
+        """
+        Return the client's name for an entity.
+
+        Explicit ids aliased, else its scene name, uri registered.
+        """
         e = self.entities.get(name, {})
         if 'path' in e:
             if name not in self._aliased:
@@ -225,7 +231,7 @@ BACKENDS = ('auto', 'isaac', 'gz', 'mujoco')   # SceneClient profiles; auto = th
 
 
 def make_scene(sn, cfg: dict) -> SimScene:
-    """The scene of cfg['backend'] (default auto: whichever simulator runs)."""
+    """Return the scene of cfg['backend'] (default auto: whichever simulator runs)."""
     backend = cfg.get('backend', 'auto')
     if backend not in BACKENDS:
         raise ValueError('unknown sim backend {!r}'.format(backend))

@@ -112,7 +112,8 @@ class RecorderClient:
 
     def set_task(self, label: str) -> bool:
         res = call_service(self.sn.node, self._task, VlaUpdateTask.Request(label=label), 10.0)
-        # the node refuses the label it already has (a later run on the same node): that task is set
+        # the node refuses the label it already has (a later run on the same node):
+        # that task is set
         return bool(res and (res.success or 'already the current task' in res.message))
 
     def command(self, cmd: int) -> tuple:

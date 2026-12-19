@@ -25,14 +25,14 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""SimInterfacesScene on sobits_sim_worlds' SceneClient: ids, guards, paused teleports (fake client)."""
+"""SimInterfacesScene on sobits_sim_worlds' SceneClient: ids, guards, paused teleports (fake)."""
 
 import math
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from sobits_vla_scripted.scene import SimInterfacesScene, make_scene
+from sobits_vla_scripted.scene import make_scene, SimInterfacesScene
 from sobits_vla_scripted.transforms import make_T, rpy_to_mat
 
 
@@ -80,7 +80,8 @@ def make(sim='isaac', **kw):
             'can': {'path': '/can', 'body': '/can/body', 'uri': 'can.usda'}}
     sn = SimpleNamespace(node=None, cb=None)
     return SimInterfacesScene(sn, ents, guard_prefixes=['/r/Geometry/'],
-                              teleport_only=['/r/Geometry/base_footprint'], client=client, **kw), client
+                              teleport_only=['/r/Geometry/base_footprint'], client=client,
+                              **kw), client
 
 
 def test_ids_and_pose_roundtrip():
@@ -98,16 +99,23 @@ def test_ids_and_pose_roundtrip():
 
 @pytest.mark.parametrize('sim', ['isaac', 'gz', 'mujoco'])
 def test_neutral_names(sim):
-    """A task entity without a path goes to the client by its simulator name (profile naming), its uri registered."""
+    """
+    Address a task entity without a path by its simulator name, its uri registered.
+
+    The client maps that name per simulator (profile naming).
+    """
     client = FakeClient(sim)
-    ents = {'bin': {'name': 'kitchen_trashbin'}, 'can': {'name': 'tomato_soup_can', 'uri': 'model://ycb_010_tomato_soup_can'}}
+    ents = {'bin': {'name': 'kitchen_trashbin'},
+            'can': {'name': 'tomato_soup_can', 'uri': 'model://ycb_010_tomato_soup_can'}}
     sc = SimInterfacesScene(SimpleNamespace(node=None, cb=None), ents, client=client)
     T = make_T((1.0, 0.0, 0.0))
     assert sc.set_pose('can', T) and sc.set_pose('bin', T)
     assert client.calls == [('set_pose', 'tomato_soup_can'), ('set_pose', 'kitchen_trashbin')]
-    assert client.aliases == {} and client.registered == {'tomato_soup_can': 'model://ycb_010_tomato_soup_can'}
+    assert client.aliases == {}
+    assert client.registered == {'tomato_soup_can': 'model://ycb_010_tomato_soup_can'}
     assert np.allclose(sc.get_pose('can'), T)
-    assert sc.spawn('can', T) and client.calls[-1] == ('spawn', 'tomato_soup_can', 'model://ycb_010_tomato_soup_can')
+    assert sc.spawn('can', T)
+    assert client.calls[-1] == ('spawn', 'tomato_soup_can', 'model://ycb_010_tomato_soup_can')
 
 
 def test_guard_allows_only_the_paused_teleport():
@@ -136,4 +144,5 @@ def test_no_pause_when_disabled():
 
 def test_unknown_backend():
     with pytest.raises(ValueError):
-        make_scene(SimpleNamespace(node=None, cb=None), {'backend': 'simulation_interfaces', 'entities': {}})
+        make_scene(SimpleNamespace(node=None, cb=None),
+                   {'backend': 'simulation_interfaces', 'entities': {}})

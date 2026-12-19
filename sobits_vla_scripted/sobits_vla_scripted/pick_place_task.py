@@ -384,7 +384,7 @@ class PickPlaceTask:
 
     @staticmethod
     def base_back(T_base: np.ndarray, dist: float) -> np.ndarray:
-        """Base pose dist behind T_base along its own x (heading kept)."""
+        """Return the base pose dist behind T_base along its own x (heading kept)."""
         return T_base @ make_T((-float(dist), 0.0, 0.0))
 
     def retreat_base(self, dist: float) -> dict:
@@ -401,8 +401,10 @@ class PickPlaceTask:
 
     def retreat_dist(self, v: 'GraspVariant', T_lifted: np.ndarray) -> float:
         """
-        grasp.retreat, or longer: until the TCP is outside the support's bounds box along the
-        horizontal approach by grasp.retreat_clearance (grasp.retreat_clear_of names the box).
+        Return the retreat distance: grasp.retreat, or longer.
+
+        Longer: until the TCP is outside the support's bounds box along the horizontal approach
+        by grasp.retreat_clearance (grasp.retreat_clear_of names the box).
         """
         g = self.tc['grasp']
         name = g.get('retreat_clear_of')
@@ -429,8 +431,9 @@ class PickPlaceTask:
 
     def lift_candidates(self, z_tcp: float, current: Optional[float]) -> List[float]:
         """
-        Preset lifts in order: current, clamp(z_tcp - z_offset) + each preset delta; clipped,
-        de-duplicated, without lifts where the robot (current joints) self-collides.
+        Return the preset lifts in order: current, clamp(z_tcp - z_offset) + each preset delta.
+
+        Clipped, de-duplicated, without lifts where the robot (current joints) self-collides.
         """
         lift = self.rc['arm']['lift']
         j = lift['joint']
@@ -484,9 +487,11 @@ class PickPlaceTask:
 
     def ik_configs(self, z_tcp: float, seed: Optional[Dict[str, float]] = None) -> List[tuple]:
         """
-        (group, IK seed, fixed joints) to try in order. seeded: each group, lift seeded from
-        z_tcp; preset: the first group at each lift candidate (lift fixed in the state), then
-        the groups with the lift joint only when arm.lift.body_fallback is set.
+        Return the (group, IK seed, fixed joints) to try in order.
+
+        seeded: each group, lift seeded from z_tcp; preset: the first group at each lift
+        candidate (lift fixed in the state), then the groups with the lift joint only when
+        arm.lift.body_fallback is set.
         """
         lift = self.rc['arm'].get('lift', {})
         groups = [g['name'] for g in self.rc['arm']['groups']]
@@ -755,8 +760,10 @@ class PickPlaceTask:
     def motion_checks(self, v: GraspVariant, pb: Optional[tuple], T_obj: np.ndarray,
                       base: Optional[np.ndarray]) -> bool:
         """
-        Cheapest first: approach (and its duration), then post_grasp_ok (lift, retreat, carry),
-        each as the phase executes it; the first failing kind is counted in self.rejects.
+        Check the motions of a variant, cheapest first.
+
+        Approach (and its duration), then post_grasp_ok (lift, retreat, carry), each as the
+        phase executes it; the first failing kind is counted in self.rejects.
         """
         g, rj = self.tc['grasp'], self.rejects
         why = None
@@ -776,7 +783,7 @@ class PickPlaceTask:
         return why is None
 
     def virtual_object(self, v: GraspVariant, T_obj: np.ndarray, vid: str):
-        """The object as an attached cylinder in the TCP frame (for checks before the grasp)."""
+        """Return the object as an attached cylinder in the TCP frame (checks before the grasp)."""
         Tc = make_T(self.object_center(T_obj))
         aco = AttachedCollisionObject(link_name=self.tcp, touch_links=self.hand_links())
         s = self.tc['object']['shape']
@@ -793,8 +800,10 @@ class PickPlaceTask:
               min_fraction: Optional[float] = None, good_s: float = 1e9,
               tries: Optional[int] = None, early_stop: bool = True):
         """
-        Cartesian plan with the execution parameters, up to cartesian.tries times: the first
-        valid result not slower than good_s wins, else the fastest valid, else the longest.
+        Plan Cartesian with the execution parameters, up to cartesian.tries times.
+
+        The first valid result not slower than good_s wins, else the fastest valid, else the
+        longest.
         """
         c = self.rc['moveit']['cartesian']
         best = None
@@ -875,8 +884,10 @@ class PickPlaceTask:
     def post_grasp_ok(self, v: GraspVariant, pb: Optional[tuple], T_obj: np.ndarray,
                       base: Optional[np.ndarray]) -> Optional[str]:
         """
-        Lift (open and closed hand, hand-support as configured), retreat and the carry move,
-        object attached, padding off as at execution. Returns the failing kind or None.
+        Check lift, retreat and the carry move; return the failing kind or None.
+
+        Lift with open and closed hand (hand-support as configured), object attached, padding
+        off as at execution.
         """
         g = self.tc['grasp']
         hand = self.hand_links()
@@ -1067,8 +1078,9 @@ class PickPlaceTask:
     def reselect_from_here(self, T_obj: np.ndarray, T_robot: np.ndarray, out: dict,
                            diag: dict) -> 'GraspVariant':
         """
-        New variant from the measured state at this base, lift set, arm moved to its pregrasp;
-        the time counts against the pregrasp budget.
+        Select a new variant from the measured state at this base.
+
+        Lift set, arm moved to its pregrasp; the time counts against the pregrasp budget.
         """
         t0, sub = self.sn.now(), {}
         v = self.select_variant(T_obj, T_robot, seed=self.mc.joints())
@@ -1107,7 +1119,8 @@ class PickPlaceTask:
                       first: Optional[str] = None, good_s: float = 1e9,
                       hint: Optional[tuple] = None) -> None:
         """
-        Cartesian to the carry pose; in free space, a joint-space plan when it falls short.
+        Move Cartesian to the carry pose; in free space, a joint-space plan when it falls short.
+
         hint: (group, joint goal, fixed joints) found at variant selection, planned to first.
 
         first: a group tried first (Cartesian only), e.g. the arm without the slow lift joint.
@@ -1132,7 +1145,8 @@ class PickPlaceTask:
                     rec.update(joint_space=True, carry_hint=True)
                     self._execute(rec, res, 'retreat to carry', 'lift_error')
                     return
-            # A lower lift would push the held object into the support: try a raised carry pose instead.
+            # A lower lift would push the held object into the support:
+            # try a raised carry pose instead.
             for dz in [0.0] + list(self.tc.get('carry', {}).get('raise_alternatives', [])):
                 T = carry_T.copy()
                 T[2, 3] += float(dz)
@@ -1168,7 +1182,7 @@ class PickPlaceTask:
         self._execute(rec, res, what, ftype)
 
     # -- the pick ----------------------------------------------------------------
-    # refactor-exempt: phase machine on shared episode state; per-phase methods are a follow-up
+    # refactor-exempt: phase machine on shared episode state; per-phase methods: a follow-up
     def run_pick(self, poses: dict) -> dict:
         """Run pregrasp..hold; returns a record, raising nothing (failures are recorded)."""
         out = {'phases': {}, 'variant': None, 'failure_type': None, 'note': ''}
@@ -1191,7 +1205,8 @@ class PickPlaceTask:
         if self.tc.get('validity_check', False):
             # validity_group '' checks the whole robot (the idle arm included).
             vm = ValidityMonitor(self.sn, self.mc,
-                                 self.tc.get('validity_group', self.rc['arm']['groups'][0]['name']),
+                                 self.tc.get('validity_group',
+                                             self.rc['arm']['groups'][0]['name']),
                                  [o['name'] for o in self.tc.get('obstacles', [])],
                                  base_fn=lambda: self.plan_base(self.robot_pose()),
                                  padding=float(self.rc['arm'].get('link_padding', 0.0)),
@@ -1264,7 +1279,8 @@ class PickPlaceTask:
                             why = 'forced by grasp.test_force_approach_fail (test only)'
                         if why is None:
                             break
-                        diag = dict(reason=why, attempt=k, diag=self.approach_diag(v, res))
+                        diag = {'reason': why, 'attempt': k,
+                                'diag': self.approach_diag(v, res)}
                         rec.setdefault('approach_reselect', []).append(diag)
                         if k == n_re:
                             break
@@ -1425,7 +1441,7 @@ class PickPlaceTask:
         return out
 
     def plan_drive(self, T_obj: np.ndarray) -> dict:
-        """Base goal, variant at the goal and the pre-reach targets (no motion)."""
+        """Plan the base goal, variant at the goal and the pre-reach targets (no motion)."""
         t0 = self.sn.now()
         goal, v0, idx, tried = self.search_base(
             T_obj, self.tc['base_approach'], 'object_in_base',
@@ -1470,7 +1486,7 @@ class PickPlaceTask:
         return plan
 
     def swing_clear(self, target: Dict[str, float], steps: int = 12) -> bool:
-        """True when the straight joint path from the measured state to target is valid."""
+        """Return True when the straight joint path from the measured state to target is valid."""
         cur = self.mc.joints()
         for k in range(1, steps + 1):
             a = k / float(steps)
@@ -1577,7 +1593,8 @@ class PickPlaceTask:
 
     def head_free(self, pan: float, tilt: float) -> bool:
         """No contact of a head link with the robot at this head pose (cached on a grid)."""
-        # The head rides on the lift, the body below it does not: the result depends on the lift too.
+        # The head rides on the lift, the body below it does not:
+        # the result depends on the lift too.
         lj = self.rc['arm'].get('lift', {}).get('joint')
         key = (round(pan, 2), round(tilt, 2), round(self.mc.joints([lj])[lj], 2) if lj else 0.0)
         if key not in self._head_free:
@@ -1588,7 +1605,11 @@ class PickPlaceTask:
         return self._head_free[key]
 
     def head_free_near(self, tgt: list) -> list:
-        """Nearest contact-free head pose: less tilt or less pan, plus head_aim.margin_steps of margin."""
+        """
+        Return the nearest contact-free head pose.
+
+        Less tilt or less pan, plus head_aim.margin_steps of margin.
+        """
         step = float(self.tc.get('head_aim', {}).get('free_step', 0.05))
         if self.head_free(*tgt) or not self.tc.get('head_aim', {}).get('avoid_contact', True):
             return tgt
@@ -1610,7 +1631,7 @@ class PickPlaceTask:
             self.io.send('head', tgt)
 
     def object_point(self) -> Optional[np.ndarray]:
-        """Current object centre in world (gaze target while picking)."""
+        """Return the current object centre in world (gaze target while picking)."""
         T = self.sim.get_pose(self.obj)
         return None if T is None else self.object_center(T)
 

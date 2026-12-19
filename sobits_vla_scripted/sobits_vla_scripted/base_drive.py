@@ -219,8 +219,10 @@ class BaseDriver:
 
     def start_idle_heartbeat(self, rate_hz: float = 10.0) -> None:
         """
-        Zero twist at rate_hz while no move runs (recording: a continuous command stream as
-        teleop gives it; the converter interpolates cmd_vel between messages).
+        Publish zero twist at rate_hz while no move runs.
+
+        Recording: a continuous command stream as teleop gives it; the converter interpolates
+        cmd_vel between messages.
         """
         if self._heartbeat is None:
             self._heartbeat = self.sn.node.create_timer(
@@ -300,7 +302,7 @@ class BaseDriver:
 
     def _drive_loop(self, goal, c, t0, gyaw, ok, dt, vmax, wmax, acc, wacc, tol_xy, tol_yaw,
                     radius, cmd, held, peak, trace, cycle, stage, stages) -> Dict[str, float]:
-        """The closed loop of drive_to (split out so the idle heartbeat can pause around it)."""
+        """Run the closed loop of drive_to (split out: the idle heartbeat pauses around it)."""
         while self.sn.now() - t0 < float(c['timeout']):
             T = self.pose_fn()
             yaw = yaw_of(T)
@@ -583,7 +585,7 @@ class DiffDriveDriver(BaseDriver):
 
 
 def make_driver(sn, pose_fn: Callable[[], np.ndarray], cfg: dict, moveit) -> BaseDriver:
-    """BaseDriver for base.kind: holonomic (default, swerve) or diff_drive."""
+    """Return the BaseDriver for base.kind: holonomic (default, swerve) or diff_drive."""
     kind = cfg.get('kind', 'holonomic')
     if kind == 'diff_drive':
         return DiffDriveDriver(sn, pose_fn, cfg, moveit)
