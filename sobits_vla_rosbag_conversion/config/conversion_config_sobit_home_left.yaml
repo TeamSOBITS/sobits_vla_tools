@@ -1,13 +1,15 @@
 /**:
   ros__parameters:
-    # Empty = defaults to sobits_vla_rosbag_collection/rosbags/, which now also
-    # holds the pnp_real_tea_trash_2 bind-mount, so point at it explicitly.
-    rosbag_directory: "/home/rg-station-04-keith/colcon_ws/src/sobits_vla_tools/sobits_vla_rosbag_collection/rosbags/pnp_real_tea_trash_2"
-
-    # The 111-episode meta. Set explicitly because rosbag_directory is searched
-    # recursively and the 11 session subdirs still hold their own metas, which
-    # would add their episodes on top.
-    recorded_bags_meta_file: "/home/rg-station-04-keith/colcon_ws/src/sobits_vla_tools/sobits_vla_rosbag_collection/rosbags/pnp_real_tea_trash_2/recorded_bags_meta.yaml"
+    # Given per machine (no paths in git): launch argument
+    #   rosbag_directory:=<rosbags>/pnp_real_tea_trash_2
+    # (<rosbags> = sobits_vla_rosbag_collection/rosbags, where the set is bind-mounted).
+    # The launch then reads only <dir>/recorded_bags_meta.yaml (the 111-episode meta), not
+    # the 11 session subdirs' own metas, which would add their episodes on top; another
+    # meta: recorded_bags_meta_file:=... The default rosbags/ root holds other sets too, so
+    # nothing given = refused (bag_source_required).
+    rosbag_directory: ""
+    recorded_bags_meta_file: ""
+    bag_source_required: true
 
     # HuggingFace repo ID for the output dataset.
     dataset_name: "team-sobits/sobit_home_left_real-pnp_tea_trash_2-abs"

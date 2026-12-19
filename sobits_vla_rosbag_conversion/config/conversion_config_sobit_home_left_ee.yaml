@@ -1,14 +1,16 @@
 /**:
   ros__parameters:
-    # Empty = defaults to sobits_vla_rosbag_collection/rosbags/, which also holds
-    # other bind-mounted sets, so point at the one to convert explicitly.
-    # pnp_sim_pear_bowl = KEITH-SSD sobit-x/sobit_home/pnp_sim_pear_bowl bound
-    # into rosbags/ (200 sim episodes over 5 sessions, 2026-08-13).
-    rosbag_directory: "/home/rg-station-04-keith/colcon_ws/src/sobits_vla_tools/sobits_vla_rosbag_collection/rosbags/pnp_sim_pear_bowl"
-
-    # The merged 200-episode meta (5 bag_dirs). Set explicitly because
-    # rosbag_directory is searched recursively for metas.
-    recorded_bags_meta_file: "/home/rg-station-04-keith/colcon_ws/src/sobits_vla_tools/sobits_vla_rosbag_collection/rosbags/pnp_sim_pear_bowl/recorded_bags_meta.yaml"
+    # Given per machine (no paths in git): launch argument
+    #   rosbag_directory:=<rosbags>/pnp_sim_pear_bowl
+    # (<rosbags> = sobits_vla_rosbag_collection/rosbags; pnp_sim_pear_bowl = KEITH-SSD
+    # sobit-x/sobit_home/pnp_sim_pear_bowl bound there, 200 sim episodes over 5 sessions,
+    # 2026-08-13). The launch then reads only <dir>/recorded_bags_meta.yaml (the merged
+    # 200-episode meta of the 5 bag_dirs), not the session metas below it; another meta:
+    # recorded_bags_meta_file:=... The default rosbags/ root holds other sets too, so
+    # nothing given = refused (bag_source_required).
+    rosbag_directory: ""
+    recorded_bags_meta_file: ""
+    bag_source_required: true
 
     # HuggingFace repo ID for the output dataset.
     dataset_name: "team-sobits/sobit_home_left_sim-pnp_pear_bowl-ee-abs-200ep"

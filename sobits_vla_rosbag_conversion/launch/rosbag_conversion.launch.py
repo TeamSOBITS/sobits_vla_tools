@@ -76,6 +76,19 @@ def generate_launch_description_impl(context, *args, **kwargs):
     rosbag_directory_from_cli = bool(rosbag_directory)
     meta_file_from_cli = bool(recorded_bags_meta_file)
 
+    # A config with bag_source_required: true has no default: the default rosbags/ root
+    # would mix in every other recorded set under it.
+    if config_declares(config_file, 'bag_source_required') and not (
+        rosbag_directory_from_cli or meta_file_from_cli
+        or config_declares(config_file, 'rosbag_directory')
+        or config_declares(config_file, 'recorded_bags_meta_file')
+    ):
+        raise RuntimeError(
+            f'{os.path.basename(config_file)} needs its recordings: pass '
+            'rosbag_directory:=<dir> (its recorded_bags_meta.yaml is read) or '
+            'recorded_bags_meta_file:=<meta yaml>'
+        )
+
     # Default: src-tree sobits_vla_rosbag_collection/rosbags/. --symlink-install resolves
     # realpath into the source tree; copy installs don't, so also walk up looking for src/.
     if not rosbag_directory:
@@ -183,7 +196,10 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'rosbag_directory',
                 default_value='',
-                description='Path to the rosbags directory.',
+                description=(
+                    'Path to the rosbags directory (required by configs with '
+                    'bag_source_required).'
+                ),
             ),
             DeclareLaunchArgument(
                 'recorded_bags_meta_file',

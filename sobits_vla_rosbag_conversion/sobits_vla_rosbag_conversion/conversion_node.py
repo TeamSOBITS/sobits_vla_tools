@@ -84,6 +84,9 @@ def _default_output_root() -> Path:
 _SCHEMA = {
     'rosbag_directory': P(''),
     'recorded_bags_meta_file': P(''),
+    # True: one of the two above must be given (no default rosbags/ root), e.g. a config
+    # for one recorded set whose location differs per machine.
+    'bag_source_required': P(False),
     'dataset_name': P('MyDataset'),
     'output_directory': P(''),
     'fps': P(10),
@@ -178,6 +181,18 @@ class RosbagConversionNode(Node):
         return TqdmLogger(self.get_logger())
 
     @staticmethod
+    def _check_bag_source(params) -> None:
+        """Refuse an empty bag source when the config says it must be given."""
+        if params.bag_source_required and not (
+                params.rosbag_directory or params.recorded_bags_meta_file):
+            raise ValueError(
+                'this config needs its recordings: set rosbag_directory (and '
+                'recorded_bags_meta_file if the directory holds several metas), as launch '
+                'arguments rosbag_directory:=... recorded_bags_meta_file:=... or as '
+                '-p rosbag_directory:=...'
+            )
+
+    @staticmethod
     def _check_deprecated_params(params) -> None:
         """Reject renamed/removed exclude.ee_poses, ee_actions.{enabled,frame}, relative."""
         if params.exclude.ee_poses:
@@ -222,6 +237,7 @@ class RosbagConversionNode(Node):
         declare_from_schema(self, _SCHEMA)
         params = read_schema(self, _SCHEMA)
         self._check_deprecated_params(params)
+        self._check_bag_source(params)
 
         self.rosbag_directory = params.rosbag_directory
         self.recorded_bags_meta_file = params.recorded_bags_meta_file
