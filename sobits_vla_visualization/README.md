@@ -25,7 +25,7 @@ Inference visualizer for the deploy stage: shows what the policy *predicted* nex
     from the predicted TCP pose. EE-space chunks on servo arms have no ghost (that would need IK).
     Its meshes are the URDF's STL visuals and primitives, decimated to a fixed triangle budget;
     other mesh formats (DAE covers on SOBIT HOME) are left out;
-  - collision geometry is hidden.
+  - collision geometry is not sent (it has no material and would cover the visual colours).
 - **Camera panels**: the model's input cameras, taken from the chunk feed (compressed, raw and
   depth images), plus any `extra_cameras` (e.g. a third-person view).
 - **Plot tabs**:

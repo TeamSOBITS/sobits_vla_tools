@@ -97,8 +97,7 @@ def blueprint(fixed_frame: str, cameras: Sequence[str], sides: Sequence[str],
                                 look_target=np.asarray(look_at))
     scene = rrb.Spatial3DView(
         name='scene', origin='/',
-        contents=['/robot/**', '- /robot/**/collision_geometries/**', '/ghost/**', '/tf/**',
-                  '/tf_static/**', '/ee/**'],
+        contents=['/robot/**', '/ghost/**', '/tf/**', '/tf_static/**', '/ee/**'],
         spatial_information=rrb.SpatialInformation(target_frame=fixed_frame),
         eye_controls=eye)
     cams = [rrb.Spatial2DView(name=c, origin=f'/cams/{c}') for c in cameras]
@@ -163,9 +162,11 @@ class Recorder:
 
 
 def log_urdf(recorder: Recorder, urdf_path: str) -> None:
-    """Geometry bound to the URDF link frames; poses come from TF."""
+    """Visual geometry bound to the URDF link frames; poses come from TF."""
     tree = rr.urdf.UrdfTree.from_file_path(urdf_path, entity_path_prefix='/robot')
-    rr.send_chunks(tree.stream(include_joint_transforms=False), recording=recorder.rec)
+    # Collision meshes have no material: drawn white over the visuals, they hide the colours.
+    rr.send_chunks([c for c in tree.stream(include_joint_transforms=False)
+                    if '/collision_geometries' not in str(c.entity_path)], recording=recorder.rec)
 
 
 def log_ghost_meshes(recorder: Recorder, meshes: Dict[str, Tuple[np.ndarray, np.ndarray]],
