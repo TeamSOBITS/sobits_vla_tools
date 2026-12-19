@@ -25,6 +25,8 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+# refactor-exempt: file over 600 lines, phase machine and its checks; split is a follow-up
+
 """
 Scripted pick (and later place) phase machine driven by a YAML task spec.
 
@@ -661,6 +663,7 @@ class PickPlaceTask:
                 * abs(v.azimuth_deg - a0.get('azimuth_deg', 0)) / 10
                 + float(w.get('roll_change', 0.0)) * (v.roll != rolls[0]))
 
+    # refactor-exempt: one IK search over groups and candidates, rejects counted inline
     def select_variant(self, T_obj: np.ndarray, T_robot: np.ndarray,
                        base: Optional[np.ndarray] = None,
                        seed: Optional[Dict[str, float]] = None,
@@ -868,6 +871,7 @@ class PickPlaceTask:
         return self._cart(group, [target], start, good_s=good_s,
                           tries=c.get('search_tries') if search else None)
 
+    # refactor-exempt: ordered lift/retreat/carry checks in one collision-allow scope
     def post_grasp_ok(self, v: GraspVariant, pb: Optional[tuple], T_obj: np.ndarray,
                       base: Optional[np.ndarray]) -> Optional[str]:
         """
@@ -1164,6 +1168,7 @@ class PickPlaceTask:
         self._execute(rec, res, what, ftype)
 
     # -- the pick ----------------------------------------------------------------
+    # refactor-exempt: phase machine on shared episode state; per-phase methods are a follow-up
     def run_pick(self, poses: dict) -> dict:
         """Run pregrasp..hold; returns a record, raising nothing (failures are recorded)."""
         out = {'phases': {}, 'variant': None, 'failure_type': None, 'note': ''}

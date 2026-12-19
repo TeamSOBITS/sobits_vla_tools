@@ -147,6 +147,7 @@ class EEPickRunner:
         for s, T in self.rest.items():
             self.rig.move_tcp(s, T, float(self.task.get('rest_duration', 2.0)), 0.02, 0.1)
 
+    # refactor-exempt: one episode in order: reset, frames, play, score
     def episode(self, k: int) -> dict:
         """Run and score one episode; returns its record."""
         rec = {'episode': k, 'robot': self.args.robot,
