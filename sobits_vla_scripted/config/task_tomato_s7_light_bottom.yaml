@@ -8,3 +8,12 @@ budgets:
   # The base-goal search takes ~14 s on a cell's first visit (cached after): 40 s cut one
   # Isaac gate episode at 40.6 s.
   drive: 60.0
+
+# The planning scene had no floor: bottom-board pregrasps sit 0.16 m up and an unfold path could
+# dip the hand into the floor (Isaac physics then went invalid, about 1 in 20 episodes).
+extra_obstacles:
+  - name: floor
+    geometry:
+      type: world_boxes
+      boxes:
+        - [[-6.0, -6.0, -0.10], [6.0, 6.0, -0.01]]   # top 1 cm below the wheel contact

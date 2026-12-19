@@ -25,6 +25,8 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+# refactor-exempt: file over 600 lines, runner setup, reset and episode loop; split is a follow-up
+
 """
 run_pick: N scripted pick episodes (stage S1: fixed poses, no base motion, no place).
 
@@ -46,8 +48,8 @@ import sys
 import threading
 import time
 import traceback
-import zlib
 from typing import Optional
+import zlib
 
 from ament_index_python.packages import get_package_share_directory
 import numpy as np
@@ -207,7 +209,7 @@ def posture_errors(mc, robot_cfg: dict, targets: dict) -> dict:
 
 def recording_config(robot_cfg: dict, task_cfg: dict) -> dict:
     """
-    Recording block: the robot config's recording, then the task's.
+    Return the recording block: the robot config's recording, then the task's.
 
     Defaults: collection node <ns>/vla_rosbag_collection; mirrored controllers = the
     controllers of the head, the arm groups and the hand (names from their action paths).
@@ -242,6 +244,9 @@ class Runner:
     def __init__(self, args) -> None:
         self.args = args
         self.rc, self.tc = load_yaml(args.robot_config), load_yaml(args.task_config)
+        # extra_obstacles: appended by an overlay (a list in an overlay replaces the base list).
+        self.tc['obstacles'] = list(self.tc.get('obstacles', [])) + list(
+            self.tc.pop('extra_obstacles', []))
         self.base_obstacles = list(self.tc.get('obstacles', []))
         stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
         os.makedirs(os.path.join(args.out_dir, 'logs'), exist_ok=True)
@@ -650,6 +655,7 @@ class Runner:
             self.sn.sleep(1.0)
         return True
 
+    # refactor-exempt: one episode in order: reset, scene, phases, score, record
     def episode(self, ep: int) -> dict:
         seed = self.args.seed + ep
         np.random.seed(seed)
@@ -889,11 +895,12 @@ class Runner:
         return first, saved, sorted(attempted)
 
     def _move_orphans(self) -> list:
-        """Bag dirs the collection node never listed as saved (crash mid-recording) -> orphaned/."""
+        """Move bag dirs the collection node never listed as saved (crashes) to orphaned/."""
         meta = os.path.join(self.bag_root, 'recorded_bags_meta.yaml')
         listed = set()
         if os.path.exists(meta):
-            for t in ((load_yaml(meta) or {}).get('recorded_bags') or {}).get('tasks', {}).values():
+            tasks = ((load_yaml(meta) or {}).get('recorded_bags') or {}).get('tasks', {})
+            for t in tasks.values():
                 listed.update(t.get('episodes_list') or [])
         moved = []
         for d in glob.glob(os.path.join(self.bag_root, '*', 'episode_*')):
@@ -915,6 +922,7 @@ class Runner:
                                 'discard_reason': 'stuck (watchdog)'}) + '\n')
         os._exit(3)
 
+    # refactor-exempt: episode loop with its stop codes (physics, collection node, disk, errors)
     def run(self) -> int:
         if not self.setup():
             return 1
@@ -947,7 +955,7 @@ class Runner:
                     'chassis transform is not finite: physics invalid, stopping (6)')
                 return 6
             if self.chassis:
-                # Finite but flung: off the floor or far from the arena (seen after a stalled push).
+                # Finite but flung: off the floor or far from the arena (after a stalled push).
                 T = self.chassis.pose()
                 far = float(np.linalg.norm(T[:2, 3] - self.robot_T(0.0)[:2, 3]))
                 if abs(float(T[2, 3])) > 0.2 or far > 20.0:
