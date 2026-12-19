@@ -80,7 +80,7 @@ Verified args (`ros2 launch sobits_vla_rosbag_collection rosbag_collection.launc
 ## How to test
 
 ```
-cd /home/rg-station-04-keith/colcon_ws
+cd ~/colcon_ws
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
 colcon build --packages-select sobits_vla_rosbag_collection --allow-overriding sobits_vla_rosbag_collection
 colcon test --packages-select sobits_vla_rosbag_collection --test-result-base build/sobits_vla_rosbag_collection

@@ -74,8 +74,14 @@ as an in-place bar. For live bars run the node directly in a terminal:
 P=$(ros2 pkg prefix sobits_vla_rosbag_conversion)
 pixi run -e gpu python $P/lib/sobits_vla_rosbag_conversion/ros2bag_to_lerobotdataset \
   --ros-args --params-file $P/share/sobits_vla_rosbag_conversion/config/conversion_config_sobit_home_left_ee.yaml \
+  -p rosbag_directory:=$BAGS -p recorded_bags_meta_file:=$BAGS/recorded_bags_meta.yaml \
   -p overwrite:=true
 ```
+
+`$BAGS` = the recorded set (here `sobits_vla_rosbag_collection/rosbags/pnp_sim_pear_bowl`).
+Configs with `bag_source_required: true` carry no path: the launch needs
+`rosbag_directory:=` (it then reads that directory's `recorded_bags_meta.yaml`) or
+`recorded_bags_meta_file:=`, and the node refuses an empty source.
 
 Verified args (`--show-args`): `robot`, `config_file`, `rosbag_directory`,
 `recorded_bags_meta_file`, `dataset_name`, `vcodec`, `overwrite`,
@@ -86,7 +92,7 @@ dependencies used when writing dataset stats).
 ## How to test
 
 ```
-cd /home/rg-station-04-keith/colcon_ws
+cd ~/colcon_ws
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
 colcon test --packages-select sobits_vla_rosbag_conversion --test-result-base build/sobits_vla_rosbag_conversion
 colcon test-result --test-result-base build/sobits_vla_rosbag_conversion

@@ -98,7 +98,7 @@ In practice these are brought up by `rosbag_collection.launch.py` /
 
 ```
 # Inside the jazzy_sobit_home_2_moveit_ws container:
-cd /home/rg-station-04-keith/colcon_ws
+cd ~/colcon_ws
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
 colcon test --packages-select sobits_vla_common --test-result-base build/sobits_vla_common
 colcon test-result --test-result-base build/sobits_vla_common

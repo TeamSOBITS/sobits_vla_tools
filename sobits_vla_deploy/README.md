@@ -282,7 +282,7 @@ relative models until the prefix is re-anchored.
 ## How to test
 
 ```
-cd /home/rg-station-04-keith/colcon_ws
+cd ~/colcon_ws
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
 colcon test --packages-select sobits_vla_deploy --test-result-base build/sobits_vla_deploy
 colcon test-result --test-result-base build/sobits_vla_deploy
