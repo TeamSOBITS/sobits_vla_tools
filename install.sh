@@ -37,6 +37,10 @@ cd ../
 src_packages=(
     "sobits_interfaces"
     "sobits_robot_descriptor"
+    # world reset / scripted collection and the servo EE backend; they clone the hand packages
+    # and the MuJoCo fork.
+    "sobits_sim_worlds"
+    "sobits_teleop"
 )
 
 for ((i = 0; i < ${#src_packages[@]}; i++)); do
