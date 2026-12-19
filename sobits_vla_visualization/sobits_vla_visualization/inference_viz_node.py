@@ -50,6 +50,7 @@ from rclpy.time import Time
 import rerun as rr
 from sensor_msgs.msg import CompressedImage, Image, JointState
 from sobits_interfaces.msg import VlaStatus
+from sobits_vla_visualization import ghost_mesh
 from sobits_vla_visualization import rerun_scene as rs
 from sobits_vla_visualization.chunk_track import Chunk, ee_pose_from, is_grip_key, quat_to_matrix
 from sobits_vla_visualization.kinematics import Kinematics
@@ -106,6 +107,7 @@ class InferenceViz(Node):
         self._rec = rs.Recorder(url, save_dir)
 
         self._urdf_path = ''
+        self._ghost_meshes: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
         self._kin: Optional[Kinematics] = None
         self._limits: Dict[str, Tuple[float, float]] = {}
         self._static_tf: Dict[str, tuple] = {}
@@ -168,9 +170,8 @@ class InferenceViz(Node):
 
     def _log_models(self) -> None:
         rs.log_urdf(self._rec, self._urdf_path)
-        if self._kin is not None:
-            rs.bind_frames(self._rec, {'/ghost/links': self._kin.root,
-                                       '/ghost/joints': self._kin.root})
+        if self._ghost_meshes:
+            rs.log_ghost_meshes(self._rec, self._ghost_meshes)
 
     def _bind_ee_frames(self) -> None:
         if self._chunk is None:
@@ -178,7 +179,7 @@ class InferenceViz(Node):
         frames = {}
         for side in self._chunk.all_sides():
             ref = self._frames(side)[1]
-            for leaf in ('path', 'rows', 'previous', 'axes'):
+            for leaf in ('path', 'rows', 'switch', 'previous', 'axes', 'done', 'due', 'error'):
                 frames[f'/ee/{side}/chunk/{leaf}'] = ref
             frames[f'/ee/{side}/belief'] = ref
             for kind in ('meas', 'cmd'):
@@ -206,7 +207,7 @@ class InferenceViz(Node):
             rs.log_text(self._rec, f'stop outcome={msg.outcome} steps={msg.steps}', 'WARN')
             # The reset moves the robot home; a stale chunk there would read as a tracking miss.
             rs.clear(self._rec, '/ee')
-            rs.clear(self._rec, '/ghost')
+            rs.clear(self._rec, '/ghost/tf')
             self._chunk_live = False
             for store in (self._prev, self._meas, self._cmd):
                 store.clear()
@@ -222,7 +223,18 @@ class InferenceViz(Node):
             self.get_logger().warn(f'URDF not parsed for FK: {ex}')
             self._kin = None
         self._limits = rs.joint_limits(self._urdf_path)
+        self._ghost_meshes = self._load_ghost(self._urdf_path)
         self._log_models()
+
+    def _load_ghost(self, urdf_path: str) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
+        if self._ghost == 'off':
+            return {}
+        with open(urdf_path) as f:
+            meshes, skipped = ghost_mesh.link_meshes(f.read())
+        if skipped:
+            self.get_logger().info(f'ghost: {len(skipped)} non-STL meshes left out')
+        return {link: ghost_mesh.flat_normals(v, f)
+                for link, (v, f) in ghost_mesh.simplify_all(meshes).items()}
 
     def _on_tf(self, msg: TFMessage, static: bool) -> None:
         for tf in msg.transforms:
@@ -293,9 +305,13 @@ class InferenceViz(Node):
             for name, topic in chunk.cameras.items():
                 self._subscribe_camera(name, topic)
             self._subscribe_joints(chunk.joint_states_topic or f'/{self._robot}/joint_states')
-            self._look_at = self._tcp_centre(chunk)
             self._bind_ee_frames()
             self._rec.blueprint(self._blueprint())
+        if self._look_at is None:  # TF may lag the first chunk: retry until the TCPs resolve
+            self._look_at = self._tcp_centre(chunk)
+            if self._look_at is not None:
+                self.get_logger().info(f'3D view aimed at {self._look_at} ({self._fixed})')
+                self._rec.blueprint(self._blueprint())
         self._chunk_live = True
         old_pred, self._pred = self._pred, {}
         for side in chunk.all_sides():
@@ -352,8 +368,7 @@ class InferenceViz(Node):
         tcp, ref = self._frames(side)
         if m is None:
             return
-        rs.log_point(self._rec, f'/ee/{side}/belief', m[:3, 3], rs.COLORS['belief'], 0.012,
-                     'model state')
+        rs.log_point(self._rec, f'/ee/{side}/belief', m[:3, 3], rs.COLORS['belief'], rs.UI(6.0))
         real = self._lookup(ref, tcp, chunk.stamp_ns) if tcp else None
         if real is not None:
             self._style(f'/plots/state/{side}', rs.shade(side, 'state'), f'{side}: state - TF')
@@ -371,15 +386,9 @@ class InferenceViz(Node):
             return  # e.g. an EE model on servoed arms: no IK here, the ghost would only copy TF
         merged = {**self._joints, **values}
         free = {**self._floating_measured(), **floating}
-        origin = {j.child: k.pose(j.child, merged, free)[:3, 3] for j in k.joints.values()}
-        origin[k.root] = np.zeros(3)
-        # Floating joints jump from the base to a free hand: a line there would mislead.
-        segments = [(origin[j.parent], origin[j.child]) for j in k.joints.values()
-                    if j.type != 'floating' and j.parent in origin
-                    and np.linalg.norm(origin[j.child] - origin[j.parent]) > 1e-4]
-        dots = np.array([origin[j.child] for j in k.joints.values()
-                         if j.type not in ('fixed', 'floating')] or [origin[k.root]])
-        rs.log_ghost(self._rec, segments, dots)
+        links = [k.root] + [j.child for j in k.joints.values()]
+        rs.log_ghost_pose(self._rec, k.root, {link: k.pose(link, merged, free) for link in links
+                                              if link in self._ghost_meshes})
 
     def _ghost_floating(self, values: Dict[str, float]) -> Dict[str, Pose]:
         """Floating joint pose that puts a free hand's TCP on its predicted pose."""
@@ -462,6 +471,9 @@ class InferenceViz(Node):
                          rs.COLORS['meas'])
             rs.log_trail(self._rec, f'/ee/{side}/cmd', [q for _, q in self._cmd.get(side, [])],
                          rs.COLORS['sent'])
+            pred = self._pred.get(side)
+            if pred is not None and i is not None and i < len(pred[0]):
+                rs.log_progress(self._rec, side, pred[0], i, p_ref)
             self._log_tracking(side, i, p_ref)
 
     def _log_tracking(self, side: str, i: Optional[int], p_ref: np.ndarray) -> None:

@@ -8,17 +8,24 @@ Inference visualizer for the deploy stage: shows what the policy *predicted* nex
 - **3D scene** (view frame = `fixed_frame`, default `base_footprint`; the eye starts aimed at the
   TCPs):
   - robot model from `robot_description`, posed by live TF;
-  - **latest predicted chunk** per EE: a path plus one point per row, coloured by the predicted
-    gripper (red = closed end of the joint range, green = open end); TCP axes at the first,
-    middle and last rows;
-  - the previous chunks as faint lines;
+  - **latest predicted chunk** per EE: a path shaded light (first row) to dark (last row), one dot
+    per row coloured by the predicted gripper (red = closed end of the joint range, green = open
+    end), a labelled marker where the gripper is predicted to open or close, and TCP axes at the
+    first and last rows;
+  - **progress** through that chunk: rows already due greyed out, the row due now (big orange
+    dot), and a red line from it to the measured TCP (the tracking error, in 3D);
+  - the previous chunks as pale lines (older = paler);
   - the **sent** TCP trail (blue): what the robot was actually asked for after the deploy
     clamp / ramp;
   - the **measured** TCP trail (magenta), from TF;
-  - **model state** (cyan point): the TCP the policy was told it had when the chunk was inferred;
-  - **ghost** (cyan skeleton): the robot posed by the chunk's last row (`ghost:=end`) or the row due
-    now (`ghost:=due`), by forward kinematics on the URDF. Floating hands are solved from the
-    predicted TCP pose. EE-space chunks on servo arms have no ghost (that would need IK).
+  - trails fade with age; lines and dots keep their on-screen width at any zoom;
+  - **model state** (cyan dot): the TCP the policy was told it had when the chunk was inferred;
+  - **ghost** (see-through blue robot): the robot posed by the chunk's last row (`ghost:=end`) or
+    the row due now (`ghost:=due`), by forward kinematics on the URDF. Floating hands are solved
+    from the predicted TCP pose. EE-space chunks on servo arms have no ghost (that would need IK).
+    Its meshes are the URDF's STL visuals and primitives, decimated to a fixed triangle budget;
+    other mesh formats (DAE covers on SOBIT HOME) are left out;
+  - collision geometry is hidden.
 - **Camera panels**: the model's input cameras, taken from the chunk feed (compressed, raw and
   depth images), plus any `extra_cameras` (e.g. a third-person view).
 - **Plot tabs**:
@@ -51,6 +58,7 @@ plots, the web viewer and file recording; this package only maps ROS and deploy 
 `inference_viz` (`inference_viz_node.py`, node `sobits_vla_inference_viz`):
 - `chunk_track.py`: pure chunk parsing and timing, no ROS or Rerun.
 - `kinematics.py`: URDF forward kinematics (revolute, prismatic, mimic, floating joints).
+- `ghost_mesh.py`: URDF visual meshes (STL, primitives) as arrays, decimated, for the ghost.
 - `rerun_scene.py`: layout and logging.
 
 ## Parameters
@@ -119,5 +127,6 @@ pixi run -e gpu python -m pytest sobits_vla_visualization/test/ -q --ignore-glob
 ```
 
 `test_chunk_track.py` covers chunk parsing, row timing, rotation helpers and gripper colouring;
-`test_kinematics.py` covers FK chains, revolute / prismatic / mimic / floating joints.
+`test_kinematics.py` covers FK chains, revolute / prismatic / mimic / floating joints;
+`test_ghost_mesh.py` covers STL reading, primitives, visual origins and decimation.
 The lint gate runs through `colcon test --packages-select sobits_vla_visualization`.
