@@ -75,6 +75,7 @@ from sobits_vla_deploy.dream_pose import (  # noqa: E402
 from sobits_vla_deploy.ee_control import resolve_ee_control  # noqa: E402
 from sobits_vla_deploy.episode_logger import EpisodeLogger  # noqa: E402
 from sobits_vla_deploy.fake_policy import fake_bundle  # noqa: E402
+from sobits_vla_deploy.grip_remap import build_remaps, GripRemap  # noqa: E402
 from sobits_vla_deploy.inference_engine import InferenceEngine  # noqa: E402
 from sobits_vla_deploy.model_checks import check_action_space_matches_model  # noqa: E402
 from sobits_vla_deploy.obs_builder import ObsBuilder  # noqa: E402
@@ -342,12 +343,15 @@ class JointGroupConfig:
         joints_ros: List[str],
         features: List[str],
         max_joint_delta: float = 0.0,
+        remap: Optional[GripRemap] = None,
     ):
         self.name = name
         self.command_topic = command_topic
         self.joints_ros = joints_ros
         self.features = features
         self.max_joint_delta = max_joint_delta
+        # Set: one model gripper feature drives all joints_ros (another hand's model).
+        self.remap = remap
 
 
 class LeRobotDeployNode(Node):
@@ -1163,11 +1167,21 @@ class LeRobotDeployNode(Node):
         self._joint_groups = []
         self._joint_features = []
         self._joint_feature_to_ros = {}
+        remaps = self._grip_remaps(desc_id, desc_args)
+        self._remaps = list(remaps.values())
         self._ee_poses = desc.ee_poses or []
         self._configure_ee_control(desc, active_groups_list)
 
         for group in desc.groups:
-            if group.name in active_groups_list:
+            if group.name in active_groups_list and group.name in remaps:
+                r = remaps[group.name]
+                self._joint_groups.append(JointGroupConfig(
+                    name=group.name, command_topic=group.command_topic, joints_ros=r.joints,
+                    features=[r.feature], max_joint_delta=group.max_joint_delta, remap=r))
+                self._joint_features.append(r.feature)
+                self.get_logger().info('{}: model gripper {} -> {} joints (close..open states)'
+                                       .format(group.name, r.feature, len(r.joints)))
+            elif group.name in active_groups_list:
                 joints_ros = [j.ros_name for j in group.joints]
                 features = [j.feature for j in group.joints]
                 self._joint_groups.append(
@@ -1208,6 +1222,13 @@ class LeRobotDeployNode(Node):
             active_groups=active_groups_list,
             active_mobile_base=active_mobile_base,
         )
+        # A remapped hand stays absolute like its own group: the model's gripper feature instead.
+        for r in self._remaps:
+            grp = next(g for g in desc.groups if g.name == r.group)
+            own = {j.feature for j in grp.joints}
+            if own & set(self._relative_exclude_features):
+                self._relative_exclude_features = [
+                    f for f in self._relative_exclude_features if f not in own] + [r.feature]
 
         self._camera_names = []
         self._camera_topics = {}
@@ -1645,6 +1666,27 @@ class LeRobotDeployNode(Node):
         for feature, ros_joint in self._joint_feature_to_ros.items():
             if ros_joint in by_name:
                 self._obs_builder.update_joint_state(feature, float(by_name[ros_joint]))
+        for r in self._remaps:
+            v = r.from_joints(by_name)
+            if v is not None:
+                self._obs_builder.update_joint_state(r.feature, v)
+
+    def _grip_remaps(self, desc_id: str, desc_args: Dict[str, str]) -> Dict[str, GripRemap]:
+        """Read robot.grip_remap.*: the model's gripper features mapped onto this robot's hands."""
+        p = 'robot.grip_remap.'
+        self.declare_parameter(p + 'groups', [''])
+        self.declare_parameter(p + 'features', [''])
+        self.declare_parameter(p + 'model_close', [0.0])
+        self.declare_parameter(p + 'model_open', [0.0])
+        groups = self._str_list(p + 'groups')
+        if not groups:
+            return {}
+        from sobits_robot_descriptor import load
+        raw = load(desc_id, args=desc_args)
+        return build_remaps(groups, self._str_list(p + 'features'),
+                            list(self.get_parameter(p + 'model_close').value),
+                            list(self.get_parameter(p + 'model_open').value),
+                            {g: raw.group(g).states for g in groups})
 
     def _on_odom(self, msg: Odometry) -> None:
         if 'x.vel' in self._mobile_base_features:

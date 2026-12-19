@@ -44,6 +44,16 @@ Schema-driven (`_SCHEMA` in `deploy_node.py`; see
 `robot.*` (joints/topics/cameras) comes from the shared robot descriptor,
 not this schema — see `sobits_vla_common`.
 
+`robot.grip_remap.*` runs a model trained on one hand with another (e.g. the
+floating-YUBI shelf model on the floating EN02-OP rig,
+`deploy_config_en02_op_floating_shelf_smolvla_yubi_remap.yaml`): `groups`
+(this robot's hand groups), `features` (the model's gripper feature per group),
+`model_close` / `model_open` (that feature's close and open values). The model
+value is read as a fraction between them and the group's descriptor `close` /
+`open` states get the same fraction; the measured hand maps back (mean over
+the joints that differ between the states) for the state input. Relative-mode
+exclusion follows the group (`grip_remap.py`).
+
 ## Topics / services
 
 Owner-private naming: node name `sobits_vla_deploy`.

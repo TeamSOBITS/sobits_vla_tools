@@ -1,0 +1,36 @@
+# World reset for the floating EN02-OP rig (en02_op_floating) on the shelf -> trash task: can on a random bookshelf
+# board, TCPs at the floating-YUBI rest poses (0.3526, +-0.2, 1.0015, axes of base_footprint), fingers open (2-finger
+# mode). The roots are hand_<side>_cmc_link: TCP at (-0.0113, +-0.1157, 0) and yaw +-90 deg in them.
+/**:
+  ros__parameters:
+    world_reset:
+      task: "sobits_vla_common/tomato_can_shelf_trashbin"
+      settle_s: 1.0
+      joint_states_topic: "/en02_op_floating/joint_states"
+      reset_pose:
+        time_from_start: 2.5
+        wait: true
+        wait_s: 6.0
+        groups: ["root_left", "root_right", "hand_left", "hand_right"]
+        root_left:
+          pose_topic: "/en02_op_floating/hand_left/pose_target"
+          frame: "base_footprint"
+          root_frame: "hand_left_cmc_link"
+          pose: [0.2369, 0.1887, 1.0015, 0.0, 0.0, -1.5707963]
+        root_right:
+          pose_topic: "/en02_op_floating/hand_right/pose_target"
+          frame: "base_footprint"
+          root_frame: "hand_right_cmc_link"
+          pose: [0.2369, -0.1887, 1.0015, 0.0, 0.0, 1.5707963]
+        hand_left:
+          topic: "/en02_op_floating/hand_left_position_controller/joint_trajectory"
+          joints: ["hand_left_finger_l_mcp_joint", "hand_left_finger_l_pip_joint", "hand_left_finger_l_dip_joint",
+                   "hand_left_finger_c_mcp_joint", "hand_left_finger_c_ip_joint", "hand_left_finger_r_pip_joint",
+                   "hand_left_finger_r_dip_joint"]
+          positions: [-1.5707, 1.5707, 0.0, -1.5707, 0.0, -1.5707, 0.0]
+        hand_right:
+          topic: "/en02_op_floating/hand_right_position_controller/joint_trajectory"
+          joints: ["hand_right_finger_l_mcp_joint", "hand_right_finger_l_pip_joint", "hand_right_finger_l_dip_joint",
+                   "hand_right_finger_c_mcp_joint", "hand_right_finger_c_ip_joint", "hand_right_finger_r_pip_joint",
+                   "hand_right_finger_r_dip_joint"]
+          positions: [1.5707, 1.5707, 0.0, 1.5707, 0.0, -1.5707, 0.0]
