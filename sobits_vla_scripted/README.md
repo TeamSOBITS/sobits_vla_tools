@@ -1,6 +1,7 @@
 # sobits_vla_scripted
 
-Scripted MoveIt 2 pick (and, in later stages, place) episodes for SOBIT HOME. Object and
+Scripted MoveIt 2 pick (and, in later stages, place) episodes for SOBIT HOME and SOBIT LIGHT
+(`--robot-config`), and scripted floating-rig picks for any hand. Object and
 obstacle poses come from simulator ground truth; motions go through the standard
 move_group interfaces with explicit, limit-clamped start states.
 
@@ -8,12 +9,18 @@ move_group interfaces with explicit, limit-clamped start states.
 - `moveit_client.py`: IK/FK, joint/pose planning (MoveGroup action, plan only), Cartesian
   paths (fraction check, velocity scaling), `execute_trajectory`; robot-agnostic.
 - `planning_scene.py`: mesh/box/cylinder objects, attach/detach, allowed-collision edits.
-- `scene.py`: simulator interface (`SimScene`) with the Isaac backend over
-  `simulation_interfaces`; add a Gazebo backend by implementing `SimScene`.
+- `scene.py`: simulator-agnostic ground-truth scene access over `simulation_interfaces` through
+  sobits_sim_worlds' `SceneClient` (Isaac Sim, Gazebo, MuJoCo); what a simulator cannot answer comes
+  from the config's `sim.static`.
 - `robot_io.py`: FollowJointTrajectory moves (grip scalar, presets, posture resets).
 - `pick_place_task.py`: phase machine `pregrasp -> approach -> grasp -> lift -> retreat -> hold`
   from a YAML task spec (grasp variants searched over azimuth/tilt/roll, group fallback).
 - `run_pick.py`: episode loop (reset, scene rebuild, pick, score, JSONL log).
+- `base_drive.py`: base moves through `cmd_vel` (holonomic or diff drive), closed loop on ground truth.
+- `validity.py`: background collision check of the measured state against the planning scene.
+- `recorder.py`: recording through `sobits_vla_rosbag_collection` (task update, `VlaCommand`, status) and
+  the command mirror topics the converter reads as joint actions.
+- `ros_util.py`, `transforms.py`: rclpy plumbing (sim-time waits), numpy transform helpers.
 - `ee_rig.py`: `FloatingRig`, TCP motion (minimum-jerk, sim time) and grip of a floating end-effector rig
   (`<hand>_floating`), any hand: sides, TCPs, finger controllers and grip states from its robot descriptor.
 - `waypoints.py`: waypoint player, one side's TCP poses (frames base / rest / object / current) and grip per step.
@@ -21,8 +28,14 @@ move_group interfaces with explicit, limit-clamped start states.
   recording through `sobits_vla_rosbag_collection`).
 
 ## Config
-- `config/sobit_home_isaac.yaml`: groups, links, controllers, hand presets, start posture, scaling.
-- `config/task_tomato_pick.yaml`: object, obstacles, robot start, grasp spec, budgets, score.
+- `config/sobit_home_isaac.yaml`: groups, links, controllers, hand presets, start posture, scaling
+  (also `sobit_home_mujoco`, `sobit_home_isaac_yubi`, `sobit_light_<gz|isaac|mujoco>`).
+- `config/task_tomato_pick.yaml`: object, obstacles, robot start, grasp spec, budgets, score (also the
+  `task_tomato_s*`, `task_tsort_*` tasks with their `reach_*` / `tsort_*` overlays).
+  `--robot-config` / `--task-config` take a comma list: the base file first, then overlays.
+- `config/<robot>.robot.yaml`: descriptor copies whose command topics point at the command mirror,
+  for converting scripted recordings (`SOBITS_ROBOT_DESCRIPTOR_PATH`, conversion run only).
+- `scripts/record_batch.sh`: one recorded batch of `run_pick` episodes with restarts on a stuck episode.
 - `config/ee_pick_tomato_can.yaml`: floating-rig pick of the tomato can from the bookshelf (rest poses, object
   frame, steps, score); the same file for every hand and simulator.
 

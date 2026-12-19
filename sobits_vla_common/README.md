@@ -6,7 +6,7 @@ The shared hub for the VLA tools pipeline: robot descriptors, the ROS
 parameter-schema loader, the LeRobot version-compat seam, gamepad input, and
 world-reset. Every other package (`sobits_vla_rosbag_collection`,
 `sobits_vla_rosbag_conversion`, `sobits_vla_training`, `sobits_vla_deploy`,
-`sobits_vla_visualization`) depends on this one; it depends on none of them.
+`sobits_vla_scripted`, `sobits_vla_visualization`) depends on this one; it depends on none of them.
 It sits "below" the rosbag → dataset → training → deploy → eval pipeline,
 supplying the config/robot-descriptor plumbing every stage reads.
 
@@ -65,6 +65,13 @@ nodes:
   backend) and `world_reset.task`, the task it places: a sobits_sim_worlds `config/tasks/` name, or
   `sobits_vla_common/<task>` for this package's own `config/tasks/` (the SOBIT HOME and YUBI tasks, one task per
   file; sobits_sim_worlds ADR 0003).
+
+`sobits_vla_common/layered_config.py` resolves the layered stage configs: a
+file with a top-level `extends:` (a stem in the stage package's `config/`, or a
+path relative to the file) is merged onto its base and written to
+`~/.cache/sobits_vla/configs/`; plain files come back unchanged. The deploy,
+collection, conversion and training launches and the world reset configs go
+through it (format: sobits_vla_deploy's README, "Configs").
 
 ## Topics / services
 

@@ -27,7 +27,7 @@ import `deploy_node` / `episode_logger` directly.
 ## Parameters
 
 Schema-driven (`_SCHEMA` in `deploy_node.py`; see
-`sobits_vla_deploy/sobits_vla_deploy/deploy_node.py:69`):
+`sobits_vla_deploy/sobits_vla_deploy/deploy_node.py:95`):
 
 | Group | Covers |
 |---|---|
@@ -39,14 +39,14 @@ Schema-driven (`_SCHEMA` in `deploy_node.py`; see
 | `gamepad.*` | `command_service` (this node advertises `~/command`), `controller`, per-controller `button_mapping`, deadman safety trigger. |
 | `logging.*` | Episode-log directory + scene-config YAML for termination baselines. |
 | `task.*` | Pick/place success thresholds, timeout, tilt/fall detection. |
-| `reset.*` | `world_service` (consumer form: `world_reset_node/reset_simulation`, `simulation_interfaces/srv/ResetSimulation` of sobits_sim_worlds' `world_reset_node.py`, called with `SCOPE_STATE`; the task is the reset node's `world_reset.task`). |
+| `reset.*` | `world_service` (consumer form: `world_reset_node/reset_simulation`, `simulation_interfaces/srv/ResetSimulation` of sobits_sim_worlds' `world_reset_node.py`, called with `SCOPE_STATE`; the task is the reset node's `world_reset.task`), `timeout_s`, `world_reset_scene` (read by the launch when `world_reset_scene:=` is not given; empty = `world_reset_<robot_name>`). |
 
 `robot.*` (joints/topics/cameras) comes from the shared robot descriptor,
 not this schema — see `sobits_vla_common`.
 
 `robot.grip_remap.*` runs a model trained on one hand with another (e.g. the
-floating-YUBI shelf model on the floating EN02-OP rig,
-`deploy_config_en02_op_floating_shelf_smolvla_yubi_remap.yaml`): `groups`
+floating-YUBI shelf model of `deploy_config_yubi_floating` on the floating
+EN02-OP rig, as a layered config, see "Configs"): `groups`
 (this robot's hand groups), `features` (the model's gripper feature per group),
 `model_close` / `model_open` (that feature's close and open values). The model
 value is read as a fraction between them and the group's descriptor `close` /
@@ -192,6 +192,10 @@ venv; the node stays on pixi and only packs requests (`airoa0_policy.py`, protoc
 - One request per chunk, rows played at 20 Hz, then the next request (`async_enabled: false`); a chunk
   is anchored on the last commanded tip while the arm tracks it. Rows over AIRoA's step limits
   (40 mm / 10 deg first row, 100 mm / 30 deg between rows) cut the chunk.
+- `model.airoa0.layout: yubi16` talks to `airoa0/serve_openpi.py` instead: AIRoA's plain pi0.5 YUBI
+  policies (`airoa-org/yubi-real2sim`), state (9) = right hand in the left hand's frame (xyz,
+  quaternion) and both openings, rows (16) = each hand's step from its previous row in its own frame,
+  then both openings.
 - The server (`sobits_vla_deploy/airoa0/`, see its README) is the release's missing sampler: identical
   to AIRoA's reference for post-trained checkpoints, plus a standard flow sampler for `pretrained/`
   (which ships no norm stats: pass `--norm-stats`).
@@ -248,9 +252,11 @@ for `world_reset_scene:=`, conversion `config_file:=`, collection `collection_co
 Verified args (`--show-args`, both files): `enable_gpu` (default `true`,
 runs under the `gpu` pixi env — needed for torch/lerobot), `pixi_env`,
 `pixi_manifest`, `robot_name`, `enable_world_reset`, plus per-file overrides
-(`deploy_config`/`config_file`, `controller`, `model_*`, `enable_servo_backend`
-for the first; `num_episodes`, `episode_timeout_s`, `done_wait_margin_s` for
-the second).
+(`deploy_config`/`config_file`, `controller`, `model_*`, `fake_policy`,
+`dream_env` for the first; `model_label`, `log_dir`, `num_episodes`,
+`episode_timeout_s`, `done_wait_margin_s`, `lift_success_m`, `fall_z_drop_m`
+for the second; `world_reset_scene`, `enable_servo_backend`, `use_sim_time`
+for both).
 
 ### EE action mode (`model.action_space: ee`)
 

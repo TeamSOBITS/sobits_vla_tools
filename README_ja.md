@@ -26,7 +26,8 @@ SOBITS VLA Toolsは，SOBITSが開発したロボットをVision-Language-Action
 | `sobits_vla_rosbag_conversion` | rosbag → [LeRobot](https://github.com/huggingface/lerobot)データセット変換 | [README](sobits_vla_rosbag_conversion/README.md) |
 | `sobits_vla_training` | lerobot経由でVLAポリシーを学習/ファインチューン | [README](sobits_vla_training/README.md) |
 | `sobits_vla_deploy` | リアルタイムVLA推論 + オフライン評価 | [README](sobits_vla_deploy/README.md) |
-| `sobits_vla_visualization` | 将来のデバッグ/可視化ノード用の予約領域（空のスケルトン） | [README](sobits_vla_visualization/README.md) |
+| `sobits_vla_scripted` | スクリプトによるピックのエピソード（MoveIt 2のアーム，フローティングリグ`<hand>_floating`）をMuJoCo / Isaac Sim / Gazeboで実行，任意で記録 | [README](sobits_vla_scripted/README.md) |
+| `sobits_vla_visualization` | Rerunによる推論の可視化: デプロイ中の予測チャンクとロボットの実際の動き | [README](sobits_vla_visualization/README.md) |
 
 すべてのパイプライン段階は，ロボット共通の**ロボット記述子**
 （`<robot_id>_description/config/<robot_id>.robot.yaml`，スキーマv2，
@@ -99,9 +100,9 @@ cmd_vel — 記述子由来）は絶対名のままです。名前空間なし�
 
 | システム | バージョン |
 | ------ | ------- |
-| Ubuntu | 22.04 (Jammy Jellyfish) |
+| Ubuntu | 24.04 (Noble Numbat) |
 | ROS    | Jazzy Jalisco           |
-| Python | ≥3.10                  |
+| Python | 3.12                    |
 
 > [!NOTE]
 > `Ubuntu`や`ROS`のインストールが必要な場合は，[SOBITS Manual](https://github.com/TeamSOBITS/sobits_manual#%E9%96%8B%E7%99%BA%E7%92%B0%E5%A2%83%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6)を確認してください。
@@ -120,8 +121,14 @@ colcon build
 source install/setup.bash
 ```
 
+`install.sh`は`sobits_interfaces`，`sobits_robot_descriptor`，
+`sobits_sim_worlds`，`sobits_teleop`をこのリポジトリの隣にクローンし
+（ブランチ`$ROS_DISTRO-devel`，それぞれの`install.sh`も実行），`pixi`環境を
+1つインストールします: `nvidia-smi`がGPUを表示すれば`gpu`，なければ`cpu`
+（`SOBITS_VLA_PIXI_ENV=cpu|gpu`で指定可）。
+
 ROS以外のPython依存関係（numpy，pandas，torch，lerobot）はシステムの
-インタプリタではなく，パッケージごとの`pixi`環境に存在します — リポジトリ
+インタプリタではなく，この`pixi`環境に存在します — リポジトリ
 ルートの`pixi.toml`と，各パッケージREADMEの「How to run」節にある
 `enable_gpu:=`/`pixi_env:=`のlaunch引数を参照してください。
 

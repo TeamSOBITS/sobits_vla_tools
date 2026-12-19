@@ -22,6 +22,11 @@ reference below was tested at.
   - `pa_token_row`
   - `StageEMA`
   - `Airoa0Sampler`
+- `serve.py`: HTTP policy server (`POST /infer`, `/reset`, `GET /metadata`; AIRoA's
+  protocol plus an optional `prompt` key) on `Airoa0Sampler`, used by the deploy node's
+  `model.airoa0` backend.
+- `serve_openpi.py`: the same protocol for stock openpi pi0.5 YUBI checkpoints
+  (`airoa-org/yubi-real2sim`, its own openpi venv), for `model.airoa0.layout: yubi16`.
 - `tests/verify_sampler.py`: tests for velocity consistency, parity with the
   reference, observation-builder parity, sanity checks, latency and VRAM.
 

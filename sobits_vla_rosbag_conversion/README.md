@@ -24,12 +24,13 @@ composed by the `FrameSynthesizer` facade in `frame_synthesizer.py`. None of
 ## Parameters
 
 Schema-driven (`_SCHEMA` in `conversion_node.py`, no dynamic sections):
-`rosbag_directory`, `recorded_bags_meta_file`, `dataset_name`,
+`rosbag_directory`, `recorded_bags_meta_file`, `bag_source_required`, `dataset_name`,
 `output_directory`, `fps`, `vcodec`, `sync_threshold`,
-`downsample_tolerance`, `push_to_hub`, `skip_static_threshold`,
+`downsample_tolerance`, `push_to_hub`, `hub_private`, `overwrite`, `skip_static_threshold`,
+`descriptor_args`,
 `exclude.{groups,cameras,ee}` (trims the shared descriptor),
 `cameras.primary`, `robot_descriptor_id`, `ee_actions.{arms,rotation,tf_max_age_s,pose_records}`. See
-`sobits_vla_rosbag_conversion/sobits_vla_rosbag_conversion/conversion_node.py:77`.
+`sobits_vla_rosbag_conversion/sobits_vla_rosbag_conversion/conversion_node.py:84`.
 
 Actions are always **absolute**. `ee_actions.rotation` picks the EE rotation
 encoding: `rotvec` (default, `ee.<arm>.{x,y,z,rx,ry,rz}`), `rpy` (scipy `xyz`
@@ -89,7 +90,7 @@ Configs with `bag_source_required: true` carry no path: the launch needs
 `recorded_bags_meta_file:=`, and the node refuses an empty source.
 
 Verified args (`--show-args`): `robot`, `config_file`, `rosbag_directory`,
-`recorded_bags_meta_file`, `dataset_name`, `vcodec`, `overwrite`,
+`recorded_bags_meta_file`, `dataset_name`, `vcodec`, `push_to_hub`, `overwrite`,
 `enable_gpu` (default `true`), `pixi_env`, `pixi_manifest`. `enable_gpu:=true`
 runs the node under the `gpu` pixi env (needed for the torch/lerobot
 dependencies used when writing dataset stats).

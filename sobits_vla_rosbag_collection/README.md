@@ -29,6 +29,7 @@ Hand-declared C++ params (no schema loader yet in this package), grouped:
 | Group | Examples |
 |---|---|
 | `robot_descriptor_id` | Robot id: loads `<id>_description/config/<id>.robot.yaml` via `sobits_robot_descriptor` plus `sobits_vla_common/config/robot_overrides_<id>.yaml`; falls back to a legacy inline `robot_info.*` tree if empty. |
+| `descriptor_args` | Descriptor variant as `name=value` xacro args (e.g. `hand=en02_op`), written to the recordings. |
 | `robot_overrides.*` | Optional per-stage overrides (same schema as `robot_overrides_<id>.yaml`), merged on top. |
 | `rosbag_config.*` | `record_directory`, `min_episode_duration`, `max_episode_duration`, `expected_sensor_fps`, `min_disk_space_mb`, `additional_topics`, `conversion_format`, `world_reset_service`. |
 | `user_info.*` | `name`, `email`, `location` — written into `recorded_bags_meta.yaml`. |
@@ -74,8 +75,17 @@ ros2 launch sobits_vla_rosbag_collection rosbag_collection.launch.py enable_worl
 ```
 
 Verified args (`ros2 launch sobits_vla_rosbag_collection rosbag_collection.launch.py --show-args`):
-`record_directory`, `robot_name` (default `sobit_home`), `use_sim_time`,
-`enable_world_reset` (default `false`).
+`record_directory`, `robot_name` (default `sobit_home`), `collection_config`
+(default `collection_config_<robot_name>`), `descriptor_args` (space-separated
+`name=value`; the default `record_directory` gets a `<robot>_<values>` subfolder),
+`use_sim_time`, `enable_world_reset` (default `false`; starts the world reset
+node with sobits_vla_common's `world_reset_<robot_name>.yaml`).
+
+`config/` holds the template `collection_config.yaml` and one default per robot
+(`collection_config_<robot>.yaml`: `sobit_home`, `sobit_light`, `en02_op_floating`,
+`yubi_floating`). `collection_config:=` takes a stem in `config/` or a path; an
+experiment's file can start with `extends: collection_config_sobit_home` and list
+only what differs (see sobits_vla_deploy's README, "Configs").
 
 ## How to test
 

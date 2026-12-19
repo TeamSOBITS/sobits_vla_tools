@@ -27,7 +27,8 @@ must follow.
 | `sobits_vla_rosbag_conversion` | Rosbags → [LeRobot](https://github.com/huggingface/lerobot) dataset | [README](sobits_vla_rosbag_conversion/README.md) |
 | `sobits_vla_training` | Trains/fine-tunes VLA policies via lerobot | [README](sobits_vla_training/README.md) |
 | `sobits_vla_deploy` | Real-time VLA inference + offline eval | [README](sobits_vla_deploy/README.md) |
-| `sobits_vla_visualization` | Reserved for future debug/viz nodes (empty skeleton) | [README](sobits_vla_visualization/README.md) |
+| `sobits_vla_scripted` | Scripted pick episodes (MoveIt 2 arms, floating `<hand>_floating` rigs) in MuJoCo / Isaac Sim / Gazebo, optionally recorded | [README](sobits_vla_scripted/README.md) |
+| `sobits_vla_visualization` | Rerun inference visualizer: predicted chunks vs the robot's motion during deploy | [README](sobits_vla_visualization/README.md) |
 
 All pipeline stages read robot morphology from the robot's shared **robot
 descriptor** (`<robot_id>_description/config/<robot_id>.robot.yaml`, schema v2,
@@ -100,9 +101,9 @@ See each package's README for its specific output path.
 
 | System | Version |
 | ------ | ------- |
-| Ubuntu | 22.04 (Jammy Jellyfish) |
+| Ubuntu | 24.04 (Noble Numbat) |
 | ROS    | Jazzy Jalisco           |
-| Python | ≥3.10                  |
+| Python | 3.12                    |
 
 > [!NOTE]
 > If you need to install `Ubuntu` or `ROS`, please check our [SOBITS Manual](https://github.com/TeamSOBITS/sobits_manual#%E9%96%8B%E7%99%BA%E7%92%B0%E5%A2%83%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6).
@@ -121,10 +122,16 @@ colcon build
 source install/setup.bash
 ```
 
-Non-ROS Python dependencies (numpy, pandas, torch, lerobot) live in
-per-package `pixi` environments, not the system interpreter — see
-`pixi.toml` at the repo root and each package README's "How to run" section
-for the `enable_gpu:=`/`pixi_env:=` launch args that select them.
+`install.sh` clones `sobits_interfaces`, `sobits_robot_descriptor`,
+`sobits_sim_worlds` and `sobits_teleop` (branch `$ROS_DISTRO-devel`, running
+their own `install.sh`) next to this repo, then installs one `pixi`
+environment: `gpu` when `nvidia-smi` lists a GPU, else `cpu`
+(`SOBITS_VLA_PIXI_ENV=cpu|gpu` forces it).
+
+Non-ROS Python dependencies (numpy, pandas, torch, lerobot) live in that
+`pixi` environment, not the system interpreter — see `pixi.toml` at the repo
+root and each package README's "How to run" section for the
+`enable_gpu:=`/`pixi_env:=` launch args that select it.
 
 ### Quickstart
 
