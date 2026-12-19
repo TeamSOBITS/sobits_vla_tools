@@ -989,6 +989,9 @@ class TestRandomResetHeightAndFixedRobot:
 
     def test_fixed_robot_pose_without_a_sim_entity(self, tmp_path):
         spot = _pose(x=-3.5, y=1.178, yaw=-1.57)
-        logger = _make_logger(tmp_path, robot_name='', robot_world_pose=spot)
+        # a pose source that answers any name (zeros for ''): the fixed pose still wins
+        logger = _make_logger(tmp_path, robot_name='', robot_world_pose=spot, sim_enabled=True,
+                              pose_fn=lambda name: _pose())
+        logger._scene.shutdown()
         robot, block = logger._scene.fresh_block_and_robot()
-        assert robot == spot and block is None
+        assert robot == spot and block == _pose()

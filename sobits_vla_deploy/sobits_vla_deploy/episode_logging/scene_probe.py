@@ -147,11 +147,11 @@ class ScenePoller:
             self._pose_fn(self.block_name)
             if (self.sim_enabled and self.block_name) else None
         )
-        robot = (
+        robot = self._robot_fixed() or (
             self._pose_fn(self.robot_name)
             if (self.sim_enabled and self.robot_name) else None
         )
-        return robot or self._robot_fixed(), block
+        return robot, block
 
     def _robot_fixed(self) -> Optional[Dict[str, float]]:
         return dict(self._fixed_robot) if self._fixed_robot else None
@@ -161,7 +161,7 @@ class ScenePoller:
             try:
                 with self.lock:
                     epoch = self._epoch
-                robot = self._pose_fn(self.robot_name) or self._robot_fixed()
+                robot = self._robot_fixed() or self._pose_fn(self.robot_name)
                 block = self._pose_fn(self.block_name)
                 with self.lock:
                     if epoch != self._epoch:
