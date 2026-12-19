@@ -40,6 +40,7 @@ from builtin_interfaces.msg import Duration  # noqa: E402
 from geometry_msgs.msg import PoseStamped, Twist  # noqa: E402
 from nav_msgs.msg import Odometry  # noqa: E402
 import rclpy  # noqa: E402
+from rclpy._rclpy_pybind11 import RCLError  # noqa: E402
 from rclpy.callback_groups import (  # noqa: E402
     MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup,
 )
@@ -963,8 +964,13 @@ class LeRobotDeployNode(Node):
         )
 
     def destroy_node(self) -> None:
-        if self._servo_targets is not None:
-            self._servo_targets.disable_tracking()
+        # After SIGINT the context is already shut down: nothing can be published, but the
+        # engine, policy and episode log below must still close.
+        if self._servo_targets is not None and self.context.ok():
+            try:
+                self._servo_targets.disable_tracking()
+            except RCLError as exc:
+                self.get_logger().warning(f'servo disable on shutdown failed: {exc}')
         self._inference_engine.stop()
         if hasattr(self._policy, 'close'):
             self._policy.close()
