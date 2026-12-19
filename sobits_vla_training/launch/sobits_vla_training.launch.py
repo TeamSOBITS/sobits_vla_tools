@@ -39,6 +39,7 @@ from launch.substitutions import PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
+from sobits_vla_common import layered_config
 from sobits_vla_common.launch.utils import (
     default_pixi_manifest, pixi_launch_arguments, pixi_prefix, resolve_pixi_env,
 )
@@ -56,15 +57,11 @@ _DEFAULT_PIXI_MANIFEST = default_pixi_manifest()
 def _create_train_node(context, *args, **kwargs):
     """Create the training Node with CLI overrides applied."""
     robot = LaunchConfiguration('robot').perform(context).strip()
-    if robot:
-        from ament_index_python.packages import get_package_share_directory
-        config_file = os.path.join(
-            get_package_share_directory('sobits_vla_training'),
-            'config',
-            f'training_config_{robot}.yaml',
-        )
-    else:
-        config_file = LaunchConfiguration('config_file').perform(context)
+    # robot:= picks training_config_<robot> in config/; config_file:= takes a path.
+    # Layered files (top-level `extends`) are merged.
+    ref = (f'training_config_{robot}' if robot
+           else LaunchConfiguration('config_file').perform(context))
+    config_file = layered_config.resolve(os.path.expanduser(ref), 'sobits_vla_training')
     node_name = LaunchConfiguration('node_name').perform(context)
 
     pixi_manifest = LaunchConfiguration('pixi_manifest').perform(context)

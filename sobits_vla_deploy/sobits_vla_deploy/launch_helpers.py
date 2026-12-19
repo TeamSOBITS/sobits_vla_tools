@@ -52,13 +52,16 @@ def world_reset_config_path(robot_name: str, scene: str = '') -> str:
     file: a path, or a stem inside sobits_vla_common's config/.
     """
     from ament_index_python.packages import get_package_share_directory
+    from sobits_vla_common import layered_config
     config_dir = os.path.join(get_package_share_directory('sobits_vla_common'), 'config')
     if scene:
-        if os.path.isfile(os.path.expanduser(scene)):
-            return os.path.expanduser(scene)
-        stem = scene[:-len('.yaml')] if scene.endswith('.yaml') else scene
-        return os.path.join(config_dir, stem + '.yaml')
-    return os.path.join(config_dir, 'world_reset_' + robot_name + '.yaml')
+        ref = os.path.expanduser(scene)
+        if not os.path.isfile(ref):
+            ref = os.path.join(config_dir, (scene if scene.endswith('.yaml') else scene + '.yaml'))
+    else:
+        ref = os.path.join(config_dir, 'world_reset_' + robot_name + '.yaml')
+    # A layered file (top-level `extends`) is merged first; plain files come back unchanged.
+    return layered_config.resolve(ref, 'sobits_vla_common') if os.path.isfile(ref) else ref
 
 
 def world_reset_scene_of(config_file: str, scene: str = '') -> str:
@@ -283,16 +286,11 @@ def str_to_bool(value: str) -> bool:
 
 def resolve_deploy_config(deploy_config: str, fallback: str = 'deploy_config') -> str:
     """
-    Resolve a deploy_config filename stem to the package config/ path.
+    Resolve a deploy_config reference to a readable file.
 
-    Accepts the stem with or without .yaml; empty falls back to `fallback`.
+    A stem (with or without .yaml) lives in the package config/, a path is used as given; empty
+    falls back to `fallback`. A layered file (top-level `extends`) is merged first.
     """
-    from ament_index_python.packages import get_package_share_directory
-    cfg = deploy_config.strip() if deploy_config else ''
-    if not cfg:
-        cfg = fallback
-    if not cfg.endswith('.yaml'):
-        cfg += '.yaml'
-    return os.path.join(
-        get_package_share_directory('sobits_vla_deploy'), 'config', cfg
-    )
+    from sobits_vla_common import layered_config
+    cfg = os.path.expanduser(deploy_config.strip()) if deploy_config else ''
+    return layered_config.resolve(cfg or fallback, 'sobits_vla_deploy')

@@ -33,6 +33,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+from sobits_vla_common import layered_config
 from sobits_vla_common.launch.utils import (
     config_declares, default_pixi_manifest, pixi_launch_arguments, pixi_prefix,
     resolve_pixi_env,
@@ -45,7 +46,6 @@ _DEFAULT_PIXI_MANIFEST = default_pixi_manifest()
 
 # refactor-exempt: launch description, declarative
 def generate_launch_description_impl(context, *args, **kwargs):
-    conversion_share = get_package_share_directory('sobits_vla_rosbag_conversion')
     collection_share = get_package_share_directory('sobits_vla_rosbag_collection')
 
     # Configuration File — robot name selects conversion_config_<robot>.yaml
@@ -56,8 +56,9 @@ def generate_launch_description_impl(context, *args, **kwargs):
             f'conversion_config_{robot}.yaml' if robot
             else 'conversion_config.yaml'
         )
-    if not os.path.isabs(config_file):
-        config_file = os.path.join(conversion_share, 'config', config_file)
+    # A stem or file name lives in config/, a path is used as given; layered files are merged.
+    config_file = layered_config.resolve(
+        os.path.expanduser(config_file), 'sobits_vla_rosbag_conversion')
 
     rosbag_directory = LaunchConfiguration('rosbag_directory').perform(context)
     recorded_bags_meta_file = LaunchConfiguration(

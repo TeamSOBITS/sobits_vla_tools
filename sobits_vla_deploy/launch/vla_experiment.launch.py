@@ -97,7 +97,7 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
 
     # Derive a model label from the config stem when not supplied.
     if not model_label:
-        model_label = os.path.splitext(os.path.basename(cfg))[0]
+        model_label = os.path.splitext(os.path.basename(deploy_config or cfg))[0]
 
     gamepad_config = os.path.join(
         get_package_share_directory('sobits_vla_common'),
