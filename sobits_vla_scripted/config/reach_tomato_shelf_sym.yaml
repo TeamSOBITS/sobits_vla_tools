@@ -1,4 +1,4 @@
-# Re-check of /home/rg-station-04-keith/colcon_ws/src/sobits_vla_tools/sobits_vla_scripted/config/reach_tomato_shelf.yaml with the current task (reach_probe.py --cells --basic-checks).
+# Re-check of reach_tomato_shelf.yaml with the current task (reach_probe.py --cells --basic-checks).
 complete: true
 cells:
 - level: 0.72
@@ -1137,7 +1137,7 @@ cells:
   group: arm_left
   lift: 0.69
 removed_cells: []
-source_cells_file: /home/rg-station-04-keith/colcon_ws/src/sobits_vla_tools/sobits_vla_scripted/config/reach_tomato_shelf.yaml
+source_cells_file: reach_tomato_shelf.yaml
 recheck:
 - - 0.72
   - -3.9375
