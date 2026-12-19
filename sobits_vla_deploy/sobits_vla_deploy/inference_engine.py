@@ -77,11 +77,13 @@ class InferenceEngine:
         ee_features: Optional[List[str]] = None,
         logger=None,
         predict_fn=None,
-        on_chunk=None, refill_due_fn=None,
+        on_chunk=None, refill_due_fn=None, chunk_feed=None,
     ):
         self.policy = policy
         self.predict_fn = predict_fn
         self.on_chunk = on_chunk
+        # Optional ChunkFeed: every merged chunk, stamped at its observation, for the visualizer.
+        self.chunk_feed = chunk_feed
         # (rows executed since the chunk took over, rows left) -> ask now; replaces the threshold.
         self.refill_due_fn = refill_due_fn
         self.model_device = model_device
@@ -274,6 +276,7 @@ class InferenceEngine:
 
             # Queue length and RTC prefix from one lock, aligned with the obs below.
             q_len_at_obs, rtc_prefix = chunk_buffer.left_over_snapshot()
+            obs_ns = self.chunk_feed.stamp_ns() if self.chunk_feed is not None else 0
             obs_frame = obs_builder.snapshot_observation(
                 tf_buffer,
                 self.expected_state_dim,
@@ -311,7 +314,10 @@ class InferenceEngine:
                     executed = chunk_buffer.replace_executed(raw_model_chunk, chunk, q_len_at_obs)
                     self.log_info(f'RTC swap: executed {executed} steps, forecast {used_delay}')
                 else:
+                    executed = max(0, q_len_at_obs - chunk_buffer.size())
                     chunk_buffer.merge_aligned(chunk, q_len_at_obs)
+                if self.chunk_feed is not None:
+                    self.chunk_feed.publish(chunk, obs_ns, executed)
                 self._notify_chunk()
 
     # refactor-exempt: inference hot path kept linear for latency

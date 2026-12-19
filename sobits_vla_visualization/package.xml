@@ -6,9 +6,9 @@
   <name>sobits_vla_visualization</name>
   <version>0.1.0</version>
   <description>
-    Empty skeleton reserved for future online VLA debug/visualization nodes.
-    Offline episode-log analysis (formerly vla_eval here) now lives in
-    sobits_vla_deploy/eval.
+    Inference visualizer: the deploy node's predicted action chunks against the
+    commanded and measured TCP, the robot model and the input cameras, in a
+    Rerun web viewer (live, and one .rrd per episode).
   </description>
 
   <maintainer email="kvalentincardenas@gmail.com">VALENTIN Keith</maintainer>
@@ -23,6 +23,19 @@
   <author email="kvalentincardenas@gmail.com">VALENTIN Keith</author>
 
   <buildtool_depend>ament_python</buildtool_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
+  <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>sobits_interfaces</exec_depend>
+  <exec_depend>sobits_vla_common</exec_depend>
+  <!-- rerun-sdk and numpy come from the pixi env (pixi.toml), not rosdep. -->
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

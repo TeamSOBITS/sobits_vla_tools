@@ -277,6 +277,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/51/0e/eafef18f1a75e125e68395db21131db0cf868a128ecd2fce69b4df6c584b/huggingface_hub-1.28.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/52/b7/7cd31f29d6055bd711ae6e669367fba6f5ae9de463910a793e30556a8db7/aiohttp-3.14.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/53/60/7be26e610767316c028a2cbedb9a3beabdbe33e2182c373f71a1c0b88f36/zstandard-0.25.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+      - pypi: https://files.pythonhosted.org/packages/54/0d/94e97fddd9ae7ac399b7848d8d4a7c8f40fb945167174e8759340cc0daa4/rerun_sdk-0.47.0-cp310-abi3-manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/55/d9/e3867222474f6c1b76e89f3bd914595af69f55bf2c1866e984c548afdc15/lz4-4.4.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/57/b0/0e52c878c53f245edd3a11020f20979b3f490f245af532c7cae3027754b5/idna-3.19-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/58/c0/8b17580cfae9d970edc1b9138a2231fb5416eb2e8e03e3c79f4355f978c2/lerobot-0.6.1-py3-none-any.whl
@@ -660,6 +661,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/51/0e/eafef18f1a75e125e68395db21131db0cf868a128ecd2fce69b4df6c584b/huggingface_hub-1.28.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/52/b7/7cd31f29d6055bd711ae6e669367fba6f5ae9de463910a793e30556a8db7/aiohttp-3.14.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/53/60/7be26e610767316c028a2cbedb9a3beabdbe33e2182c373f71a1c0b88f36/zstandard-0.25.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+      - pypi: https://files.pythonhosted.org/packages/54/0d/94e97fddd9ae7ac399b7848d8d4a7c8f40fb945167174e8759340cc0daa4/rerun_sdk-0.47.0-cp310-abi3-manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/55/d9/e3867222474f6c1b76e89f3bd914595af69f55bf2c1866e984c548afdc15/lz4-4.4.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/56/79/12978b96bd44274fe38b5dde5cfb660b1d114f70a65ef962bcbbed99b549/nvidia_cusparselt_cu12-0.7.1-py3-none-manylinux2014_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/57/b0/0e52c878c53f245edd3a11020f20979b3f490f245af532c7cae3027754b5/idna-3.19-py3-none-any.whl
@@ -5872,6 +5874,51 @@ packages:
   - cffi~=1.17 ; python_full_version < '3.14' and platform_python_implementation != 'PyPy' and extra == 'cffi'
   - cffi>=2.0.0b0 ; python_full_version >= '3.14' and platform_python_implementation != 'PyPy' and extra == 'cffi'
   requires_python: '>=3.9'
+- pypi: https://files.pythonhosted.org/packages/54/0d/94e97fddd9ae7ac399b7848d8d4a7c8f40fb945167174e8759340cc0daa4/rerun_sdk-0.47.0-cp310-abi3-manylinux_2_28_x86_64.whl
+  name: rerun-sdk
+  version: 0.47.0
+  sha256: 8506c05b264e59944ce971686e3269884f16d3902834253578bb80897f96f26a
+  requires_dist:
+  - attrs>=23.1.0
+  - numpy>=1.26
+  - pillow>=8.0.0
+  - psutil>=5.9
+  - pyarrow>=18.0.0
+  - typing-extensions>=4.5
+  - datafusion>=54.0.0,<55 ; extra == 'all'
+  - numpy>=2 ; extra == 'all'
+  - pandas>=2 ; extra == 'all'
+  - rerun-notebook==0.47.0 ; extra == 'all'
+  - datafusion>=54.0.0,<55 ; extra == 'catalog'
+  - numpy>=2 ; extra == 'catalog'
+  - pandas>=2 ; extra == 'catalog'
+  - numpy>=2 ; extra == 'dataloader'
+  - torch>=2.11 ; extra == 'dataloader'
+  - torchcodec>=0.16 ; extra == 'dataloader'
+  - torchvision ; extra == 'dataloader'
+  - av ; extra == 'dataloader'
+  - pillow>=8.0.0 ; extra == 'dataloader'
+  - rerun-notebook==0.47.0 ; extra == 'notebook'
+  - pyarrow>=18.0.0,<26 ; extra == 'numpy1'
+  - av>=14.2.0 ; extra == 'tests'
+  - inline-snapshot==0.37.0 ; extra == 'tests'
+  - opencv-python>4.6 ; extra == 'tests'
+  - pandas>=2 ; extra == 'tests'
+  - polars==2.2.0 ; extra == 'tests'
+  - pytest==9.2.0 ; extra == 'tests'
+  - pytest-xdist==3.9.0 ; extra == 'tests'
+  - semver>=3.0,<3.3 ; extra == 'tests'
+  - syrupy==6.1.1 ; python_full_version < '3.11' and extra == 'tests'
+  - syrupy==7.0.3 ; python_full_version >= '3.11' and extra == 'tests'
+  - tomli==2.5.0 ; extra == 'tests'
+  - torch>=2.11 ; extra == 'tests'
+  - torchcodec>=1.0 ; python_full_version >= '3.11' and extra == 'tests'
+  - torchvision ; extra == 'tests'
+  - datafusion==54.0.0 ; extra == 'tests'
+  - opentelemetry-api ; extra == 'tracing'
+  - opentelemetry-sdk ; extra == 'tracing'
+  - opentelemetry-exporter-otlp-proto-grpc ; extra == 'tracing'
+  requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/55/d9/e3867222474f6c1b76e89f3bd914595af69f55bf2c1866e984c548afdc15/lz4-4.4.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
   name: lz4
   version: 4.4.5

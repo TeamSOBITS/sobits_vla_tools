@@ -65,6 +65,7 @@ from sobits_vla_deploy.action_chunk_buffer import ActionChunkBuffer  # noqa: E40
 from sobits_vla_deploy.action_executor import ActionExecutor  # noqa: E402
 from sobits_vla_deploy.action_interpolator import ActionInterpolator  # noqa: E402
 from sobits_vla_deploy.airoa0_policy import airoa0_bundle, airoa0_config_from_params  # noqa: E402
+from sobits_vla_deploy.chunk_feed import ChunkFeed  # noqa: E402
 from sobits_vla_deploy.deadman import DeadmanGate, Edge  # noqa: E402
 from sobits_vla_deploy.deploy_status_feed import DeployStatusFeed  # noqa: E402
 from sobits_vla_deploy.dream_policy import dream_bundle, DreamConfig  # noqa: E402
@@ -648,6 +649,9 @@ class LeRobotDeployNode(Node):
                 ) else None
             ),
             on_chunk=self._status.chunk,
+            chunk_feed=ChunkFeed(
+                self, self._control_hz, self._camera_topics,
+                {name: [src, ref] for name, src, ref in self._ee_state_specs}, self._ee_rotation),
             # Dream-1: the client paces the calls (refill_due), not the chunk threshold.
             refill_due_fn=self._policy.refill_due if self._dream_enabled else None,
         )
