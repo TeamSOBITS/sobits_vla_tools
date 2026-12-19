@@ -13,32 +13,32 @@ clutter:
     apple:
       path: /apple
       body: /apple/body
-      uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_013_apple/ycb_013_apple.usda
+      uri: model://ycb_013_apple
     lemon:
       path: /lemon
       body: /lemon/body
-      uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_014_lemon/ycb_014_lemon.usda
+      uri: model://ycb_014_lemon
     orange:
       path: /orange
       body: /orange/body
-      uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_017_orange/ycb_017_orange.usda
+      uri: model://ycb_017_orange
     pear:
       path: /pear
       body: /pear/body
-      uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_016_pear/ycb_016_pear.usda
+      uri: model://ycb_016_pear
     potted_meat_can:
       path: /potted_meat_can
       body: /potted_meat_can/body
-      uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_005_spam/ycb_005_spam.usda
+      uri: model://ycb_005_spam
     pudding_box:
       path: /pudding_box
       body: /pudding_box/body
-      uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_008_pudding_box/ycb_008_pudding_box.usda
+      uri: model://ycb_008_pudding_box
     tomato_soup_can:
       path: /tomato_soup_can
       body: /tomato_soup_can/body
-      uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/_staging_can/usd/models/ycb_010_tomato_soup_can/ycb_010_tomato_soup_can.usda
+      uri: model://ycb_010_tomato_soup_can
     tuna_can:
       path: /tuna_can
       body: /tuna_can/body
-      uri: /home/rg-station-04-keith/colcon_ws/src/sobits_sim_worlds/export/usd/models/ycb_007_tuna_fish_can/ycb_007_tuna_fish_can.usda
+      uri: model://ycb_007_tuna_fish_can
