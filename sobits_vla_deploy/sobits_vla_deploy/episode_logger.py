@@ -129,7 +129,7 @@ class EpisodeLogger:
 
     """
 
-    def __init__(
+    def __init__(  # refactor-exempt: one keyword per logged threshold and baseline
         self,
         log_dir: str = '/tmp/vla_logs',
         world_name: str = '',
