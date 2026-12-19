@@ -29,6 +29,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Dict, Iterable, List, Optional, Sequence
 
 from geometry_msgs.msg import Point
@@ -45,12 +46,38 @@ from .transforms import T_to_pose
 _MESH_CACHE: Dict[tuple, tuple] = {}
 
 
+def resolve_file(uri: str, model_roots: Optional[Sequence[str]] = None) -> str:
+    """
+    Return the local file of model://<model>/<file>, package://<pkg>/<file>, file:// or a path.
+
+    model:// is looked up in sobits_sim_worlds' model roots (its models/, then
+    GZ_SIM_RESOURCE_PATH), as Gazebo finds it; model_roots overrides them.
+    """
+    uri = uri.strip()
+    if uri.startswith('file://'):
+        return uri[len('file://'):]
+    if uri.startswith('package://'):
+        from ament_index_python.packages import get_package_share_directory
+        pkg, _, rel = uri[len('package://'):].partition('/')
+        return os.path.join(get_package_share_directory(pkg), rel)
+    if uri.startswith('model://'):
+        if model_roots is None:
+            from sobits_sim_worlds.assets.sdf_models import model_roots as sim_model_roots
+            model_roots = sim_model_roots()
+        checked = [os.path.join(str(r), uri[len('model://'):].strip('/')) for r in model_roots]
+        for path in checked:
+            if os.path.isfile(path):
+                return path
+        raise FileNotFoundError('{} not found, checked: {}'.format(uri, ', '.join(checked)))
+    return os.path.expanduser(uri)
+
+
 def load_mesh(path: str, scale: float = 1.0, local_T: Optional[np.ndarray] = None) -> tuple:
-    """(vertices Nx3, faces Mx3) of a mesh file, scaled then moved by local_T (cached)."""
+    """(vertices Nx3, faces Mx3) of a mesh file or uri, scaled then moved by local_T (cached)."""
     key = (path, float(scale), None if local_T is None else local_T.tobytes())
     if key not in _MESH_CACHE:
         import trimesh
-        m = trimesh.load(path, force='mesh')
+        m = trimesh.load(resolve_file(path), force='mesh')
         v = np.asarray(m.vertices, dtype=float) * scale
         if local_T is not None:
             v = v @ local_T[:3, :3].T + local_T[:3, 3]
@@ -108,7 +135,7 @@ class PlanningSceneClient:
 
     def add_mesh(self, oid: str, path: str, T: np.ndarray, scale: float = 1.0,
                  local_T: Optional[np.ndarray] = None) -> bool:
-        """Mesh file; scale and local_T (mesh -> object frame) are baked into the vertices."""
+        """Mesh file or uri (resolve_file); scale and local_T (mesh -> object frame) baked in."""
         v, f = load_mesh(path, scale, local_T)
         o = CollisionObject(id=oid, pose=T_to_pose(T))
         o.meshes = [mesh_msg(v, f)]
