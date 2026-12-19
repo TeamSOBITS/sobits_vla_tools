@@ -511,14 +511,16 @@ class InferenceEngine:
                         rel,
                         next((s for s in pre if isinstance(s, NormalizerProcessorStep)), None),
                         next((s for s in post if isinstance(s, UnnormalizerProcessorStep)), None))
-                    self.log_info('RTC: relative-action checkpoint, prefix re-anchored per inference.')
+                    self.log_info(
+                        'RTC: relative-action checkpoint, prefix re-anchored per inference.')
             except Exception as exc:
                 self.log_warn(f'RTC relative-step lookup failed: {exc}')
         return self._rel_rtc_steps
 
     @staticmethod
     def _reanchor_rtc_prefix(prefix, state_old, rel_steps):
-        """Model-space leftover anchored at state_old -> anchored at the state just cached.
+        """
+        Model-space leftover anchored at state_old -> anchored at the state just cached.
 
         The leftover is normalized and relative to the state of the inference that produced it;
         a new chunk is relative to the current state, so RTC must compare like with like.
@@ -531,8 +533,8 @@ class InferenceEngine:
         if unnorm is not None:
             a = unnorm(create_transition(action=a))[TransitionKey.ACTION].float().cpu()
         mask = rel._build_mask(a.shape[-1])
-        s_old = state_old.float().cpu().reshape(1, -1) if state_old.dim() == 1 else state_old.float().cpu()
-        s_new = state_new.float().cpu().reshape(1, -1) if state_new.dim() == 1 else state_new.float().cpu()
+        s_old, s_new = (s.float().cpu().reshape(1, -1) if s.dim() == 1 else s.float().cpu()
+                        for s in (state_old, state_new))
         a = to_relative_actions(to_absolute_actions(a, s_old, mask), s_new, mask)
         if norm is not None:
             a = norm(create_transition(action=a))[TransitionKey.ACTION]

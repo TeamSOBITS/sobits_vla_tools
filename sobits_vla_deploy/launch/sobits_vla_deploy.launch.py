@@ -37,8 +37,8 @@ from launch_ros.substitutions import FindPackageShare
 from sobits_vla_common.launch.utils import default_pixi_manifest, pixi_launch_arguments
 from sobits_vla_deploy.launch_helpers import (
     controller_and_teleop_actions, node_prefix, resolve_deploy_config, servo_backend_actions,
-    str_to_bool, world_reset_actions, world_reset_config_path, world_reset_scene_of,
-    WORLD_RESET_SCENE_DESCRIPTION,
+    str_to_bool, world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
+    world_reset_scene_of,
 )
 
 # Required for PI05 bfloat16 model loading on CUDA without OOM.

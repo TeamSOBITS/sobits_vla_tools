@@ -63,7 +63,7 @@ def world_reset_config_path(robot_name: str, scene: str = '') -> str:
 
 def world_reset_scene_of(config_file: str, scene: str = '') -> str:
     """
-    World_reset config a deploy run uses: *scene* (the world_reset_scene launch argument) when given.
+    World_reset config a deploy run uses: *scene* (the world_reset_scene argument) when given.
 
     Otherwise the deploy config's own reset.world_reset_scene (a config that needs one scene names
     it, so its launch line cannot forget it), else '' (world_reset_<robot_name>).
@@ -83,7 +83,7 @@ def world_reset_scene_of(config_file: str, scene: str = '') -> str:
 WORLD_RESET_SCENE_DESCRIPTION = (
     'world_reset config YAML (robot reset pose + world_reset.task): a path, '
     'or a stem inside sobits_vla_common config/ (e.g. '
-    'world_reset_sobit_home_yubi_can). Empty = the deploy config\'s '
+    "world_reset_sobit_home_yubi_can). Empty = the deploy config's "
     'reset.world_reset_scene, else world_reset_<robot_name>.'
 )
 
@@ -97,9 +97,9 @@ def world_reset_actions(
     robot_name: str,
 ) -> list:
     """
-    Bring up the shared world_reset_node (sobits_sim_worlds'
-    world_reset_node.py, ~/reset_simulation: ResetSimulation), or log why it
-    was skipped.
+    Bring up the shared world_reset_node, or log why it was skipped.
+
+    The node is sobits_sim_worlds' world_reset_node.py (~/reset_simulation: ResetSimulation).
 
     ``missing_scene_msg`` lets each caller keep its own wording for what
     won't happen without the scene (e.g. "STOP/RESET" vs "episode resets").

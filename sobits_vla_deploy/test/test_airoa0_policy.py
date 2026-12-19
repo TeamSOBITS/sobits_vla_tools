@@ -271,12 +271,14 @@ def test_rows_below_the_floor_are_raised():
     down = pose.copy()
     down[:3, :3] = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]
     raised = policy._above_floor(down)
-    assert abs(raised[2, 3] - (0.02 + ap.PAD_TIP_X)) < 1e-9 and np.allclose(raised[:3, :3], down[:3, :3])
+    assert abs(raised[2, 3] - (0.02 + ap.PAD_TIP_X)) < 1e-9
+    assert np.allclose(raised[:3, :3], down[:3, :3])
 
 
 def test_finger_offset_shifts_state_and_command():
     client = Yubi16Client()
-    policy, sides = make_policy(client=client, layout='yubi16', finger_lead_rows=0, finger_offset_rad=-0.1)
+    policy, sides = make_policy(
+        client=client, layout='yubi16', finger_lead_rows=0, finger_offset_rad=-0.1)
     steps, _, _ = policy.predict({'lc': IMAGE, 'rc': IMAGE}, state_vector(sides))
     # joints 0.7 / 0.6 reach the policy as 0.8 / 0.7; its openings go out 0.1 lower, never below 0
     assert np.allclose(client.requests[0]['state'][7:], [0.8, 0.7])

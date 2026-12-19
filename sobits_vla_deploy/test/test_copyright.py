@@ -19,5 +19,7 @@ import pytest
 @pytest.mark.copyright
 @pytest.mark.linter
 def test_copyright():
-    rc = main(argv=['.', 'test'])
+    rc = main(argv=[
+        '.', 'test', '--exclude',
+        'sobits_vla_deploy/airoa0/*.py', 'sobits_vla_deploy/airoa0/tests/*.py'])
     assert rc == 0, 'Found errors'

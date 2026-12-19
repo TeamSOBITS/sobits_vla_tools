@@ -953,7 +953,8 @@ class TestServoParamsFile:
 
 
 class TestRandomResetHeightAndFixedRobot:
-    """Random reset heights take the settled read; a rig without a sim entity a fixed pose.
+    """
+    Random reset heights take the settled read; a rig without a sim entity a fixed pose.
 
     on_surface tasks (a random shelf level) use the settled block read as the lift baseline; a
     floating rig stands at task.common.robot_world_pose.

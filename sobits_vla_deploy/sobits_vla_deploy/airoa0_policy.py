@@ -184,7 +184,8 @@ class Airoa0Config:
         if self.anchor not in ('commanded', 'measured'):
             raise ValueError(f'model.airoa0.anchor must be commanded or measured: {self.anchor!r}')
         if self.layout not in LAYOUTS:
-            raise ValueError(f'model.airoa0.layout must be one of {sorted(LAYOUTS)}: {self.layout!r}')
+            raise ValueError(
+                f'model.airoa0.layout must be one of {sorted(LAYOUTS)}: {self.layout!r}')
         if len(self.tcp_offset_m) != 3 or len(self.opening_range) != 2:
             raise ValueError('model.airoa0.tcp_offset_m takes 3 values, opening_range 2')
 
@@ -290,7 +291,8 @@ class Airoa0Policy:
     def observation(self, obs_frame: Dict[str, Any], state_vector: Dict[str, float],
                     tips: Dict[str, np.ndarray]) -> Optional[Dict[str, Any]]:
         """Pack the request; None while a wrist camera has no frame."""
-        fingers = [float(state_vector.get(self.cfg.sides[s].finger, 0.0)) - self.cfg.finger_offset_rad
+        fingers = [float(state_vector.get(self.cfg.sides[s].finger, 0.0))
+                   - self.cfg.finger_offset_rad
                    for s in SIDES]
         pack = pose9 if self.cfg.layout == 'a0' else pose7
         arrays: Dict[str, Any] = {
@@ -324,7 +326,7 @@ class Airoa0Policy:
     def predict(
         self, obs_frame: Dict[str, Any], state_vector: Dict[str, float],
     ) -> Tuple[List[Dict[str, float]], None, int]:
-        """Return (steps, None, 0) like FakePolicy.predict; no steps until cameras and TF are in."""
+        """Return (steps, None, 0) like FakePolicy.predict; no steps before cameras and TF."""
         tips = self._tips(state_vector)
         arrays = None if tips is None else self.observation(obs_frame, state_vector, tips)
         if arrays is None:
@@ -405,7 +407,7 @@ class Airoa0Policy:
         return tips
 
     def _above_floor(self, pose: np.ndarray) -> np.ndarray:
-        """The ee pose raised until the ee link and the pad tips (PAD_TIP_X ahead) clear floor_z_m."""
+        """Raise the ee pose until the ee link and pad tips (PAD_TIP_X ahead) clear floor_z_m."""
         low = min(pose[2, 3], pose[2, 3] + PAD_TIP_X * pose[2, 0])
         if low >= self.cfg.floor_z_m:
             return pose
