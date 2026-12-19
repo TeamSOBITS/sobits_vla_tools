@@ -1,9 +1,11 @@
 # The floating-YUBI shelf SmolVLA (deploy_config_yubi_floating_shelf_smolvla) on SOBIT HOME with official YUBI hands:
 # TCP-relative actions and state, so both arms go through the sobits_teleop servo bridge (MoveIt Servo) and the
-# fingers stay joint-commanded. The model has no lift or base action: lift fixed by the reset, robot at the floating
-# rig's spot. Only the right hand moves in the dataset.
+# fingers stay joint-commanded. The model has no lift or base action: lift fixed by the reset; the robot stands at
+# -3.25 0.95 yaw -1.37 (shelf and bin in reach of the right arm, which alone moves in the dataset).
 # ros2 launch sobits_vla_deploy vla_experiment.launch.py deploy_config:=deploy_config_sobit_home_yubi_shelf_smolvla \
 #   enable_servo_backend:=true enable_world_reset:=true
+# Sim: sobit_home_bringup sim_minimal world_task:=sobits_vla_common/tomato_can_shelf_trashbin robot_coords_x:=-3.25
+#   robot_coords_y:=0.95 robot_coords_Y:=-1.37 (hand_*_type:=yubi yubi_model:=official)
 /**:
   ros__parameters:
     model:
@@ -15,10 +17,11 @@
       ee_rotation: rotvec
       default_task_label: "Throw the tomato can into the trash bin"
     ee_servo:
-      servo_params_file: servo_sobit_home_yubi_pi05cup.yaml
-      max_lin_step_m: 0.03
-      max_ang_step_rad: 0.15
-      max_lag_m: 0.10
+      servo_params_file: servo_sobit_home_yubi_shelf.yaml
+      # Per 50 Hz servo tick (runtime.action_interpolation_multiplier 5): 0.6 m/s, 1.5 rad/s.
+      max_lin_step_m: 0.012
+      max_ang_step_rad: 0.03
+      max_lag_m: 0.15                     # ~0.15 s servo lag at 0.6 m/s stays inside
       max_lag_rad: 0.5
     runtime:
       control_hz: 10.0
@@ -27,6 +30,8 @@
       aggregate_fn_name: newest
       async_enabled: true
       single_step_mode: false
+      # 5 servo targets per row (50 Hz) instead of a 10 Hz jump-and-wait.
+      action_interpolation_multiplier: 5
     rtc:
       enabled: false
     logging:
