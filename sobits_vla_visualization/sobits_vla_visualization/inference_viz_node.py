@@ -91,6 +91,7 @@ class InferenceViz(Node):
         self._history = int(p('history_chunks', 4).value)
         self._image_hz = float(p('image_hz', 10.0).value)
         self._ghost = str(p('ghost', 'end').value)  # end | due | off
+        self._view_distance = float(p('view_distance', 0.7).value)
         desc_topic = p('robot_description_topic', '/{robot}/robot_description').value
         self._js_topic = p('joint_states_topic', '').value
         save_dir = os.path.expanduser(p('save_dir', '').value)
@@ -126,7 +127,7 @@ class InferenceViz(Node):
         self._js_sub = None
         self._look_at: Optional[np.ndarray] = None
         self._episode = 0
-        self._start_recording('idle')
+        self._start_recording('idle', save=False)
 
         self._tf_buffer = tf2_ros.Buffer(cache_time=Duration(seconds=30))
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
@@ -154,10 +155,10 @@ class InferenceViz(Node):
         sides = c.all_sides() if c else []
         kinds = {key_kind(k) for k in c.keys} if c else set()
         return rs.blueprint(self._fixed, list(self._cams), sides,
-                            'joint' in kinds, 'base' in kinds, self._look_at)
+                            'joint' in kinds, 'base' in kinds, self._look_at, self._view_distance)
 
-    def _start_recording(self, name: str) -> None:
-        self._rec.start(name, self._blueprint())
+    def _start_recording(self, name: str, save: bool = True) -> None:
+        self._rec.start(name, self._blueprint(), save)
         self._styled.clear()
         if self._urdf_path:
             self._log_models()
@@ -213,6 +214,8 @@ class InferenceViz(Node):
                 store.clear()
             self._sent_tcp.clear()
             self._rec.flush()
+            # Close the episode file: cameras and TF between episodes would grow it without end.
+            self._start_recording('idle', save=False)
 
     # ---- robot model, TF, joints ------------------------------------------------------
     def _on_urdf(self, msg: String) -> None:

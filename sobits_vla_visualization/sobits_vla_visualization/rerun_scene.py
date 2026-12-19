@@ -88,12 +88,13 @@ def _plots(name: str, origin: str) -> rrb.TimeSeriesView:
 
 def blueprint(fixed_frame: str, cameras: Sequence[str], sides: Sequence[str],
               has_joints: bool = False, has_base: bool = False,
-              look_at: Optional[np.ndarray] = None) -> rrb.Blueprint:
+              look_at: Optional[np.ndarray] = None, view_distance: float = 0.7) -> rrb.Blueprint:
     """3D scene + camera column on top; tabs of plots below. `look_at` aims the 3D eye."""
     eye = None
     if look_at is not None:
-        # Front-left of and above the hands, about 1 m out: grippers and target stay in view.
-        eye = rrb.EyeControls3D(position=np.asarray(look_at) + [0.6, 0.55, 0.5],
+        # Front-left of and above the hands, `view_distance` out.
+        d = np.array([0.45, 0.4, 0.35]) * view_distance / np.linalg.norm([0.45, 0.4, 0.35])
+        eye = rrb.EyeControls3D(position=np.asarray(look_at) + d,
                                 look_target=np.asarray(look_at))
     scene = rrb.Spatial3DView(
         name='scene', origin='/',
@@ -134,11 +135,14 @@ class Recorder:
         self.rec: Optional[rr.RecordingStream] = None
         self.path = ''
 
-    def start(self, name: str, bp: rrb.Blueprint) -> rr.RecordingStream:
+    def start(self, name: str, bp: rrb.Blueprint, save: bool = True) -> rr.RecordingStream:
+        """Open a recording; `save=False` keeps it live only (between episodes)."""
+        if self.rec is not None:
+            self.rec.flush()  # the old stream (and its file) closes once dropped
         self.rec = rr.RecordingStream(APP_ID, recording_id=uuid.uuid4())
         sinks = [rr.GrpcSink(self.url)]
         self.path = ''
-        if self.save_dir:
+        if self.save_dir and save:
             os.makedirs(self.save_dir, exist_ok=True)
             safe = re.sub(r'[^A-Za-z0-9_.-]+', '_', name).strip('_')
             self.path = os.path.join(self.save_dir, f'{safe}.rrd')

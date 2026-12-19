@@ -69,6 +69,7 @@ plots, the web viewer and file recording; this package only maps ROS and deploy 
 | `deploy_node` | `sobits_vla_deploy` | deploy node name (feeds `~/action_chunk`, `~/status`) |
 | `fixed_frame` | `base_footprint` | 3D view and trail frame |
 | `extra_cameras` | `['']` | extra image topics (raw or `.../compressed`) |
+| `view_distance` | `0.7` | start distance [m] of the 3D eye from the TCPs |
 | `ghost` | `end` | ghost robot at the last chunk row (`end`), the row due now (`due`), or `off` |
 | `robot_description_topic` | `/{robot}/robot_description` | URDF topic |
 | `joint_states_topic` | `''` | measured joints; `''` = the topic the deploy feed names |
