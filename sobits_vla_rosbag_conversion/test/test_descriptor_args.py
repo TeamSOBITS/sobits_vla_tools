@@ -25,7 +25,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""descriptor_args of a conversion: the parameter, else the recordings' own (one variant per dataset)."""
+"""descriptor_args of a conversion: the parameter, else the recordings' own (one per dataset)."""
 import json
 import logging
 import os
@@ -55,7 +55,8 @@ def _meta(directory, args):
 def test_the_parameter_wins(tmp_path):
     """An explicit descriptor_args is used as given."""
     _meta(tmp_path / 'a', ['hand=yubi'])
-    assert RosbagConversionNode._descriptor_args(_node(tmp_path), ['hand=en02_op']) == {'hand': 'en02_op'}
+    got = RosbagConversionNode._descriptor_args(_node(tmp_path), ['hand=en02_op'])
+    assert got == {'hand': 'en02_op'}
 
 
 def test_taken_from_the_recordings(tmp_path):

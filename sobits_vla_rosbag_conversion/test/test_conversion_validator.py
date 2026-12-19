@@ -266,11 +266,16 @@ class TestSniffSkipsBagsWithoutTopic:
 
 
 def test_camera_info_image_size_uses_the_roi_and_binning():
-    """A cropped stream (image_proc crop_decimate) keeps the sensor size in width / height: the image is the ROI."""
+    """
+    Take the ROI as the image size of a cropped stream.
+
+    image_proc crop_decimate keeps the sensor size in width / height: the image is the ROI.
+    """
     from types import SimpleNamespace as NS
     from sobits_vla_rosbag_conversion.pipeline.validator import camera_info_image_size
     roi = NS(width=640, height=480)
-    assert camera_info_image_size(NS(width=816, height=612, roi=roi, binning_x=0, binning_y=0)) == (640, 480)
+    assert camera_info_image_size(
+        NS(width=816, height=612, roi=roi, binning_x=0, binning_y=0)) == (640, 480)
     assert camera_info_image_size(NS(width=816, height=612, roi=NS(width=0, height=0),
                                      binning_x=2, binning_y=2)) == (408, 306)
     assert camera_info_image_size(NS(width=1280, height=720)) == (1280, 720)

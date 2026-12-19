@@ -97,8 +97,9 @@ _SCHEMA = {
     # processor). Kept declared so an old yaml fails loudly instead of silently.
     'use_relative_actions': P(False),
     'skip_static_threshold': P(0.0),
-    # xacro arg overrides "name=value" (e.g. hand=en02_op) picking the descriptor's `requires` variants;
-    # [''] takes them from the recordings (robot_info.descriptor_args of recorded_bags_meta.yaml).
+    # xacro arg overrides "name=value" (e.g. hand=en02_op) picking the descriptor's `requires`
+    # variants; [''] takes them from the recordings (robot_info.descriptor_args of
+    # recorded_bags_meta.yaml).
     'descriptor_args': P(['']),
     # Per-config trim of the shared robot descriptor.
     'exclude': {
@@ -395,7 +396,11 @@ class RosbagConversionNode(Node):
         return all_tasks, all_users, robot_info, ref['sensors']
 
     def _descriptor_args(self, given) -> dict:
-        """Descriptor args from the parameter, else the ones the recorder wrote (one dataset, one variant)."""
+        """
+        Return the descriptor args from the parameter, else the ones the recorder wrote.
+
+        One dataset, one variant.
+        """
         args = dict(item.split('=', 1) for item in given if '=' in item)
         if args:
             return args
@@ -404,7 +409,8 @@ class RosbagConversionNode(Node):
             return {}
         for meta_file in self._discover_meta_files():
             with open(meta_file) as f:
-                recorded = ((yaml.safe_load(f) or {}).get('robot_info') or {}).get('descriptor_args') or []
+                info = (yaml.safe_load(f) or {}).get('robot_info') or {}
+                recorded = info.get('descriptor_args') or []
             found[meta_file] = dict(item.split('=', 1) for item in recorded if '=' in item)
         variants = {tuple(sorted(a.items())) for a in found.values()}
         if len(variants) > 1:

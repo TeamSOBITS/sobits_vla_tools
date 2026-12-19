@@ -179,12 +179,17 @@ CAMERA_INFO_MISS_LIMIT = 3
 
 
 def camera_info_image_size(msg) -> Tuple[int, int]:
-    """(width, height) of the images a CameraInfo describes: its ROI (a crop) if set, over the binning (REP 104)."""
+    """
+    Return (width, height) of the images a CameraInfo describes.
+
+    Its ROI (a crop) if set, over the binning (REP 104).
+    """
     roi = getattr(msg, 'roi', None)
     w, h = int(msg.width), int(msg.height)
     if roi is not None and int(roi.width) > 0 and int(roi.height) > 0:
         w, h = int(roi.width), int(roi.height)
-    return w // max(int(getattr(msg, 'binning_x', 0)), 1), h // max(int(getattr(msg, 'binning_y', 0)), 1)
+    return (w // max(int(getattr(msg, 'binning_x', 0)), 1),
+            h // max(int(getattr(msg, 'binning_y', 0)), 1))
 
 
 def _fill_shapes_from_camera_info(shapes, unresolved_set, info_topics, candidate_bag_dirs):
