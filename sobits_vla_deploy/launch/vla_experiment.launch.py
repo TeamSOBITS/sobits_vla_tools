@@ -213,7 +213,7 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
         LaunchConfiguration('enable_world_reset').perform(context)
     )
     actions += world_reset_actions(
-        world_reset_config, enable_world_reset, use_sim_time, prefix,
+        world_reset_config, enable_world_reset, use_sim_time,
         'episode resets will not teleport the scene.', robot_name,
     )
     actions += controller_and_teleop_actions(

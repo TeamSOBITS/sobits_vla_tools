@@ -121,7 +121,7 @@ def _create_deploy_node(context, *args, **kwargs):
         LaunchConfiguration('enable_world_reset').perform(context)
     )
     actions += world_reset_actions(
-        world_reset_config, enable_world_reset, use_sim_time, prefix,
+        world_reset_config, enable_world_reset, use_sim_time,
         'STOP/RESET will not reset the scene.', robot_name,
     )
     actions += controller_and_teleop_actions(
