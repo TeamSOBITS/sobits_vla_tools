@@ -43,6 +43,7 @@ from sobits_vla_common.ee_relative import (
     EEGroup, relative_pose7, rot_to_quat, to_relative_ee, to_relative_state,
 )
 from sobits_vla_common.lerobot_adapter import RunningQuantileStats
+from sobits_vla_common.quantile_stats import DEFAULT_MIN_RANGE, quantile_stats
 import torch
 
 _BATCH_CHUNKS = 10_000
@@ -113,6 +114,14 @@ def compute_relative_action_stats(
             actions, states, starts[i:i + _BATCH_CHUNKS], chunk_size, mask, ee_groups)
         running.update(chunks.reshape(-1, actions.shape[1]).astype(np.float32))
     stats = running.get_statistics()
+    # Same near-constant-dim guard as the dataset stats (quantile_stats, 9a5adf6): a tiny
+    # q01..q99 span would scale rare motions far outside [-1, 1] under QUANTILES (pi0.5).
+    if np.any(stats['q99'] - stats['q01'] < DEFAULT_MIN_RANGE):
+        rows = relative_chunks(actions, states, starts, chunk_size, mask, ee_groups)
+        q, narrow = quantile_stats(
+            rows.reshape(-1, actions.shape[1]), np.repeat(episode_index[starts], chunk_size))
+        stats.update({k: v.astype(np.asarray(stats[k]).dtype) for k, v in q.items()})
+        logging.info(f'Relative action quantiles: per-episode envelope on narrow dims {narrow}')
     logging.info(
         f'Relative action stats ({len(starts)} chunks, chunk_size={chunk_size}): '
         f'joint_dims={sum(mask)}, ee_groups={[g.arm for g in ee_groups]}, '
