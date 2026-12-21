@@ -95,7 +95,6 @@ def world_reset_actions(
     world_reset_config: str,
     enable_world_reset: bool,
     use_sim_time: bool,
-    prefix: str,
     missing_scene_msg: str,
     robot_name: str,
 ) -> list:
@@ -118,8 +117,8 @@ def world_reset_actions(
             name='world_reset_node',
             namespace=robot_name,
             output='screen',
-            prefix=prefix or None,
-            additional_env={'PYTHONNOUSERSITE': '1'} if not prefix else None,
+            # System python, never the pixi env: the gz backend needs the gz-transport bindings it lacks.
+            additional_env={'PYTHONNOUSERSITE': '1'},
             parameters=[
                 world_reset_config,
                 {'use_sim_time': use_sim_time},
