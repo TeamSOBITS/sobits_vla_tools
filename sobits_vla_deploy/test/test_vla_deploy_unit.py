@@ -822,7 +822,11 @@ class _StubNode:
         self._obs_builder = obs_builder
         self._tf_buffer = object()
         self._servo_targets = servo_targets
+        self._odom_targets = None
         self._logger = _StubLogger()
+
+    def _measured_targets(self):
+        return LeRobotDeployNode._measured_targets(self)
 
     def get_logger(self):
         return self._logger
