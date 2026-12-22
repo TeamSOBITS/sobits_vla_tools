@@ -24,7 +24,7 @@
 # CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-"""Targets in the odometry frame (ee_servo.tracker: wbc)."""
+"""Targets in the odometry frame (ee_servo.tracker: wbc) and the demo replay that tests them."""
 
 import os
 import sys
@@ -41,6 +41,7 @@ from sobits_vla_deploy.action_chunk_buffer import ActionChunkBuffer  # noqa: E40
 from sobits_vla_deploy.inference_engine import InferenceEngine  # noqa: E402
 from sobits_vla_deploy.launch_helpers import wbc_launch_arguments  # noqa: E402
 from sobits_vla_deploy.odom_targets import OdomTargets, pose_matrix, pose_values  # noqa: E402
+from sobits_vla_deploy.replay_policy import ReplayPolicy  # noqa: E402
 
 AXES = ('x', 'y', 'z', 'rx', 'ry', 'rz')
 
@@ -128,3 +129,87 @@ def test_chunk_keeps_the_pose_of_its_observation_while_the_base_moves():
         engine.stop()
         rclpy.shutdown()
     assert [step[f'ee.right.{a}'] for a in 'xyz'] == pytest.approx([0.6, -0.2, 0.8])
+
+
+def _replay(buffer, clock, **kw):
+    n = 21
+    columns = {f'ee.right.{a}': np.zeros(n) for a in AXES}
+    columns['ee.right.x'] = np.linspace(0.4, 1.4, n)
+    columns['finger'] = np.linspace(0.0, 1.0, n)
+    options = {'approach_s': 0.0, 'latency_s': 0.0, **kw}
+    return ReplayPolicy(
+        columns, 10.0, ['finger', 'other', *(f'ee.right.{a}' for a in AXES)], 5, 10.0, 'rotvec',
+        now_fn=lambda: clock[0], pose_fn=_targets(buffer).reference_pose,
+        origin_fn=lambda: _targets(buffer).reference_pose('base_footprint'), **options)
+
+
+def test_replay_stays_in_the_room_while_the_base_moves():
+    buffer, clock = _Buffer(_base(1.0, 0.0, 0.0)), [100.0]
+    policy, state = _replay(buffer, clock), {**_step([0.3, 0, 0, 0, 0, 0]), 'other': 0.7}
+    steps, _, _ = policy.predict({}, state)
+    assert len(steps) == 5
+    assert steps[0]['ee.right.x'] == pytest.approx(0.45)
+    assert steps[0]['finger'] == pytest.approx(0.05)
+    assert steps[0]['other'] == 0.7
+    clock[0], buffer.T = 101.0, _base(1.5, 0.2, 0.3)
+    step = policy.predict({}, state)[0][0]
+    there = _targets(buffer).to_odom(step)
+    assert [there[f'ee.right.{a}'] for a in 'xyz'] == pytest.approx([1.95, 0.0, 0.5])
+    clock[0] = 200.0  # after the end it holds the last pose
+    last = _targets(buffer).to_odom(policy.predict({}, state)[0][-1])
+    assert last['ee.right.x'] == pytest.approx(2.4)
+
+
+def test_replay_places_the_demo_by_its_own_frame():
+    """Demo poses in base_footprint, the robot's in body_lift_link 0.5 m above it."""
+    buffer = _Buffer(_base(1.0, 0.0, 0.0), lift=0.5)
+    policy = _replay(buffer, [0.0], approach_s=2.0)
+    step = policy.predict({}, _step([0.3, 0, 0.1, 0, 0, 0]))[0][0]
+    assert [step[f'ee.right.{a}'] for a in 'xyz'] == pytest.approx([0.3, 0.0, 0.1], abs=2e-3)
+    policy = _replay(buffer, [0.0])
+    step = policy.predict({}, _step([0.3, 0, 0.1, 0, 0, 0]))[0][0]
+    assert [step[f'ee.right.{a}'] for a in 'xyz'] == pytest.approx([0.45, 0.0, -0.5])
+
+
+def test_replay_speed_and_approach():
+    clock = [0.0]
+    policy = _replay(_Buffer(_base(0, 0, 0)), clock, speed=0.5, approach_s=2.0)
+    state = _step([0.3, 0, 0, 0, 0, 0])
+    first = policy.predict({}, state)[0][0]
+    assert 0.3 < first['ee.right.x'] < 0.31  # starts where the hand is
+    clock[0] = 3.9  # 2 s into the path at half speed = 1 s of the demo
+    assert policy.predict({}, state)[0][0]['ee.right.x'] == pytest.approx(0.9)
+
+
+def test_replay_refuses_a_dataset_without_hand_poses():
+    with pytest.raises(ValueError):
+        ReplayPolicy({'finger': np.zeros(3)}, 10.0, ['ee.right.x'], 5, 10.0, 'rotvec',
+                     now_fn=lambda: 0.0, pose_fn=lambda: np.eye(4),
+                     origin_fn=lambda: np.eye(4))
+
+
+def test_pose_values_inverts_pose_matrix():
+    values = [0.1, 0.2, 0.3, 0.5, -1.2, 2.0]
+    assert pose_values(pose_matrix(values, 'rotvec'), 'rotvec') == pytest.approx(values)
+
+
+def test_launch_arguments_of_the_controller(tmp_path):
+    config = tmp_path / 'deploy.yaml'
+    config.write_text('/**: {ros__parameters: {ee_servo: {tracker: wbc}, robot: {descriptor_id: '
+                      'sobit_home, descriptor_args: [hand_left_type=yubi, yubi_model=official]}}}')
+    assert wbc_launch_arguments(str(config)) == {
+        'robot': 'sobit_home', 'mode': 'whole_body',
+        'xacro_args': 'hand_left_type:=yubi yubi_model:=official'}
+    config.write_text('/**: {ros__parameters: {ee_servo: {max_lag_m: 0.1}}}')
+    assert wbc_launch_arguments(str(config)) == {}
+
+
+def test_replay_approach_is_defined_at_every_time():
+    """Rounding must not leave the range of the interpolation near its end."""
+    clock = [0.0]
+    policy = _replay(_Buffer(_base(0, 0, 0)), clock, approach_s=5.0)
+    state = _step([0.3, 0, 0, 0, 0, 0.5])
+    xs = []
+    for clock[0] in np.arange(0.0, 5.5, 0.0037):
+        xs.append(policy.predict({}, state)[0][0]['ee.right.x'])
+    assert np.abs(np.diff(xs)).max() < 0.01

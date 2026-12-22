@@ -316,6 +316,10 @@ robot:
 The node refuses to start when the policy also commands the base, the arms or the lift, or with RTC.
 The controller does not know the furniture: keep the robot clear of it.
 
+`model.fake_policy: true` with `model.replay: {dataset: <local LeRobot dataset>, episode: 2, speed: 0.5}`
+plays a recorded demo instead of a policy, as chunks relative to the moving robot. It needs pyarrow:
+start it with `pixi_manifest:=`, not with the `fake_policy` launch argument.
+
 ### Limitations
 
 Composed targets are absolute in the descriptor's EE `reference_frame`

@@ -104,6 +104,15 @@ _SCHEMA = {
         'dataset_repo_id': P(''),
         # Dry run: hold-pose stand-in policy, no lerobot/torch needed.
         'fake_policy': P(False),
+        # With fake_policy: replay an episode of a local LeRobot dataset instead of holding still.
+        # The demo's frame (base_footprint) is put on the robot's at PLAY. '' = off.
+        'replay': {
+            'dataset': P(''),
+            'episode': P(0),
+            'speed': P(1.0),
+            'approach_s': P(4.0),  # from the measured pose to the demo's first
+            'latency_s': P(0.15),  # pretended inference time
+        },
         # Dream-1 (Dream Labs) over dream.DreamClient, no lerobot/torch. See README.
         'dream': {
             'enabled': P(False),
@@ -409,7 +418,9 @@ class LeRobotDeployNode(Node):
 
     def _init_policy(self) -> None:
         action_keys = self._joint_features + self._mobile_base_features + self._ee_features
-        if self._model_fake_policy:
+        if self._model_fake_policy and self._replay.dataset:
+            self._apply_bundle(self._replay_bundle(action_keys))
+        elif self._model_fake_policy:
             self._apply_bundle(fake_bundle(action_keys, self._actions_per_chunk))
             self.get_logger().warning('model.fake_policy: holding pose, no real inference.')
         elif self._dream_enabled:
@@ -437,6 +448,24 @@ class LeRobotDeployNode(Node):
         else:
             self._apply_bundle(self._load_policy_bundle())
         self._check_model_flags()
+
+    def _replay_bundle(self, action_keys: List[str]) -> Any:
+        """model.replay.* -> a policy that plays one dataset episode."""
+        from sobits_vla_deploy.replay_policy import load_episode, replay_bundle, ReplayPolicy
+
+        if self._ee_tracker != 'wbc':
+            raise RuntimeError('model.replay needs ee_servo.tracker: wbc (it places the demo in '
+                               'the odometry frame).')
+        columns, fps, frame = load_episode(self._replay.dataset, self._replay.episode)
+        self.get_logger().warning('model.replay: episode {} of {}, no inference.'.format(
+            self._replay.episode, self._replay.dataset))
+        return replay_bundle(ReplayPolicy(
+            columns, fps, action_keys, self._actions_per_chunk, self._control_hz,
+            self._ee_rotation, now_fn=lambda: self.get_clock().now().nanoseconds * 1e-9,
+            pose_fn=lambda: self._odom_targets.reference_pose(),
+            origin_fn=lambda: self._odom_targets.reference_pose(frame),
+            speed=float(self._replay.speed), approach_s=float(self._replay.approach_s),
+            latency_s=float(self._replay.latency_s), logger=self.get_logger()))
 
     def _init_odom_targets(self) -> None:
         """With the whole-body controller, targets are fixed in the odometry frame."""
@@ -1087,6 +1116,7 @@ class LeRobotDeployNode(Node):
             raise RuntimeError(
                 f'ee_servo.tracker must be servo or wbc, got {self._ee_tracker!r}.')
         self._ee_odom_frame = str(params.ee_servo.odom_frame)
+        self._replay = params.model.replay
         self._ee_ramp_lin_mps = float(params.ee_servo.ramp_max_lin_mps)
         self._ee_ramp_ang_radps = float(params.ee_servo.ramp_max_ang_radps)
 
