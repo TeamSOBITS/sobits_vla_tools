@@ -706,9 +706,12 @@ def _patch_pin_padded_action_dims() -> None:
         return
     import contextvars
 
-    import torch
-    from lerobot.policies.pi0 import modeling_pi0 as m0
-    from lerobot.policies.pi05 import modeling_pi05 as m5
+    try:
+        import torch
+        from lerobot.policies.pi0 import modeling_pi0 as m0
+        from lerobot.policies.pi05 import modeling_pi05 as m5
+    except ImportError:  # model.fake_policy and the server backends run without them
+        return
 
     real_dim = contextvars.ContextVar('sobits_real_action_dim', default=None)
 
