@@ -26,6 +26,8 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
+from glob import glob
+
 from setuptools import find_packages, setup
 
 package_name = 'sobits_vla_visualization'
@@ -37,13 +39,19 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='VALENTIN Keith',
     maintainer_email='kvalentincardenas@gmail.com',
-    description='Analysis and plotting for SOBITS VLA evaluation episode logs.',
+    description='Predicted action chunks vs robot motion in a Rerun web viewer.',
     license='BSD-3-Clause',
+    entry_points={
+        'console_scripts': [
+            'inference_viz = sobits_vla_visualization.inference_viz_node:main',
+        ],
+    },
     extras_require={
         'test': [
             'pytest',

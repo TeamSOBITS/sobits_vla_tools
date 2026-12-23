@@ -6,7 +6,7 @@ The shared hub for the VLA tools pipeline: robot descriptors, the ROS
 parameter-schema loader, the LeRobot version-compat seam, gamepad input, and
 world-reset. Every other package (`sobits_vla_rosbag_collection`,
 `sobits_vla_rosbag_conversion`, `sobits_vla_training`, `sobits_vla_deploy`,
-`sobits_vla_visualization`) depends on this one; it depends on none of them.
+`sobits_vla_scripted`, `sobits_vla_visualization`) depends on this one; it depends on none of them.
 It sits "below" the rosbag → dataset → training → deploy → eval pipeline,
 supplying the config/robot-descriptor plumbing every stage reads.
 
@@ -15,12 +15,38 @@ supplying the config/robot-descriptor plumbing every stage reads.
 | Executable | Language | Role |
 |---|---|---|
 | `gamepad_clt_node` | C++ | Translates `/joy` button presses into `sobits_interfaces/srv/VlaCommand` requests against the collection or deploy stage. |
-| `world_reset_node` | Python (`scripts/world_reset_node`) | Teleports the scene/robot back to a preset between episodes in Gazebo. |
-| `new_robot` | Python (`scripts/new_robot`) | Scaffolds a new robot descriptor YAML from a template. |
+
+The world reset node the collection/deploy stages start between episodes is
+sobits_sim_worlds' `world_reset_node.py` (`~/reset_simulation`,
+`simulation_interfaces/srv/ResetSimulation`); its parameters are this package's
+`config/world_reset_<robot>.yaml` (robot reset pose, wheel straightening,
+backend) and `world_reset.task`, one task of `config/tasks/` here
+(`sobits_vla_common/<task>`, one task per file; sobits_sim_worlds ADR 0003).
 
 None of these are meant to be run standalone in production — they are
 brought up by the collection/deploy launch files (see those packages'
-READMEs) or invoked directly for scaffolding.
+READMEs).
+
+## Robot descriptor
+
+`robot_descriptor.load_robot_descriptor(robot_id, overrides=None)` loads
+`<robot_id>_description/config/<robot_id>.robot.yaml` through
+`sobits_robot_descriptor` and applies `config/robot_overrides_<robot_id>.yaml`
+(VLA-only values keyed by descriptor names), with a stage's `robot_overrides`
+block deep-merged on top:
+
+```yaml
+descriptor_package: sobit_home_description   # only when it is not <robot_id>_description
+groups:      {<group>: {active, max_joint_delta, relative_exclude, features}}
+mobile_base: {active, features, max_vel_x/y/z/theta, linear_deadband, angular_deadband}
+cameras:     {<camera>: {active, compressed, encoding, depth: {active, compressed, encoding}}}
+ee:          {<ee>: {active}}
+```
+
+Defaults: groups/colour cameras/ee active, `features` = joint names,
+`max_joint_delta`/`max_vel_*`/deadbands 0, `compressed` when a compressed topic
+exists, depth inactive. A depth stream appears as the camera entry
+`<camera>_depth` (`is_depth`). Unknown names or keys raise.
 
 ## Parameters
 
@@ -34,9 +60,18 @@ nodes:
   `gamepad.command_service`, `gamepad.controller`,
   `gamepad.button_cooldown_duration`, `gamepad.deploy_service_match`, plus a
   per-controller `gamepad.<controller>.button_mapping.*` tree.
-- `world_reset_node.py` — scene/model names, reset presets, and the
-  `robot.*` tree (joint reset poses) read from
-  `sobits_vla_common/config/world_reset_<robot>.yaml`.
+- `config/world_reset_<robot>.yaml` — parameters of sobits_sim_worlds' `world_reset_node.py` (schema in
+  `sobits_sim_worlds/randomization/world_reset_node.py`): the robot side (joint reset poses, wheel straightening,
+  backend) and `world_reset.task`, the task it places: a sobits_sim_worlds `config/tasks/` name, or
+  `sobits_vla_common/<task>` for this package's own `config/tasks/` (the SOBIT HOME and YUBI tasks, one task per
+  file; sobits_sim_worlds ADR 0003).
+
+`sobits_vla_common/layered_config.py` resolves the layered stage configs: a
+file with a top-level `extends:` (a stem in the stage package's `config/`, or a
+path relative to the file) is merged onto its base and written to
+`~/.cache/sobits_vla/configs/`; plain files come back unchanged. The deploy,
+collection, conversion and training launches and the world reset configs go
+through it (format: sobits_vla_deploy's README, "Configs").
 
 ## Topics / services
 
@@ -48,7 +83,7 @@ namespaced. Consumers address it by the owner's relative name,
 | Node | Advertises | Consumes |
 |---|---|---|
 | `gamepad_clt_node` | — | `joy` (`sensor_msgs/Joy`, robot I/O, absolute via remap); also `<owner>/status` (`VlaStatus`, both stages) to follow the stage state (auto-save, terminal calls); `gamepad.command_service` param, e.g. `sobits_vla_deploy/command` or `vla_rosbag_collection/command` |
-| `world_reset_node` | `~/reset_world` (`sobits_interfaces/srv/VlaResetWorld`) | robot model/joint topics from the descriptor (absolute) |
+| `world_reset_node` (sobits_sim_worlds) | `~/reset_simulation` (`simulation_interfaces/srv/ResetSimulation`: `SCOPE_STATE` resets robot and task, `SCOPE_SPAWNED` removes the task's objects) | robot joint topics from its world_reset config (absolute) |
 
 ## Outputs
 
@@ -61,7 +96,6 @@ per-package Outputs sections for the `output_root()` convention
 
 ```
 ros2 run sobits_vla_common gamepad_clt_node --ros-args -p gamepad.command_service:=vla_rosbag_collection/command
-ros2 run sobits_vla_common new_robot --help
 ```
 
 In practice these are brought up by `rosbag_collection.launch.py` /
@@ -71,7 +105,7 @@ In practice these are brought up by `rosbag_collection.launch.py` /
 
 ```
 # Inside the jazzy_sobit_home_2_moveit_ws container:
-cd /home/rg-station-04-keith/colcon_ws
+cd ~/colcon_ws
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
 colcon test --packages-select sobits_vla_common --test-result-base build/sobits_vla_common
 colcon test-result --test-result-base build/sobits_vla_common

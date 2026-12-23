@@ -1,0 +1,627 @@
+{
+ "task": "sobit_home_pickup_block",
+ "seed": 0,
+ "resets": 20,
+ "runs": [
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.034442185,
+     -0.47420456,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     1.992057158,
+     -0.524108325,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.001127472,
+     -0.509506586,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.028379859,
+     -0.519668727,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     1.997659695,
+     -0.491661796,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.040811289,
+     -0.499531314,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     1.978183784,
+     -0.47441958,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.0118369,
+     -0.524949366,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.040974626,
+     -0.451721452,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.031021724,
+     -0.459783405,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     1.981014757,
+     -0.477016825,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.039883829,
+     -0.481601607,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     1.997214272,
+     -0.539929879,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     1.993417184,
+     -0.488911303,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.041301105,
+     -0.453339363,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     1.997700978,
+     -0.463469007,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     1.976049231,
+     -0.469497217,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.00486993,
+     -0.54859583,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.021970469,
+     -0.510117646,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "box_to_pick"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     2.05,
+     -1.9,
+     0.0,
+     0.0,
+     0.0,
+     0.70710808,
+     0.707105483
+    ],
+    [
+     "set_pose",
+     "box_to_pick",
+     2.032484498,
+     -0.48318468,
+     0.45,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}

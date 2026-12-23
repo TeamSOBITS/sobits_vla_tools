@@ -1,0 +1,156 @@
+/**:
+  ros__parameters:
+    # =========================================================================
+    # SOBIT HOME default (robot:=sobit_home): left arm — PI0.5 (VLM-LoRA). Experiment configs extend this
+    # file (top-level `extends: training_config_sobit_home`) and live in the research repo.
+    #
+    # Dataset : team-sobits/sobit_home_left_sim-pu_block-abs-332ep (10 fps, absolute actions)
+    # Policy  : PI0.5 (PaliGemma 2B + Gemma 300M action expert, flow matching)
+    # Robot   : left arm only, 2 cameras (head + hand_left), mobile base
+    # DOF     : 19 (head×2 + body×1 + arm_left×6 + hand_left×7 + base [x,y,θ])
+    # Recipe  : openpi-aligned LoRA + full SigLIP/projector (openpi never freezes SigLIP);
+    # =========================================================================
+
+    policy: pi05
+
+    robot:
+      descriptor_id: sobit_home_v1_1
+      # exclude trims the shared descriptor to this task's subset.
+      # Unknown names raise.
+      exclude:
+        groups: ["arm_right", "hand_right"]
+        cameras: ["hand_right_camera"]
+        # Dataset carries no EE-pose features.
+        ee: [left, right]
+        mobile_base: false
+
+    # =========================================================================
+    # Dataset
+    # =========================================================================
+    dataset:
+      # Canonical name of the legacy pickup_the_block-left-abs-gazebo repo (byte-equal).
+      repo_id: "team-sobits/sobit_home_left_sim-pu_block-abs-332ep"
+      # Video decode is the bottleneck at native resolution — keep this high.
+      num_workers: 12
+      # ~16 of 332 episodes held out to watch overfitting.
+      eval_split: 0.05
+      # Dataset keys already match PI0.5 conventions.
+      rename_map: []
+
+    # =========================================================================
+    # Checkpoint / resume
+    # =========================================================================
+    checkpoint:
+      output_dir: ""
+      resume: false
+      # Deletes output_dir before training (ignored when resume is true).
+      overwrite: true
+      # Official PI0.5 base weights; a local path works too.
+      pretrained_path: "lerobot/pi05_base"
+      save_freq: 10000
+      save_checkpoint: true
+
+    # =========================================================================
+    # Training loop
+    # =========================================================================
+    training:
+      steps: 30000
+      # openpi pairs batch 32 with lr 2.5e-5; full SigLIP adds ~8 GB (Adam + frozen copy), drop to 24 -> 16 on OOM (32 GB).
+      # lerobot has NO gradient accumulation — effective batch = batch_size.
+      batch_size: 32
+      seed: 1000
+      use_policy_training_preset: true
+      log_freq: 100
+      eval_steps: 1000
+
+    num_gpus: 1
+
+    # =========================================================================
+    # Weights & Biases
+    # =========================================================================
+    wandb:
+      project: "sobits_vla_training"
+      entity: ""
+      run_name: "sobit_home_left_sim-pu_block-abs-332ep-pi05_vlmlora_vision-openpi-recipe"
+      run_id: ""
+      mode: "online"
+      notes: "PI0.5 VLM-LoRA, openpi-aligned recipe: attn(q,k,v,o)+MLP adapters on VLM+expert, r=32 alpha=32, full SigLIP+projector, preset LR 2.5e-5"
+      disable_artifact: true
+
+    # =========================================================================
+    # HuggingFace Hub push — FINAL-step model + processors.
+    # =========================================================================
+    hub:
+      push_to_hub: true
+      # _vision: ..._openpi-... holds the frozen-SigLIP weights, ...-pi05_vlmlora-... the thin recipe (r16, q/v).
+      repo_id: "team-sobits/sobit_home_left_sim-pu_block-abs-332ep-pi05_vlmlora_vision-steps30k-decay30k"
+      private: false
+      save_checkpoints: true
+
+    # =========================================================================
+    # LoRA / PEFT — openpi-aligned (pi0_libero_low_mem_finetune).
+    # =========================================================================
+    peft:
+      method_type: "LORA"
+      # openpi: r=16 (VLM) / r=32 (expert); one shared rank, so take the expert's.
+      r: 32
+      # alpha/r = 1 per openpi.
+      lora_alpha: 32
+      lora_dropout: 0.05
+      # Attention (q,k,v,o) + MLP (gate,up,down) in both stacks + action/time projections.
+      # pi05 has time_mlp_in/out and no state_proj (state is tokenized), unlike pi0.
+      target_modules: "(.*\\.(gemma_expert|language_model)\\..*\\.(self_attn\\.(q|k|v|o)_proj|mlp\\.(gate|up|down)_proj)|model\\.(action_in_proj|action_out_proj|time_mlp_in|time_mlp_out))"
+      # SigLIP + projector trained in full (peft modules_to_save), as openpi does; LoRA has no adapters there.
+      full_training_modules: ["vision_tower", "multi_modal_projector"]
+
+    # =========================================================================
+    # PI0.5 policy overrides — these win over config/policies/pi05.yaml.
+    # =========================================================================
+    policy_overrides:
+
+      # --- Action chunking ---
+      # 50 @ 10 fps = 5 s per inference call; pi05_base was pretrained at 50.
+      chunk_size: 50
+      n_action_steps: 50
+      n_obs_steps: 1
+
+      # --- Model ---
+      paligemma_variant: "gemma_2b"
+      action_expert_variant: "gemma_300m"
+      dtype: "bfloat16"
+
+      # --- Flow matching ---
+      num_inference_steps: 10
+
+      # --- Vision --- (PI0.5 resizes all cameras to 224×224 internally)
+      image_resolution:
+        - 224
+        - 224
+      empty_cameras: 0
+
+      # Keep false: true sets requires_grad=False on SigLIP and pins it to eval mode.
+      freeze_vision_encoder: false
+
+      # Required at this batch on 32 GB (~35% less VRAM, ~25% slower steps).
+      gradient_checkpointing: true
+
+      train_expert_only: false
+
+      # use_peft = "pretrained_path IS an adapter repo"; LoRA training is switched on by peft: above.
+      use_peft: false
+
+      tokenizer_max_length: 200
+
+      # Absolute joint-space actions for this task.
+      use_relative_actions: false
+
+      # --- Optimisation --- openpi keeps the full-FT schedule for LoRA.
+      optimizer_lr: 2.5e-5
+      optimizer_weight_decay: 0.01
+      optimizer_grad_clip_norm: 1.0
+      scheduler_warmup_steps: 1000
+      scheduler_decay_steps: 30000
+      scheduler_decay_lr: 2.5e-6
+
+      # DISABLED: Triton sm_120 (RTX 5090) crashes compiling the VLM backward with LoRA on language_model.
+      compile_model: false

@@ -6,7 +6,7 @@ Wraps LeRobot's training loop as a ROS 2 node: the third pipeline stage
 (rosbag → dataset → **training** → deploy → eval). Reads a
 `LeRobotDataset` produced by `sobits_vla_rosbag_conversion`, builds a
 LeRobot `TrainPipelineConfig` from ROS parameters, and drives
-`lerobot.scripts.train` (single-GPU or DDP via `num_gpus`).
+`lerobot.scripts.lerobot_train` (single-GPU or DDP via `num_gpus`).
 
 ## Nodes / executables
 
@@ -47,19 +47,25 @@ uniform `*\n!.gitignore\n` ignore.
 ## How to run
 
 ```
-ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=sobit_home_left_smolvla_fft steps:=30000
+ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=sobit_home steps:=30000
+ros2 launch sobits_vla_training sobits_vla_training.launch.py config_file:=<experiment>/training_config_x.yaml
 ```
+
+`config/` holds the template and one default per robot (`training_config_sobit_home.yaml`: left arm,
+PI0.5 VLM-LoRA; `training_config_yubi_floating.yaml`: shelf -> bin SmolVLA, relative EE). An experiment's
+config starts with `extends: training_config_sobit_home` and lists only what differs (see
+sobits_vla_deploy's README, "Configs").
 
 Verified args (`--show-args`): `robot`, `config_file`, `node_name`,
 `enable_gpu` (default `true`), `pixi_env`, `pixi_manifest`, plus per-field
 overrides (`policy`, `dataset_repo_id`, `output_dir`, `pretrained_path`,
-`resume`, `steps`, `batch_size`, `num_gpus`, `wandb_enable`, `wandb_project`,
+`resume`, `steps`, `batch_size`, `num_gpus`, `wandb_mode`, `wandb_project`,
 `hub_repo_id`).
 
 ## How to test
 
 ```
-cd /home/rg-station-04-keith/colcon_ws
+cd ~/colcon_ws
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
 colcon test --packages-select sobits_vla_training --test-result-base build/sobits_vla_training
 colcon test-result --test-result-base build/sobits_vla_training
@@ -68,5 +74,10 @@ cd src/sobits_vla_tools
 pixi run -e gpu python -m pytest sobits_vla_training/test/ -q --ignore-glob='*test_flake8.py' --ignore-glob='*test_pep257.py' --ignore-glob='*test_copyright.py'
 ```
 
-Lint-only today (`test_flake8.py`, `test_pep257.py`, `test_copyright.py`) —
-no unit tests of `train_node.py`'s logic yet.
+`test_ee_relative_training.py` covers the SE(3) EE relative-action wiring
+(`config_builder` + `lerobot_train` patches), `test_lora_pattern.py` per-module
+LoRA rank/alpha (`peft.rank_pattern` / `peft.alpha_pattern`),
+`test_preflight_convention.py` the dataset action-convention preflight and
+`test_deprecated_params.py` the rejection of `robot.exclude.ee_poses`; tests
+that need lerobot are skipped outside the pixi env. Lint: `test_flake8.py`,
+`test_pep257.py`, `test_copyright.py`.

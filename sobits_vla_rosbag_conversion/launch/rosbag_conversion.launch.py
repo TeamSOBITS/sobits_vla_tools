@@ -33,6 +33,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+from sobits_vla_common import layered_config
 from sobits_vla_common.launch.utils import (
     config_declares, default_pixi_manifest, pixi_launch_arguments, pixi_prefix,
     resolve_pixi_env,
@@ -45,7 +46,6 @@ _DEFAULT_PIXI_MANIFEST = default_pixi_manifest()
 
 # refactor-exempt: launch description, declarative
 def generate_launch_description_impl(context, *args, **kwargs):
-    conversion_share = get_package_share_directory('sobits_vla_rosbag_conversion')
     collection_share = get_package_share_directory('sobits_vla_rosbag_collection')
 
     # Configuration File — robot name selects conversion_config_<robot>.yaml
@@ -56,8 +56,9 @@ def generate_launch_description_impl(context, *args, **kwargs):
             f'conversion_config_{robot}.yaml' if robot
             else 'conversion_config.yaml'
         )
-    if not os.path.isabs(config_file):
-        config_file = os.path.join(conversion_share, 'config', config_file)
+    # A stem or file name lives in config/, a path is used as given; layered files are merged.
+    config_file = layered_config.resolve(
+        os.path.expanduser(config_file), 'sobits_vla_rosbag_conversion')
 
     rosbag_directory = LaunchConfiguration('rosbag_directory').perform(context)
     recorded_bags_meta_file = LaunchConfiguration(
@@ -75,6 +76,19 @@ def generate_launch_description_impl(context, *args, **kwargs):
     # since it's appended after config_file and would silently override config values.
     rosbag_directory_from_cli = bool(rosbag_directory)
     meta_file_from_cli = bool(recorded_bags_meta_file)
+
+    # A config with bag_source_required: true has no default: the default rosbags/ root
+    # would mix in every other recorded set under it.
+    if config_declares(config_file, 'bag_source_required') and not (
+        rosbag_directory_from_cli or meta_file_from_cli
+        or config_declares(config_file, 'rosbag_directory')
+        or config_declares(config_file, 'recorded_bags_meta_file')
+    ):
+        raise RuntimeError(
+            f'{os.path.basename(config_file)} needs its recordings: pass '
+            'rosbag_directory:=<dir> (its recorded_bags_meta.yaml is read) or '
+            'recorded_bags_meta_file:=<meta yaml>'
+        )
 
     # Default: src-tree sobits_vla_rosbag_collection/rosbags/. --symlink-install resolves
     # realpath into the source tree; copy installs don't, so also walk up looking for src/.
@@ -183,7 +197,10 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'rosbag_directory',
                 default_value='',
-                description='Path to the rosbags directory.',
+                description=(
+                    'Path to the rosbags directory (required by configs with '
+                    'bag_source_required).'
+                ),
             ),
             DeclareLaunchArgument(
                 'recorded_bags_meta_file',

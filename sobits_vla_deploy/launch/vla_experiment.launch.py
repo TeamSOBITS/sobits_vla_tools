@@ -39,7 +39,7 @@ so the 60 s episode timeout is measured against the simulation clock.
 Example:
 -------
   ros2 launch sobits_vla_deploy vla_experiment.launch.py \\
-    deploy_config:=deploy_config_sobit_home_left_smolvla \\
+    deploy_config:=<experiment>/deploy_config_sobit_home_left_smolvla.yaml \\
     model_label:=smolvla num_episodes:=20
 
 """
@@ -62,8 +62,9 @@ from sobits_vla_common.launch.utils import (
     pixi_prefix, resolve_pixi_env,
 )
 from sobits_vla_deploy.launch_helpers import (
-    controller_and_teleop_actions, resolve_deploy_config, str_to_bool,
-    world_reset_actions, world_reset_config_path,
+    controller_and_teleop_actions, resolve_deploy_config, servo_backend_actions, str_to_bool,
+    world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
+    world_reset_scene_of,
 )
 import yaml
 
@@ -96,7 +97,7 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
 
     # Derive a model label from the config stem when not supplied.
     if not model_label:
-        model_label = os.path.splitext(os.path.basename(cfg))[0]
+        model_label = os.path.splitext(os.path.basename(deploy_config or cfg))[0]
 
     gamepad_config = os.path.join(
         get_package_share_directory('sobits_vla_common'),
@@ -127,7 +128,9 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
 
     controller = LaunchConfiguration('controller').perform(context).strip()
 
-    world_reset_config = world_reset_config_path(robot_name)
+    world_reset_config = world_reset_config_path(
+        robot_name, world_reset_scene_of(
+            config_file, LaunchConfiguration('world_reset_scene').perform(context).strip()))
 
     overrides = {
         'use_sim_time': use_sim_time,
@@ -216,6 +219,7 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
     actions += controller_and_teleop_actions(
         context, robot_name, gamepad_config, use_sim_time,
     )
+    actions += servo_backend_actions(context, robot_name, use_sim_time, config_file)
 
     return actions
 
@@ -239,8 +243,8 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             'deploy_config',
-            default_value='deploy_config_sobit_home_left_smolvla',
-            description='Config filename stem inside the package config/ dir.',
+            default_value='deploy_config_sobit_home',
+            description='Deploy config: a stem in the package config/ or a path (may extend one).',
         ),
         DeclareLaunchArgument(
             'model_label',
@@ -277,6 +281,19 @@ def generate_launch_description() -> LaunchDescription:
             'num_episodes',
             default_value='20',
             description='Number of episodes to run automatically.',
+        ),
+        DeclareLaunchArgument(
+            'world_reset_scene',
+            default_value='',
+            description=WORLD_RESET_SCENE_DESCRIPTION,
+        ),
+        DeclareLaunchArgument(
+            'enable_servo_backend',
+            default_value='false',
+            description=(
+                'Include sobits_teleop arm_backend_servo for EE action mode '
+                '(model.action_space: ee). Requires /<robot_name>/move_group.'
+            ),
         ),
         DeclareLaunchArgument(
             'use_sim_time',

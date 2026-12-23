@@ -1,0 +1,15 @@
+# Task (sobits_sim_worlds ADR 0003): "throw the tomato can into the trash bin" in rcw2026_arena, the scene the
+# rcw2026_arena_can / rcw2026_arena_closed_can worlds held until 2026-12-08. Launch with
+#   world_model:=rcw2026_arena world_task:=sobits_vla_common/tomato_can_trashbin   (closed room: world_closed:=true)
+# Poses: x / y / z in metres, roll / pitch / yaw in radians.
+world: "rcw2026_arena"
+models:
+  # On the kitchen table.
+  tomato_soup_can:
+    uri: "model://ycb_010_tomato_soup_can"
+    pose: {x: -3.65, y: 0.33, z: 0.4361}
+  # The arena's kitchen bin, at its place: named here, it replaces the fixed one and is free to move (the scripted
+  # task and the evaluations move it; MuJoCo serves only free bodies).
+  kitchen_trashbin:
+    uri: "model://rcw26_trashbin"
+    pose: {x: -2.970, y: 0.323, z: 0.0}

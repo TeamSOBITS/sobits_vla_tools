@@ -9,7 +9,7 @@
 # CROSS-EMBODIMENT NOTE: the pretrained action/state encoders are sized for
 # DROID's 7-dim actions / 8-dim state. Fine-tuning on a robot with different
 # dims REQUIRES policy_overrides.reinit_modules listing the projection layers
-# allowed to re-initialise (see training_config_sobit_home_left_vla_jepa.yaml).
+# allowed to re-initialise (the SOBIT HOME VLA-JEPA training config of 2026-09).
 # action_dim/state_dim themselves are auto-derived from the dataset features.
 
 policy_type: vla_jepa

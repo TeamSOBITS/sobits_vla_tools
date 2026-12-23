@@ -80,9 +80,14 @@ class ObsBuilder:
         self.images: Dict[str, Optional[np.ndarray]] = {
             cam_name: None for cam_name in self.camera_names
         }
+        # Capture time (header stamp, seconds) of each image in self.images; 0.0 = unknown.
+        self.image_stamps: Dict[str, float] = {cam_name: 0.0 for cam_name in self.camera_names}
         self.obs_features = None
         # Prev pose of the ee.{name}.* state channels, used only to unwrap rpy.
         self._prev_ee_state_pose: Dict[str, np.ndarray] = {}
+        # Set (1 / dataset fps) for a relative-state model: each frame then carries
+        # observation.pose.<name>.relative = inv(T(t - period)) . T(t) from TF.
+        self.relative_pose_period: Optional[float] = None
 
         self._BASE_KEY_ALIASES: Dict[str, str] = dict(BASE_KEY_ALIASES)
 
@@ -96,13 +101,24 @@ class ObsBuilder:
             if feature in self.state_vector:
                 self.state_vector[feature] = value
 
-    def update_image(self, cam_name: str, image: np.ndarray):
+    def update_image(self, cam_name: str, image: np.ndarray, stamp: float = 0.0):
         with self.lock:
             self.images[cam_name] = image
+            self.image_stamps[cam_name] = float(stamp)
+
+    def snapshot_stamps(self) -> Dict[str, float]:
+        """Return each camera's capture time (seconds, 0.0 when the message had none)."""
+        with self.lock:
+            return dict(self.image_stamps)
 
     def clear_prev_ee_pose(self):
         with self.lock:
             self._prev_ee_state_pose = {}
+
+    def snapshot_raw(self) -> Tuple[Dict[str, Optional[np.ndarray]], Dict[str, float]]:
+        """Return the newest images (same arrays, so a repeat is visible) and state, unframed."""
+        with self.lock:
+            return dict(self.images), dict(self.state_vector)
 
     def get_ee_pose(
         self, tf_buffer, base_frame, target_frame
@@ -136,6 +152,42 @@ class ObsBuilder:
 
     # Deprecated alias, remove after one release; use get_ee_pose directly.
     _get_ee_pose = get_ee_pose
+
+    def _lookup_pose7(
+        self, tf_buffer, base_frame, target_frame, stamp_ns: Optional[int],
+    ) -> Optional[Tuple[np.ndarray, int]]:
+        """Return ([x, y, z, qx, qy, qz, qw], stamp ns) at stamp_ns (None = newest), or None."""
+        import rclpy.duration
+        import rclpy.time
+
+        when = rclpy.time.Time() if stamp_ns is None else rclpy.time.Time(nanoseconds=stamp_ns)
+        try:
+            t = tf_buffer.lookup_transform(
+                base_frame, target_frame, when,
+                timeout=rclpy.duration.Duration(seconds=0.05))
+        except Exception:
+            return None
+        tx, q = t.transform.translation, t.transform.rotation
+        st = t.header.stamp
+        return (np.array([tx.x, tx.y, tx.z, q.x, q.y, q.z, q.w], dtype=np.float64),
+                int(st.sec) * 1_000_000_000 + int(st.nanosec))
+
+    def _read_relative_pose_records(self, tf_buffer) -> Optional[Dict[str, np.ndarray]]:
+        """inv(T(t - period)) . T(t) per EE at the newest TF stamp t; None if a lookup fails."""
+        from sobits_vla_common.ee_relative import relative_pose7
+
+        period_ns = int(round(float(self.relative_pose_period) * 1e9))
+        records = {}
+        for name, source_frame, target_frame in self.ee_state_specs:
+            cur = self._lookup_pose7(tf_buffer, target_frame, source_frame, None)
+            if cur is None:
+                return None
+            prev = self._lookup_pose7(tf_buffer, target_frame, source_frame, cur[1] - period_ns)
+            if prev is None:
+                return None
+            records[name] = relative_pose7(
+                torch.from_numpy(prev[0]), torch.from_numpy(cur[0])).numpy().astype(np.float32)
+        return records
 
     def refresh_ee_state(self, tf_buffer) -> bool:
         """
@@ -198,6 +250,11 @@ class ObsBuilder:
             ee_state_poses = self._read_ee_state_poses(tf_buffer)
             if ee_state_poses is None:
                 return None
+        pose_records = None
+        if self.relative_pose_period and self.ee_state_specs:
+            pose_records = self._read_relative_pose_records(tf_buffer)
+            if pose_records is None:
+                return None
 
         with self.lock:
             if any(self.images[c] is None for c in self.camera_names):
@@ -228,6 +285,8 @@ class ObsBuilder:
             return obs
 
         frame = build_dataset_frame(self.obs_features, obs, 'observation')
+        for name, record in (pose_records or {}).items():
+            frame[f'observation.pose.{name}.relative'] = record
 
         state_dim = (
             frame['observation.state'].shape[-1]

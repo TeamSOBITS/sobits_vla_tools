@@ -34,6 +34,7 @@ from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import ComposableNodeContainer, Node
 from launch_ros.descriptions import ComposableNode
+from sobits_vla_common import layered_config
 from sobits_vla_common.launch.utils import config_declares
 
 
@@ -46,13 +47,11 @@ def generate_launch_description_impl(context, *args, **kwargs):
     )
     pkg_share = get_package_share_directory('sobits_vla_rosbag_collection')
 
-    # config_name selects collection_config_<config_name>.yaml (default: robot_name).
-    config_name = LaunchConfiguration('config_name').perform(context) or robot_name
-    rosbag_config = os.path.join(
-        pkg_share,
-        'config',
-        'collection_config_' + config_name + '.yaml',
-    )
+    # collection_config: a stem in config/ or a path (an experiment's layered file);
+    # empty = the robot's default.
+    rosbag_config = layered_config.resolve(
+        os.path.expanduser(LaunchConfiguration('collection_config').perform(context).strip())
+        or 'collection_config_' + robot_name, 'sobits_vla_rosbag_collection')
 
     gamepad_config = os.path.join(
         get_package_share_directory('sobits_vla_common'),
@@ -60,6 +59,8 @@ def generate_launch_description_impl(context, *args, **kwargs):
         'gamepad_config.yaml',
     )
 
+    descriptor_args = [
+        a for a in LaunchConfiguration('descriptor_args').perform(context).split() if '=' in a]
     record_directory = LaunchConfiguration('record_directory').perform(context)
     # If no record directory is specified, try the source tree first, then fall back to pkg_share
     if not record_directory:
@@ -76,6 +77,11 @@ def generate_launch_description_impl(context, *args, **kwargs):
                 record_directory = os.path.join(src_candidate_flat, 'rosbags')
         if not record_directory:
             record_directory = os.path.join(pkg_share, 'rosbags')
+        if descriptor_args:
+            # One directory per descriptor variant (its metadata holds one morphology), e.g.
+            # rosbags/yubi_floating_en02_op
+            variant = [a.split('=', 1)[1] for a in descriptor_args]
+            record_directory = os.path.join(record_directory, '_'.join([robot_name] + variant))
     if not os.path.exists(record_directory):
         try:
             os.makedirs(record_directory, exist_ok=True)
@@ -85,6 +91,7 @@ def generate_launch_description_impl(context, *args, **kwargs):
     print(f'[INFO] Rosbags will be saved in: {record_directory}')
 
     overrides = {
+        'descriptor_args': descriptor_args or [''],
         # The RosbagCollection node's own advertised service (private ~/command);
         # the gamepad client below targets it by owner-node relative name instead.
         'gamepad.command_service': '~/command',
@@ -138,9 +145,10 @@ def generate_launch_description_impl(context, *args, **kwargs):
             'world_reset_' + robot_name + '.yaml',
         )
         if os.path.isfile(world_reset_config):
+            world_reset_config = layered_config.resolve(world_reset_config, 'sobits_vla_common')
             actions.append(Node(
-                package='sobits_vla_common',
-                executable='world_reset_node',
+                package='sobits_sim_worlds',
+                executable='world_reset_node.py',
                 name='world_reset_node',
                 namespace=robot_name,
                 output='screen',
@@ -151,7 +159,7 @@ def generate_launch_description_impl(context, *args, **kwargs):
             ))
         else:
             actions.append(LogInfo(msg=(
-                '[world_reset] no scene YAML at {} -- reset node not started; '
+                '[world_reset] no world_reset config at {} -- reset node not started; '
                 'RESET will not reset the scene.'.format(world_reset_config)
             )))
 
@@ -171,9 +179,19 @@ def generate_launch_description():
             description='Name of the robot to record rosbags for.',
         ),
         DeclareLaunchArgument(
-            'config_name',
+            'collection_config',
             default_value='',
-            description='Selects config/collection_config_<config_name>.yaml (empty = robot_name).',
+            description=(
+                'Collection config: a stem in config/ or a path (may extend a package file with '
+                '`extends`). Empty = collection_config_<robot_name>.'),
+        ),
+        DeclareLaunchArgument(
+            'descriptor_args',
+            default_value='',
+            description=(
+                'Descriptor variant as space-separated name=value xacro args (e.g. '
+                '"hand=en02_op"); written to the recordings, and the default record_directory '
+                'gets a subfolder per variant.'),
         ),
         DeclareLaunchArgument(
             'use_sim_time',

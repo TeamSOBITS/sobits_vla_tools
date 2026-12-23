@@ -48,7 +48,7 @@ Each line is one timestep dict with:
                    comparable with block_pose/robot_pose (None if TF miss)
   ee_pose_base   — the same pose in logging.ee_frame (base_footprint), for controller debugging
   ee_error       — {dx, dy, dz, dist} relative to block position (None if gz query fails)
-  robot_pose     — {x, y, z, roll, pitch, yaw} in world frame from Gazebo
+  robot_pose     — {x, y, z, roll, pitch, yaw} in world frame from the simulator
   robot_z_drop   — float, baseline_robot_z - robot_pose.z
   block_pose     — {x, y, z} world frame
   block_lift     — float, block_pose.z - baseline_block_z
@@ -72,7 +72,7 @@ Automatic termination (evaluate_termination, polled by the deploy node):
                   goal for drop_abort_s (0 = disabled)
 
 World reset between episodes is performed by the shared world_reset_node
-(sobits_vla_common); the spawn/block poses here only seed the lift and fall
+(sobits_sim_worlds); the spawn/block poses here only seed the lift and fall
 baselines below.
 """
 
@@ -80,9 +80,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
-from typing import Dict, List, Optional
+import time
+from typing import Any, Dict, List, Optional
 
-from sobits_vla_common.gz_utils import gz_get_pose
 from sobits_vla_deploy.episode_logging.scene_probe import ScenePoller
 from sobits_vla_deploy.episode_logging.step_log import (
     known_fields, lerobot_version_str, sobits_vla_tools_rev, StepLog,
@@ -101,16 +101,19 @@ class EpisodeLogger:
 
     Thread-safe: log_step() may be called from the control timer thread.
     begin_episode() and end_episode() are called from the joy/play callbacks.
-    reset_world() is called from end_episode() in a background thread so it
-    does not block the ROS spin.
+    The world reset (deploy_node, through the shared world_reset_node) runs
+    in a background thread so it does not block the ROS spin.
 
     Parameters
     ----------
       log_dir          — output directory (default /tmp/vla_logs)
-      world_name       — Gazebo world name ('' = unset)
-      robot_name       — Gazebo model name of the robot ('' = fall detection off)
-      block_name       — Gazebo model name of the tracked object ('' = lift scoring off)
+      world_name       — world name ('' = unset)
+      robot_name       — simulator entity of the robot ('' = fall detection off)
+      block_name       — simulator entity of the tracked object ('' = lift scoring off)
       spawn_z/block_z  — reset heights; the lift and fall baselines
+      block_z_live     — the object's reset height varies (on_surface): its settled pose at
+                         begin_episode is the lift baseline
+      robot_world_pose — fixed {x, y, z, roll, pitch, yaw} of a robot without a sim entity
       spawn_x/y, spawn_qx/y/z/w, block_x/y — recorded-only. None (the default)
                           omits the field rather than inventing a pose.
       tilt_threshold_deg — |roll| or |pitch| above this → fallen=True (default 30°)
@@ -126,7 +129,7 @@ class EpisodeLogger:
 
     """
 
-    def __init__(
+    def __init__(  # refactor-exempt: one keyword per logged threshold and baseline
         self,
         log_dir: str = '/tmp/vla_logs',
         world_name: str = '',
@@ -136,6 +139,8 @@ class EpisodeLogger:
         # are recorded-only. None means unknown -- omitted, never invented.
         spawn_z: float = 0.0,
         block_z: float = 0.0,
+        block_z_live: bool = False,
+        robot_world_pose: Optional[Dict[str, float]] = None,
         spawn_x: Optional[float] = None,
         spawn_y: Optional[float] = None,
         spawn_qx: Optional[float] = None,
@@ -155,11 +160,17 @@ class EpisodeLogger:
         place_z_max_m: float = 0.0,
         drop_abort_s: float = 0.0,
         drop_abort_z_max_m: float = 0.0,
+        lift_hold_s: float = 0.0,
+        grasp_radius_m: float = 0.0,
         enabled: bool = True,
         model_repo_id: str = '',
         sim_enabled: bool = True,
         joint_groups: Optional[Dict[str, List[str]]] = None,
+        pose_fn: Optional[Any] = None,
+        fall_confirm_readings: int = 2,
     ) -> None:
+        # model name -> {x, y, z, roll, pitch, yaw} (sobits_sim_worlds ScenePoses); None: no poses.
+        self._pose_fn = pose_fn
         self._model_repo_id = model_repo_id
         self._world_name = world_name
         self._robot_name = robot_name
@@ -169,13 +180,18 @@ class EpisodeLogger:
         self._block_reset = (block_x, block_y, block_z)
         self._baseline_block_z: float = block_z
         self._baseline_robot_z: float = spawn_z
+        self._block_z_live = block_z_live
         self.enabled = enabled
         self._sim_enabled = sim_enabled
 
         self._log = StepLog(log_dir, joint_groups)
-        self._scene = ScenePoller(world_name, robot_name, block_name, sim_enabled)
+        self._scene = ScenePoller(
+            world_name, robot_name, block_name, sim_enabled,
+            goal_name=goal_name, goal_lookup_fn=self._goal_lookup, pose_fn=pose_fn,
+            fixed_robot_pose=robot_world_pose,
+        )
         self._term = TerminationLogic(
-            self._scene, self._log, self._goal_lookup,
+            self._scene, self._log,
             tilt_threshold_deg=tilt_threshold_deg,
             episode_timeout_s=episode_timeout_s,
             lift_success_m=lift_success_m,
@@ -187,6 +203,9 @@ class EpisodeLogger:
             place_z_max_m=place_z_max_m,
             drop_abort_s=drop_abort_s,
             drop_abort_z_max_m=drop_abort_z_max_m,
+            lift_hold_s=lift_hold_s,
+            grasp_radius_m=grasp_radius_m,
+            fall_confirm_readings=fall_confirm_readings,
         )
 
         if self.enabled:
@@ -194,9 +213,8 @@ class EpisodeLogger:
             self._scene.start()
 
     def _goal_lookup(self, goal_name: str):
-        # Own method (not ScenePoller's) so tests can monkeypatch this
-        # module's gz_get_pose and have evaluate_termination see the patch.
-        return gz_get_pose(self._world_name, goal_name)
+        # Reads self._pose_fn at call time: tests swap it to move the goal.
+        return self._pose_fn(goal_name) if self._pose_fn is not None else None
 
     # ---- Seams preserved for tests that inject cached poses directly -------
 
@@ -292,6 +310,8 @@ class EpisodeLogger:
         self._log.open_episode(self._build_meta())
 
     def _resolve_block_baseline(self, block_pose) -> float:
+        if self._block_z_live:
+            return self._settled_block_z(block_pose)
         # Deviating further than this from the reset height means the read
         # caught the block mid-teleport -- use the configured value instead.
         max_dev = self._lift_success_m
@@ -307,6 +327,21 @@ class EpisodeLogger:
                 )
             )
         return self._block_reset[2]
+
+    def _settled_block_z(self, block_pose, tol_m=0.005, wait_s=0.3, tries=10) -> float:
+        # Random reset height: two reads wait_s apart agreeing within tol_m
+        # (not caught mid-teleport).
+        for _ in range(tries):
+            if block_pose is None:
+                break
+            time.sleep(wait_s)
+            _, again = self._scene.fresh_block_and_robot()
+            if again is not None and abs(float(again['z']) - float(block_pose['z'])) <= tol_m:
+                return float(again['z'])
+            block_pose = again
+        print('[WARN] begin_episode: no settled read of the block -- '
+              'using the configured baseline.')
+        return float(block_pose['z']) if block_pose is not None else self._block_reset[2]
 
     def _build_meta(self) -> dict:
         sx, sy, sz, sqx, sqy, sqz, sqw = self._spawn
@@ -348,7 +383,7 @@ class EpisodeLogger:
         base_vel:        {x, y, theta} commanded base velocity.
         ee_pose:         [x, y, z, roll, pitch, yaw] in logging.ee_frame, or None.
 
-        Gazebo poses are read from cache updated by background poller — zero
+        Poses are read from cache updated by background poller — zero
         blocking latency on the 10 Hz control loop.
         """
         if not self.enabled:
@@ -370,7 +405,7 @@ class EpisodeLogger:
         """
         Check the automatic termination conditions.
 
-        Evaluates the latest cached Gazebo poses and the elapsed simulation
+        Evaluates the latest cached simulator poses and the elapsed simulation
         time. Returns the outcome reason or None if the episode should continue:
           "success_lift" — block lifted more than lift_success_m
           "fallen"       — robot tilt > threshold or world-z drop > fall_z_drop_m

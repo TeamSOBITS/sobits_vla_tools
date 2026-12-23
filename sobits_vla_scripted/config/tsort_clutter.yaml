@@ -1,0 +1,44 @@
+# T-sort clutter overlay: 2-3 distractors from the other T-sort objects (3-4 objects on the table).
+# Use: run_pick --task-config task_tsort_table.yaml,tsort_obj_<name>.yaml,tsort_clutter.yaml
+clutter:
+  count:
+  - 2
+  - 3
+  min_dist: 0.15
+  drop: 0.003
+  settle_time: 1.0
+  padding: 0.005
+  shift_tol: 0.01
+  pool:
+    apple:
+      path: /apple
+      body: /apple/body
+      uri: model://ycb_013_apple
+    lemon:
+      path: /lemon
+      body: /lemon/body
+      uri: model://ycb_014_lemon
+    orange:
+      path: /orange
+      body: /orange/body
+      uri: model://ycb_017_orange
+    pear:
+      path: /pear
+      body: /pear/body
+      uri: model://ycb_016_pear
+    potted_meat_can:
+      path: /potted_meat_can
+      body: /potted_meat_can/body
+      uri: model://ycb_005_spam
+    pudding_box:
+      path: /pudding_box
+      body: /pudding_box/body
+      uri: model://ycb_008_pudding_box
+    tomato_soup_can:
+      path: /tomato_soup_can
+      body: /tomato_soup_can/body
+      uri: model://ycb_010_tomato_soup_can
+    tuna_can:
+      path: /tuna_can
+      body: /tuna_can/body
+      uri: model://ycb_007_tuna_fish_can

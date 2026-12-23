@@ -37,17 +37,22 @@ from threading import Lock, Thread  # noqa: E402
 from typing import Any, Dict, List, Optional  # noqa: E402
 
 from builtin_interfaces.msg import Duration  # noqa: E402
-from geometry_msgs.msg import Twist  # noqa: E402
+from geometry_msgs.msg import PoseStamped, Twist  # noqa: E402
 from nav_msgs.msg import Odometry  # noqa: E402
 import rclpy  # noqa: E402
-from rclpy.callback_groups import ReentrantCallbackGroup  # noqa: E402
+from rclpy._rclpy_pybind11 import RCLError  # noqa: E402
+from rclpy.callback_groups import (  # noqa: E402
+    MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup,
+)
 from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.qos import (  # noqa: E402
     DurabilityPolicy, QoSProfile, ReliabilityPolicy,
 )
 from sensor_msgs.msg import CompressedImage, Image, JointState, Joy  # noqa: E402
-from sobits_interfaces.srv import VlaCommand, VlaResetWorld, VlaUpdateTask  # noqa: E402
+from simulation_interfaces.msg import Result as SimResult  # noqa: E402
+from simulation_interfaces.srv import ResetSimulation  # noqa: E402
+from sobits_interfaces.srv import VlaCommand, VlaUpdateTask  # noqa: E402
 from sobits_vla_common import runtime_deps  # noqa: E402
 from sobits_vla_common.image_codec import decode_image_message  # noqa: E402
 from sobits_vla_common.lerobot_compat import apply_deploy_patches  # noqa: E402
@@ -60,16 +65,25 @@ from sobits_vla_common.robot_descriptor import (  # noqa: E402
 from sobits_vla_deploy.action_chunk_buffer import ActionChunkBuffer  # noqa: E402
 from sobits_vla_deploy.action_executor import ActionExecutor  # noqa: E402
 from sobits_vla_deploy.action_interpolator import ActionInterpolator  # noqa: E402
+from sobits_vla_deploy.airoa0_policy import airoa0_bundle, airoa0_config_from_params  # noqa: E402
+from sobits_vla_deploy.chunk_feed import ChunkFeed  # noqa: E402
 from sobits_vla_deploy.deadman import DeadmanGate, Edge  # noqa: E402
 from sobits_vla_deploy.deploy_status_feed import DeployStatusFeed  # noqa: E402
+from sobits_vla_deploy.dream_policy import dream_bundle, DreamConfig  # noqa: E402
+from sobits_vla_deploy.dream_pose import (  # noqa: E402
+    pose_embodiment_from_params, transform as dream_transform,
+)
 from sobits_vla_deploy.ee_control import resolve_ee_control  # noqa: E402
 from sobits_vla_deploy.episode_logger import EpisodeLogger  # noqa: E402
 from sobits_vla_deploy.fake_policy import fake_bundle  # noqa: E402
 from sobits_vla_deploy.feature_tap import FeatureTap  # noqa: E402
+from sobits_vla_deploy.grip_remap import build_remaps, GripRemap  # noqa: E402
 from sobits_vla_deploy.inference_engine import InferenceEngine  # noqa: E402
 from sobits_vla_deploy.model_checks import check_action_space_matches_model  # noqa: E402
 from sobits_vla_deploy.obs_builder import ObsBuilder  # noqa: E402
-from sobits_vla_deploy.servo_target_publisher import ServoTargetPublisher  # noqa: E402
+from sobits_vla_deploy.servo_target_publisher import (  # noqa: E402
+    PoseTargetPublisher, ServoTargetPublisher,
+)
 from std_msgs.msg import Bool, Float32MultiArray, String  # noqa: E402
 import tf2_ros  # noqa: E402
 from trajectory_msgs.msg import JointTrajectory  # noqa: E402
@@ -90,6 +104,113 @@ _SCHEMA = {
         'dataset_repo_id': P(''),
         # Dry run: hold-pose stand-in policy, no lerobot/torch needed.
         'fake_policy': P(False),
+        # Dream-1 (Dream Labs) over dream.DreamClient, no lerobot/torch. See README.
+        'dream': {
+            'enabled': P(False),
+            'checkpoint': P('dreamlabs/dream-1-beta'),
+            # 'client': the client's IK solves one arm from arm_file (action_space joint).
+            # 'own': TCP poses via TF + the servo bridge, both arms (action_space ee).
+            'ik': P('client'),
+            # JSON arm file (urdf/base/flange/tcp/approach/jaw/rest), written by
+            # `dreamcli tcp`; a relative path is under this package's source config/.
+            'arm_file': P(''),
+            'arm_group': P(''),
+            'hand_group': P(''),
+            'scene_camera': P(''),
+            'wrist_camera': P(''),
+            # Hand-group joint targets (descriptor order) at grip 1 and grip 0.
+            'hand_open': P([0.0]),
+            'hand_closed': P([0.0]),
+            # Joints reported as the model's parked left arm; empty = zeros.
+            'parked_joints': P([0.0]),
+            # Camera ticks handed to the client; it keeps 9 frames 0.2 s apart.
+            'tick_hz': P(10.0),
+            # ik 'own': one block per model side (both can drive an arm). Literal twice:
+            # test_config_schemas execs this dict alone.
+            'right': {
+                # Descriptor ee name this side drives; '' = parked at parked_pose.
+                'ee': P(''),
+                'hand_group': P(''),
+                'wrist_camera': P(''),
+                # Hand-group joint targets (descriptor order) at grip 1 and grip 0.
+                'hand_open': P([0.0]),
+                'hand_closed': P([0.0]),
+                # TF frame of the arm base: x forward, y to the arm's left, z up (YAM's).
+                'base_frame': P(''),
+                # TCP in the descriptor ee_link frame, measured with `dreamcli tcp` (the
+                # point between the closed fingertips, the way they point, the way they
+                # close). Never estimated from the URDF.
+                'tcp_xyz': P([0.0]),
+                'tcp_approach': P([0.0]),
+                'tcp_jaw': P([0.0]),
+                # Parked side: [x, y, z, rx, ry, rz] of its TCP in base_frame; grip open.
+                'parked_pose': P([0.0]),
+            },
+            'left': {
+                # Descriptor ee name this side drives; '' = parked at parked_pose.
+                'ee': P(''),
+                'hand_group': P(''),
+                'wrist_camera': P(''),
+                # Hand-group joint targets (descriptor order) at grip 1 and grip 0.
+                'hand_open': P([0.0]),
+                'hand_closed': P([0.0]),
+                # TF frame of the arm base: x forward, y to the arm's left, z up (YAM's).
+                'base_frame': P(''),
+                # TCP in the descriptor ee_link frame, measured with `dreamcli tcp` (the
+                # point between the closed fingertips, the way they point, the way they
+                # close). Never estimated from the URDF.
+                'tcp_xyz': P([0.0]),
+                'tcp_approach': P([0.0]),
+                'tcp_jaw': P([0.0]),
+                # Parked side: [x, y, z, rx, ry, rz] of its TCP in base_frame; grip open.
+                'parked_pose': P([0.0]),
+            },
+        },
+        # AIRoA-0 (A-0) over its HTTP policy server (own venv), no lerobot/torch. See README.
+        'airoa0': {
+            'enabled': P(False),
+            'server_url': P('http://127.0.0.1:8000'),
+            # a0: AIRoA-0 (11/20, tip-relative rows);
+            # yubi16: yubi-real2sim pi0.5 (9/16, row steps).
+            'layout': P('a0'),
+            # Lowest z of the ee link and pad tips in the reference frame; -1e9 = no floor.
+            'floor_z_m': P(-1.0e9),
+            # Finger joint angle = policy opening + this [rad] (yubi-real2sim calibration: -0.102).
+            'finger_offset_rad': P(0.0),
+            # A-0 tip in the descriptor ee_link frame
+            # (tip 0.088 m, ee link 0.055 m on hand_root x).
+            'tcp_offset_m': P([0.033, 0.0, 0.0]),
+            # Rows of a reply to play (0 = all) and how early a row's finger opening goes out.
+            'execute_rows': P(0),
+            'finger_lead_rows': P(1),
+            'opening_range': P([0.0, 0.7854]),
+            # commanded: chunk put on the last row sent (AIRoA's runner); measured: on TF.
+            'anchor': P('commanded'),
+            'max_step_mm': P(40.0),
+            'max_step_deg': P(10.0),
+            'max_row_step_mm': P(100.0),
+            'max_row_step_deg': P(30.0),
+            'timeout_s': P(30.0),
+            'seed': P(0),
+            'left': {
+                'ee': P('left'),
+                'hand_group': P('hand_left'),
+                # '' takes the group's first joint (YUBI: the driven finger).
+                'finger_joint': P(''),
+                'wrist_camera': P('hand_left_camera'),
+                # false holds this arm where it is and only reports its pose.
+                'drive': P(True),
+            },
+            'right': {
+                'ee': P('right'),
+                'hand_group': P('hand_right'),
+                # '' takes the group's first joint (YUBI: the driven finger).
+                'finger_joint': P(''),
+                'wrist_camera': P('hand_right_camera'),
+                # false holds this arm where it is and only reports its pose.
+                'drive': P(True),
+            },
+        },
         # 'joint': arm groups command joint trajectories directly (default).
         # 'ee': the policy emits absolute ee.{arm}.* poses instead of arm
         # joint angles, streamed to the sobits_teleop servo bridge; arm
@@ -117,6 +238,16 @@ _SCHEMA = {
         # not bank a chunk's worth of steps and lunge when it frees up.
         'max_lag_m': P(0.10),
         'max_lag_rad': P(0.5),
+        # Extra MoveIt Servo params for this config, read by the launch (launch_helpers).
+        'servo_params_file': P(''),
+        # Floating rig (pose_action ee entries): each arm's hand-root
+        # PoseStamped topic, {side} = ee name.
+        'pose_target_topic': P('hand_{side}/pose_target'),
+        # Start ramp after PLAY (Dream docs: >= 2 s, joints <= 0.5 rad/s): these speeds cap
+        # the first ramp_s of published steps. 0 = off.
+        'ramp_s': P(0.0),
+        'ramp_max_lin_mps': P(0.15),
+        'ramp_max_ang_radps': P(0.5),
     },
     'runtime': {
         'control_hz': P(10.0),
@@ -156,8 +287,11 @@ _SCHEMA = {
         # Frame the logged EE pose is measured in: the robot's world-pose
         # frame, so the logger can compose ee_pose into world coordinates.
         'ee_frame': P('base_footprint'),
+        # Descriptor ee[].name logged (and scored by grasp_radius_m); '' = the first arm.
+        'ee_name': P(''),
+        # world_reset config YAML: its world_reset.task gives the world
+        # and the rest poses (logger baselines).
         'scene_config': P(''),
-        'scene_preset': P('default'),
     },
     'task': {
         'mode': P('pick'),
@@ -169,11 +303,18 @@ _SCHEMA = {
             'success_settle_s': P(2.0),
             'fall_z_drop_m': P(0.15),
             'robot_model_name': P(''),
+            # [x, y, yaw] in the world of a robot without a sim entity (floating
+            # rigs: the rig spot), so the EE is logged in the world; [0.0] = none.
+            'robot_world_pose': P([0.0]),
             'tracked_model_name': P(''),
         },
         # lift_success_m appears in both: 'place' needs a lift before the
         # object can count as placed.
-        'pick': {'lift_success_m': P(0.05)},
+        # lift_hold_s: the object must stay lifted this long (sim s) before
+        # success_lift; 0 = first crossing counts (a bounce can score).
+        # grasp_radius_m: the lift counts only while the object is within this
+        # distance of the EE (0 = off); an object riding on the hand scored.
+        'pick': {'lift_success_m': P(0.05), 'lift_hold_s': P(0.0), 'grasp_radius_m': P(0.0)},
         'place': {
             'lift_success_m': P(0.05),
             'goal_model_name': P(''),
@@ -189,10 +330,13 @@ _SCHEMA = {
         },
     },
     'reset': {
-        'world_service': P('world_reset_node/reset_world'),
-        # Scene preset to request. Empty defers to the reset node's
-        # world_reset.active_preset; set this only to override it here.
-        'preset': P(''),
+        # sobits_sim_worlds world_reset_node (ResetSimulation, SCOPE_STATE:
+        # robot to its reset pose, task re-drawn); its world_reset.task.
+        'world_service': P('world_reset_node/reset_simulation'),
+        # world_reset config this deploy config needs (a stem in sobits_vla_common
+        # config/, or a path). Read by the launch when world_reset_scene:= is not
+        # given; '' = world_reset_<robot_name>. Not read by this node.
+        'world_reset_scene': P(''),
         # Keep above the reset node's worst case, else resets overlap.
         'timeout_s': P(45.0),
     },
@@ -207,19 +351,26 @@ class JointGroupConfig:
         joints_ros: List[str],
         features: List[str],
         max_joint_delta: float = 0.0,
+        remap: Optional[GripRemap] = None,
     ):
         self.name = name
         self.command_topic = command_topic
         self.joints_ros = joints_ros
         self.features = features
         self.max_joint_delta = max_joint_delta
+        # Set: one model gripper feature drives all joints_ros (another hand's model).
+        self.remap = remap
 
 
 class LeRobotDeployNode(Node):
     def __init__(self) -> None:
         super().__init__('sobits_vla_deploy')
         self._configure_parameters()
-        if not self._model_fake_policy:
+        if self._dream_enabled:
+            runtime_deps.ensure({
+                'dream': 'pip install dreamlabs dreamlabs-client; launch with dream_env:=<venv>',
+            })
+        elif not (self._model_fake_policy or self._airoa0_enabled):
             runtime_deps.ensure({
                 'lerobot': 'pip install lerobot[training]~=0.6.0',
                 'huggingface_hub': 'pip install huggingface_hub',
@@ -257,13 +408,131 @@ class LeRobotDeployNode(Node):
         )
 
     def _init_policy(self) -> None:
+        action_keys = self._joint_features + self._mobile_base_features + self._ee_features
         if self._model_fake_policy:
-            action_keys = self._joint_features + self._mobile_base_features + self._ee_features
             self._apply_bundle(fake_bundle(action_keys, self._actions_per_chunk))
             self.get_logger().warning('model.fake_policy: holding pose, no real inference.')
+        elif self._dream_enabled:
+            # Rows play on the sim clock: time the calls on it too (RTF < 1 under the client).
+            self._apply_bundle(dream_bundle(
+                self._dream_config(), action_keys, self._actions_per_chunk,
+                logger=self.get_logger(),
+                now_fn=lambda: self.get_clock().now().nanoseconds * 1e-9))
+            # Connects and picks the model; nothing is sent and nothing moves until PLAY.
+            self._policy.connect()
+            self.get_logger().warning(
+                'model.dream: {!r} via dream.DreamClient (ik {}) drives {}.'.format(
+                    self._dream.checkpoint, self._dream.ik,
+                    self._policy.embodiment.driven_features))
+        elif self._airoa0_enabled:
+            self._apply_bundle(airoa0_bundle(
+                self._airoa0_config(), action_keys, self._actions_per_chunk,
+                logger=self.get_logger(),
+                now_fn=lambda: self.get_clock().now().nanoseconds * 1e-9))
+            # Reads the server's metadata; nothing is sent and nothing moves until PLAY.
+            self._policy.connect()
+            self.get_logger().warning('model.airoa0: policy server {} drives {}.'.format(
+                self._airoa0.server_url,
+                [s for s, a in self._policy.cfg.sides.items() if a.drive]))
         else:
             self._apply_bundle(self._load_policy_bundle())
         self._check_model_flags()
+
+    def _airoa0_config(self) -> Any:
+        """model.airoa0.* -> Airoa0Config; both arms must go through the servo bridge."""
+        if self._action_space != 'ee' or self._ee_rotation != 'rotvec':
+            raise RuntimeError(
+                'model.airoa0 streams tip poses to the servo bridge: set '
+                'model.action_space: ee and model.ee_rotation: rotvec.')
+        try:
+            return airoa0_config_from_params(
+                self._airoa0, {g.name: list(g.features) for g in self._joint_groups},
+                list(self._camera_names), [name for name, _, _ in self._ee_state_specs])
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from None
+
+    def _dream_config(self) -> Any:
+        """model.dream.* -> the embodiment adapter DreamPolicy drives, per model.dream.ik."""
+        route = str(self._dream.ik).strip().lower()
+        chunk = self._actions_per_chunk
+        # Refill lands when this many rows of a chunk have played: the client's execution horizon.
+        horizon = max(chunk - int(chunk * self._chunk_size_threshold), 1)
+        try:
+            if route == 'own':
+                if self._action_space != 'ee' or self._ee_rotation != 'rotvec':
+                    raise RuntimeError(
+                        'model.dream.ik "own" streams TCP poses to the servo bridge: set '
+                        'model.action_space: ee and model.ee_rotation: rotvec.')
+                return pose_embodiment_from_params(
+                    self._dream, {g.name: list(g.features) for g in self._joint_groups},
+                    list(self._camera_names),
+                    {name: (src, tgt) for name, src, tgt in self._ee_state_specs},
+                    self._control_hz, horizon)
+            if route != 'client':
+                raise RuntimeError(f'model.dream.ik must be "client" or "own", got {route!r}')
+            if self._action_space != 'joint':
+                raise RuntimeError(
+                    'model.dream.ik "client" commands arm joints: set model.action_space: joint.')
+            return self._dream_joint_config(horizon)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from None
+
+    def _dream_joint_config(self, horizon: int) -> DreamConfig:
+        """model.dream.* (ik client) -> DreamConfig, names checked against the active profile."""
+        from sobits_vla_common.output_root import output_root
+        d = self._dream
+        groups = {g.name: g for g in self._joint_groups}
+        for key in ('arm_group', 'hand_group'):
+            if str(getattr(d, key)) not in groups:
+                raise RuntimeError('model.dream.{} {!r} is not an active joint group: {}'.format(
+                    key, getattr(d, key), sorted(groups)))
+        if str(d.scene_camera) not in self._camera_names:
+            raise RuntimeError('model.dream.scene_camera {!r} is not an active camera: {}'
+                               .format(d.scene_camera, self._camera_names))
+        if str(d.wrist_camera) and str(d.wrist_camera) not in self._camera_names:
+            raise RuntimeError('model.dream.wrist_camera {!r} is not an active camera: {}'
+                               .format(d.wrist_camera, self._camera_names))
+        arm_file = os.path.expanduser(str(d.arm_file))
+        if not arm_file:
+            raise RuntimeError('model.dream.arm_file is required: the file `dreamcli tcp` writes.')
+        if not os.path.isabs(arm_file):
+            config_dir = output_root('sobits_vla_deploy', 'config', anchor_file=__file__)
+            arm_file = str(config_dir / arm_file)
+        return DreamConfig(
+            checkpoint=str(d.checkpoint), arm_file=arm_file,
+            arm_features=list(groups[str(d.arm_group)].features),
+            hand_features=list(groups[str(d.hand_group)].features),
+            hand_open=[float(v) for v in d.hand_open],
+            hand_closed=[float(v) for v in d.hand_closed],
+            scene_camera=str(d.scene_camera), wrist_camera=str(d.wrist_camera),
+            parked_joints=[float(v) for v in d.parked_joints],
+            row_hz=self._control_hz, execution_horizon=horizon,
+        )
+
+    def _dream_tick(self) -> None:
+        """Hand DreamClient the newest frames and state; it keeps the 0.2 s window itself."""
+        embodiment = self._policy.embodiment
+        if self._ee_state_specs:
+            # ik 'own' reads the EE poses: PLAY snapshots alone would leave them stale/zero.
+            self._obs_builder.refresh_ee_state(self._tf_buffer)
+            if not embodiment.ready() and not embodiment.ensure_frames(self._tf_matrix):
+                self.get_logger().warning(
+                    'Dream: arm base frames not in TF yet.', throttle_duration_sec=5.0)
+                return
+        images, state = self._obs_builder.snapshot_raw()
+        try:
+            self._policy.observe(images, state, self._obs_builder.snapshot_stamps())
+        except Exception as exc:
+            self.get_logger().warning(
+                'Dream observation tick failed: {}'.format(exc), throttle_duration_sec=5.0)
+
+    def _tf_matrix(self, parent: str, child: str) -> Optional[Any]:
+        """Look up child's pose in parent as a 4x4; None when TF has no transform yet."""
+        pose = self._obs_builder.get_ee_pose(self._tf_buffer, parent, child)
+        if pose is None:
+            return None
+        from scipy.spatial.transform import Rotation
+        return dream_transform(pose[:3], Rotation.from_euler('xyz', pose[3:6]).as_matrix())
 
     def _load_policy_bundle(self):
         # Imported here: policy_loader pulls torch, absent in the fake dry run.
@@ -326,6 +595,20 @@ class LeRobotDeployNode(Node):
             model_use_relative_actions=self._model_use_relative_actions,
         )
 
+    def _relative_state_period(self) -> Optional[float]:
+        """1 / dataset fps when the checkpoint's preprocessor uses the relative EE state."""
+        if self._preprocessor is None:
+            return None
+        from sobits_vla_common.ee_relative_processor import relative_state_period
+
+        period = relative_state_period(self._preprocessor)
+        if period is not None:
+            if not self._ee_state_specs:
+                raise RuntimeError('relative EE state model but no ee_state_specs to read TF from')
+            self.get_logger().info(
+                f'Relative EE state: pose records over {period:.3f} s from TF.')
+        return period
+
     def _init_collaborators(self) -> None:
         self._obs_builder = ObsBuilder(
             joint_features=self._joint_features,
@@ -334,6 +617,7 @@ class LeRobotDeployNode(Node):
             ee_state_specs=self._ee_state_specs,
             ee_rotation=self._ee_rotation,
         )
+        self._obs_builder.relative_pose_period = self._relative_state_period()
 
         self._play_enabled = False
 
@@ -350,6 +634,11 @@ class LeRobotDeployNode(Node):
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
         self._cmd_vector: Dict[str, float] = {}
 
+        self._chunk_feed = ChunkFeed(
+            self, self._control_hz, self._camera_topics,
+            {e.name: [e.source_frame, e.target_frame] for e in self._ee_poses
+             if getattr(e, 'active', True)},
+            self._ee_rotation, self._joint_states_topic)
         self._inference_engine = InferenceEngine(
             policy=self._policy,
             model_device=self._model_device,
@@ -371,8 +660,16 @@ class LeRobotDeployNode(Node):
             relative_exclude_features=self._relative_exclude_features,
             ee_features=self._ee_features,
             logger=self.get_logger(),
-            predict_fn=self._policy.predict if self._model_fake_policy else None,
+            predict_fn=(
+                self._policy.predict if (
+                    self._model_fake_policy or self._dream_enabled or self._airoa0_enabled
+                ) else None
+            ),
+            # _on_chunk calls self._status.chunk() itself, then the SAFE feature tap.
             on_chunk=self._on_chunk,
+            chunk_feed=self._chunk_feed,
+            # Dream-1: the client paces the calls (refill_due), not the chunk threshold.
+            refill_due_fn=self._policy.refill_due if self._dream_enabled else None,
         )
         self._inference_engine.update_task_label(self._task_label)
 
@@ -488,13 +785,22 @@ class LeRobotDeployNode(Node):
             logger=self.get_logger(),
         )
 
+        # Exclusive: an overlapping tick could act after a stop and preempt the reset pose.
         self._control_timer = self.create_timer(
             1.0 / (self._control_hz * self._action_interpolation_multiplier),
             self._publish_next_action,
-            callback_group=self._cb_group,
+            callback_group=MutuallyExclusiveCallbackGroup(),
         )
 
         self.add_on_set_parameters_callback(self._on_set_parameters)
+
+        self._dream_timer = None
+        if self._dream_enabled:
+            self._dream_timer = self.create_timer(
+                1.0 / max(float(self._dream.tick_hz), 1.0),
+                self._dream_tick,
+                callback_group=self._cb_group,
+            )
 
         self._init_servo_target_publisher()
 
@@ -508,6 +814,41 @@ class LeRobotDeployNode(Node):
         """Wire the sobits_teleop servo bridge interface for model.action_space=='ee'."""
         self._servo_targets: Optional[ServoTargetPublisher] = None
         if self._action_space != 'ee':
+            return
+
+        tick_hz = self._control_hz * self._action_interpolation_multiplier
+        caps = {
+            'max_lin_step_m': self._ee_max_lin_step_m,
+            'max_ang_step_rad': self._ee_max_ang_step_rad,
+            'max_lag_m': self._ee_max_lag_m,
+            'max_lag_rad': self._ee_max_lag_rad,
+            'ramp_steps': round(self._ee_ramp_s * tick_hz),
+            'ramp_lin_step_m': self._ee_ramp_lin_mps / tick_hz,
+            'ramp_ang_step_rad': self._ee_ramp_ang_radps / tick_hz,
+            'rotation': self._ee_rotation,
+            'logger': self.get_logger(),
+        }
+        if all(spec.is_pose_action for spec in self._ee_control):
+            # Floating rig: the same clamped targets as hand-root poses
+            # for the simulator's pose drive.
+            frames = {name: (src, ref) for name, src, ref in self._ee_state_specs}
+            parents = sorted({ref for _, ref in frames.values()})
+            if len(parents) != 1:
+                raise RuntimeError(
+                    f'pose_action ee entries need one reference_frame, got {parents}.')
+            self._servo_targets = PoseTargetPublisher(
+                arms=self._ee_control,
+                parent_frame=parents[0],
+                tf_buffer=self._tf_buffer,
+                pose_publishers={
+                    spec.ee_pose: self.create_publisher(
+                        PoseStamped, self._ee_pose_target_topic.format(side=spec.ee_pose), 10,
+                        callback_group=self._cb_group)
+                    for spec in self._ee_control
+                },
+                tcp_frames={name: src for name, (src, _) in frames.items()},
+                **caps,
+            )
             return
 
         enable_qos = QoSProfile(
@@ -536,12 +877,7 @@ class LeRobotDeployNode(Node):
             parent_frame=parent_frames[0],
             tf_broadcaster=tf_broadcaster,
             enable_publishers=enable_publishers,
-            max_lin_step_m=self._ee_max_lin_step_m,
-            max_ang_step_rad=self._ee_max_ang_step_rad,
-            max_lag_m=self._ee_max_lag_m,
-            max_lag_rad=self._ee_max_lag_rad,
-            rotation=self._ee_rotation,
-            logger=self.get_logger(),
+            **caps,
         )
 
     def _refresh_and_engage_servo(self) -> None:
@@ -559,19 +895,34 @@ class LeRobotDeployNode(Node):
             )
             self._servo_targets.disable_tracking()
             return
-        self._servo_targets.engage(self._obs_builder.state_vector)
+        self._servo_targets.engage(
+            self._obs_builder.state_vector, now_msg=self.get_clock().now().to_msg())
+
+    def _scene_pose_fn(self) -> Optional[Any]:
+        """Pose source of the episode logger in any simulator (ScenePoses); None off sim."""
+        if not (self._logging_enabled and self._sim_enabled):
+            return None
+        from sobits_sim_worlds.sim_control.scene_poses import ScenePoses
+        robots = (self._log_robot_model,) if self._log_robot_model else ()
+        return ScenePoses(self, uris=self._log_scene_uris, robots=robots,
+                          callback_group=self._cb_group)
 
     def _init_logging(self) -> None:
         self._episode_logger = EpisodeLogger(
+            pose_fn=self._scene_pose_fn(),
             log_dir=self._log_dir,
             world_name=self._log_world_name,
             robot_name=self._log_robot_model,
             block_name=self._log_tracked_model,
             spawn_z=self._log_robot_spawn_z,
             block_z=self._log_tracked_z,
+            block_z_live=self._log_tracked_live,
+            robot_world_pose=self._log_robot_world_pose,
             tilt_threshold_deg=self._log_tilt_deg,
             episode_timeout_s=self._episode_timeout_s,
             lift_success_m=self._lift_success_m,
+            lift_hold_s=self._lift_hold_s,
+            grasp_radius_m=self._grasp_radius_m,
             success_settle_s=self._success_settle_s,
             goal_name=self._log_goal_model,
             place_radius_m=self._log_place_radius_m,
@@ -593,7 +944,7 @@ class LeRobotDeployNode(Node):
         # world_reset_node owns teleports + arm reset-pose. Callback runs on
         # the reentrant group so the reset worker thread can block safely.
         self._reset_world_client = self.create_client(
-            VlaResetWorld, self._reset_world_service,
+            ResetSimulation, self._reset_world_service,
             callback_group=self._cb_group,
         )
 
@@ -637,9 +988,16 @@ class LeRobotDeployNode(Node):
             self._features_pub.publish(Float32MultiArray(data=feat.tolist()))
 
     def destroy_node(self) -> None:
-        if self._servo_targets is not None:
-            self._servo_targets.disable_tracking()
+        # After SIGINT the context is already shut down: nothing can be published, but the
+        # engine, policy and episode log below must still close.
+        if self._servo_targets is not None and self.context.ok():
+            try:
+                self._servo_targets.disable_tracking()
+            except RCLError as exc:
+                self.get_logger().warning(f'servo disable on shutdown failed: {exc}')
         self._inference_engine.stop()
+        if hasattr(self._policy, 'close'):
+            self._policy.close()
         self._episode_logger.shutdown()
         super().destroy_node()
 
@@ -658,6 +1016,15 @@ class LeRobotDeployNode(Node):
         self._model_use_amp = bool(params.model.use_amp)
         self._model_dataset_repo_id = str(params.model.dataset_repo_id)
         self._model_fake_policy = bool(params.model.fake_policy)
+        self._dream = params.model.dream
+        self._dream_enabled = bool(params.model.dream.enabled)
+        if self._dream_enabled and self._model_fake_policy:
+            raise RuntimeError('model.dream.enabled and model.fake_policy are exclusive.')
+        self._airoa0 = params.model.airoa0
+        self._airoa0_enabled = bool(params.model.airoa0.enabled)
+        if self._airoa0_enabled and (self._dream_enabled or self._model_fake_policy):
+            raise RuntimeError(
+                'model.airoa0.enabled excludes model.dream.enabled and model.fake_policy.')
         self._status_rate_hz = float(params.status.rate_hz)
         self._safe_publish_features = bool(params.safe.publish_features)
         self._safe_feature_module = str(params.safe.feature_module)
@@ -687,6 +1054,10 @@ class LeRobotDeployNode(Node):
         self._ee_max_ang_step_rad = float(params.ee_servo.max_ang_step_rad)
         self._ee_max_lag_m = float(params.ee_servo.max_lag_m)
         self._ee_max_lag_rad = float(params.ee_servo.max_lag_rad)
+        self._ee_pose_target_topic = str(params.ee_servo.pose_target_topic)
+        self._ee_ramp_s = float(params.ee_servo.ramp_s)
+        self._ee_ramp_lin_mps = float(params.ee_servo.ramp_max_lin_mps)
+        self._ee_ramp_ang_radps = float(params.ee_servo.ramp_max_ang_radps)
 
         self._control_hz = float(params.runtime.control_hz)
         self._actions_per_chunk = int(params.runtime.actions_per_chunk)
@@ -710,6 +1081,7 @@ class LeRobotDeployNode(Node):
         self._logging_enabled = bool(params.logging.enabled)
         self._log_dir = str(params.logging.log_dir)
         self._log_ee_frame = str(params.logging.ee_frame)
+        self._log_ee_name = str(params.logging.ee_name)
         self._log_tilt_deg = float(params.task.common.tilt_threshold_deg)
         self._episode_timeout_s = float(params.task.common.episode_timeout_s)
         self._success_settle_s = float(params.task.common.success_settle_s)
@@ -718,7 +1090,6 @@ class LeRobotDeployNode(Node):
         # the logger polls gz poses; on real hardware the operator re-stages it.
         self._sim_enabled = bool(self.get_parameter('use_sim_time').value)
         self._reset_world_service = str(params.reset.world_service)
-        self._reset_preset = str(params.reset.preset or '')
         self._reset_timeout_s = float(params.reset.timeout_s)
         # Template-expanded: safety lives under the controller name Template
         # resolved (gamepad.<controller>.button_mapping.deploy.safety).
@@ -730,6 +1101,14 @@ class LeRobotDeployNode(Node):
         # Optional: without it, fall detection is unavailable but the EE-frame
         # metrics and lift/place scoring still work.
         self._log_robot_model = str(params.task.common.robot_model_name)
+        rwp = [float(v) for v in params.task.common.robot_world_pose]
+        if len(rwp) not in (1, 3):
+            raise RuntimeError(
+                'task.common.robot_world_pose must be [x, y, yaw], got {}'.format(rwp))
+        self._log_robot_world_pose = (
+            {'x': rwp[0], 'y': rwp[1], 'z': 0.0, 'roll': 0.0, 'pitch': 0.0, 'yaw': rwp[2]}
+            if len(rwp) == 3 else None)
+        self._log_tracked_live = False
         self._log_tracked_model = str(params.task.common.tracked_model_name)
         # Only the selected mode's block is read, so a stale goal under
         # task.place can't leak into 'pick'. Unknown mode is a config error.
@@ -742,6 +1121,12 @@ class LeRobotDeployNode(Node):
             )
         self._lift_success_m = float(
             getattr(params.task, self._task_mode).lift_success_m
+        )
+        self._lift_hold_s = float(
+            getattr(getattr(params.task, self._task_mode), 'lift_hold_s', 0.0)
+        )
+        self._grasp_radius_m = float(
+            getattr(getattr(params.task, self._task_mode), 'grasp_radius_m', 0.0)
         )
         self._log_goal_model = ''
         self._log_place_radius_m = float(params.task.place.place_radius_m)
@@ -770,11 +1155,19 @@ class LeRobotDeployNode(Node):
             raise RuntimeError(
                 'robot.descriptor_id is unset -- refusing to default to a '
                 'robot-specific profile. Set it to a descriptor id under '
-                'sobits_vla_common/robots/<id>.robot.yaml.'
+                '<id>_description/config/<id>.robot.yaml.'
             )
 
         from sobits_vla_common.robot_descriptor import load_robot_descriptor
-        desc = load_robot_descriptor(desc_id)
+        from sobits_vla_common.robot_overrides import robot_overrides_from_params
+        # xacro arg overrides as "name=value" (e.g. hand_left_type=yubi): picks the
+        # descriptor's `requires` variants; [''] stands for none.
+        self.declare_parameter('robot.descriptor_args', [''])
+        desc_args = dict(
+            item.split('=', 1)
+            for item in self.get_parameter('robot.descriptor_args').value if '=' in item)
+        desc = load_robot_descriptor(desc_id, overrides=robot_overrides_from_params(
+            getattr(self, '_parameter_overrides', None) or {}), args=desc_args)
         self._active_profile = desc_id
 
         # Trim the shared descriptor to the subset this model drives. Unknown
@@ -808,11 +1201,21 @@ class LeRobotDeployNode(Node):
         self._joint_groups = []
         self._joint_features = []
         self._joint_feature_to_ros = {}
+        remaps = self._grip_remaps(desc_id, desc_args)
+        self._remaps = list(remaps.values())
         self._ee_poses = desc.ee_poses or []
         self._configure_ee_control(desc, active_groups_list)
 
         for group in desc.groups:
-            if group.name in active_groups_list:
+            if group.name in active_groups_list and group.name in remaps:
+                r = remaps[group.name]
+                self._joint_groups.append(JointGroupConfig(
+                    name=group.name, command_topic=group.command_topic, joints_ros=r.joints,
+                    features=[r.feature], max_joint_delta=group.max_joint_delta, remap=r))
+                self._joint_features.append(r.feature)
+                self.get_logger().info('{}: model gripper {} -> {} joints (close..open states)'
+                                       .format(group.name, r.feature, len(r.joints)))
+            elif group.name in active_groups_list:
                 joints_ros = [j.ros_name for j in group.joints]
                 features = [j.feature for j in group.joints]
                 self._joint_groups.append(
@@ -853,6 +1256,13 @@ class LeRobotDeployNode(Node):
             active_groups=active_groups_list,
             active_mobile_base=active_mobile_base,
         )
+        # A remapped hand stays absolute like its own group: the model's gripper feature instead.
+        for r in self._remaps:
+            grp = next(g for g in desc.groups if g.name == r.group)
+            own = {j.feature for j in grp.joints}
+            if own & set(self._relative_exclude_features):
+                self._relative_exclude_features = [
+                    f for f in self._relative_exclude_features if f not in own] + [r.feature]
 
         self._camera_names = []
         self._camera_topics = {}
@@ -883,9 +1293,9 @@ class LeRobotDeployNode(Node):
 
     def _load_scene_baselines(self) -> None:
         """
-        Read world name and rest heights from the world_reset scene YAML.
+        Read world name and rest heights from the task of the world_reset YAML.
 
-        Sharing that file with world_reset_node keeps the lift/fall baselines
+        Sharing that scene with world_reset_node keeps the lift/fall baselines
         pinned to the same poses the reset teleports to. Required whenever
         episode logging runs against Gazebo: a guessed baseline silently
         mis-scores lift-success and fall termination for every episode.
@@ -896,9 +1306,10 @@ class LeRobotDeployNode(Node):
         self._log_tracked_z = 0.0
         self._log_robot_spawn_z = 0.0
 
-        # Baselines are read from Gazebo poses, so they only matter for a
+        # Baselines are read from simulator poses, so they only matter for a
         # logged sim run; a real-robot or logging-off run needs no scene.
         scoring_required = self._logging_enabled and self._sim_enabled
+        self._log_scene_uris = {}  # task model -> uri (Isaac reads a model's rigid body)
 
         path = str(self.get_parameter('logging.scene_config').value)
         if not path or not os.path.isfile(path):
@@ -914,25 +1325,40 @@ class LeRobotDeployNode(Node):
             return
 
         import yaml
+        from sobits_sim_worlds.scene import spec as scene_spec
         with open(path, 'r') as f:
             params = (yaml.safe_load(f) or {}).get('/**', {}).get(
                 'ros__parameters', {})
-        scene = params.get('world_reset', {})
-        self._log_world_name = str(scene.get('world_name', self._log_world_name))
+        # The world_reset YAML names its task (sobits_sim_worlds
+        # config/tasks or <package>/<name>, ADR 0003).
+        task_name = str(params.get('world_reset', {}).get('task') or '')
+        if not task_name:
+            if scoring_required:
+                raise RuntimeError(
+                    '{} has no world_reset.task -- cannot derive '
+                    'lift/fall baselines.'.format(
+                        os.path.basename(path)))
+            return
+        scene = scene_spec.load(task_name)
+        self._log_world_name = scene.world or self._log_world_name
+        self._log_scene_uris = scene.uris()
+        # On a furniture surface (on_surface: one of several levels, a random
+        # spot): the settled pose is the lift baseline.
+        self._log_tracked_live = any(
+            e['name'] == self._log_tracked_model and e.get('on')
+            for e in scene.models + scene.pool)
 
-        preset_name = str(self.get_parameter('logging.scene_preset').value)
-        preset = scene.get(preset_name, {})
         for name, attr in (
             (self._log_tracked_model, '_log_tracked_z'),
             (self._log_robot_model, '_log_robot_spawn_z'),
         ):
-            pose = (preset.get(name) or {}).get('pose') if name else None
-            if pose is None or 'z' not in pose:
+            pose = scene.model_pose(name) if name else None
+            if pose is None:
                 if scoring_required and name:
                     raise RuntimeError(
-                        'Model {!r} has no pose.z in scene preset {!r} of {} -- '
+                        'Model {!r} has no pose.z in task {} of {} -- '
                         'cannot derive a lift/fall baseline.'.format(
-                            name, preset_name, os.path.basename(path)
+                            name, scene.name, os.path.basename(path)
                         )
                     )
                 continue
@@ -1091,7 +1517,7 @@ class LeRobotDeployNode(Node):
                 self._status.reset_done()
 
     def _run_world_reset(self) -> None:
-        """Call VlaResetWorld on the shared reset node; blocking."""
+        """Call ResetSimulation (SCOPE_STATE) on the reset node; blocking."""
         if not self._reset_world_client.wait_for_service(timeout_sec=3.0):
             self.get_logger().error(
                 'World reset service {!r} unavailable — scene NOT reset.'.format(
@@ -1100,9 +1526,10 @@ class LeRobotDeployNode(Node):
             )
             return
 
-        req = VlaResetWorld.Request()
-        # Empty -> the reset node's world_reset.active_preset decides.
-        req.preset = self._reset_preset
+        # SCOPE_STATE: robot to its reset pose, the reset node's
+        # world_reset.task re-drawn.
+        req = ResetSimulation.Request(
+            scope=ResetSimulation.Request.SCOPE_STATE)
         fut = self._reset_world_client.call_async(req)
         # Must exceed the reset node's own budget (pose call + settle wait +
         # teleports); a shorter timeout here just starts a competing reset.
@@ -1120,7 +1547,9 @@ class LeRobotDeployNode(Node):
             return
         self.get_logger().info(
             'World reset: {} ({})'.format(
-                'OK' if result.success else 'FAIL', result.message
+                ('OK' if result.result.result == SimResult.RESULT_OK
+                 else 'FAIL'),
+                result.result.error_message,
             )
         )
 
@@ -1271,6 +1700,27 @@ class LeRobotDeployNode(Node):
         for feature, ros_joint in self._joint_feature_to_ros.items():
             if ros_joint in by_name:
                 self._obs_builder.update_joint_state(feature, float(by_name[ros_joint]))
+        for r in self._remaps:
+            v = r.from_joints(by_name)
+            if v is not None:
+                self._obs_builder.update_joint_state(r.feature, v)
+
+    def _grip_remaps(self, desc_id: str, desc_args: Dict[str, str]) -> Dict[str, GripRemap]:
+        """Read robot.grip_remap.*: the model's gripper features mapped onto this robot's hands."""
+        p = 'robot.grip_remap.'
+        self.declare_parameter(p + 'groups', [''])
+        self.declare_parameter(p + 'features', [''])
+        self.declare_parameter(p + 'model_close', [0.0])
+        self.declare_parameter(p + 'model_open', [0.0])
+        groups = self._str_list(p + 'groups')
+        if not groups:
+            return {}
+        from sobits_robot_descriptor import load
+        raw = load(desc_id, args=desc_args)
+        return build_remaps(groups, self._str_list(p + 'features'),
+                            list(self.get_parameter(p + 'model_close').value),
+                            list(self.get_parameter(p + 'model_open').value),
+                            {g: raw.group(g).states for g in groups})
 
     def _on_odom(self, msg: Odometry) -> None:
         if 'x.vel' in self._mobile_base_features:
@@ -1301,7 +1751,9 @@ class LeRobotDeployNode(Node):
                 throttle_duration_sec=5.0,
             )
             return
-        self._obs_builder.update_image(cam_name, image)
+        stamp = getattr(msg, 'header', None)
+        stamp = stamp.stamp.sec + stamp.stamp.nanosec * 1e-9 if stamp is not None else 0.0
+        self._obs_builder.update_image(cam_name, image, stamp)
 
     def _on_joy(self, msg: Joy) -> None:
         from time import monotonic
@@ -1405,6 +1857,8 @@ class LeRobotDeployNode(Node):
                     self._base_pub.publish(cmd)
                 return
 
+        if not self._play_enabled:  # stopped (e.g. via the ~/command service) mid-tick
+            return
         now = self.get_clock().now().to_msg()
         joint_log, base_log = self._action_executor.execute_action(
             step=step,
@@ -1414,14 +1868,31 @@ class LeRobotDeployNode(Node):
         )
         self._status.step()
         if self._servo_targets is not None:
-            self._servo_targets.publish_step(
-                step, now, measured=self._obs_builder.state_vector
-            )
+            self._publish_servo_step(step, now)
 
         if self._logging_enabled:
             self._log_step(step, joint_log, base_log)
+        self._feed_sent(step)
 
         self.get_logger().debug('CMD -> {}{}'.format(joint_log, base_log))
+
+    def _feed_sent(self, step) -> None:
+        """Visualizer feed: joints as commanded, EE as clamped (else as stepped), base as is."""
+        joints = [f for g in self._joint_groups for f in g.features]
+        sent = {k: v for k, v in step.items() if not k.startswith('ee.')}
+        sent.update({f: self._cmd_vector[f] for f in joints if f in self._cmd_vector})
+        if self._servo_targets is not None:
+            sent.update(self._servo_targets.sent_targets())
+        else:
+            sent.update({k: v for k, v in step.items() if k.startswith('ee.')})
+        state = self._obs_builder.state_vector
+        self._chunk_feed.publish_sent(sent, {f: state[f] for f in joints if f in state})
+
+    def _publish_servo_step(self, step, now) -> None:
+        """Servo targets for one step, their lead bounded by the EE pose measured now."""
+        # ee.* in state_vector refresh only on inference snapshots: up to a chunk old in sync mode.
+        self._obs_builder.refresh_ee_state(self._tf_buffer)
+        self._servo_targets.publish_step(step, now, measured=self._obs_builder.state_vector)
 
     def _log_step(self, step, joint_log, base_log) -> None:
         log_joints: Dict[str, float] = {}
@@ -1436,13 +1907,13 @@ class LeRobotDeployNode(Node):
             'y': float(step.get('y.vel', 0.0)) if step else 0.0,
             'theta': float(step.get('theta.vel', 0.0)) if step else 0.0,
         }
-        # Logger takes one EE pose (the descriptor's first arm), in the base
-        # frame rather than the descriptor's reference_frame (body_lift_link).
+        # Logger takes one EE pose (logging.ee_name, else the descriptor's first arm), in the
+        # base frame rather than the descriptor's reference_frame (body_lift_link).
         ee = None
-        if self._ee_poses:
-            first = self._ee_poses[0]
+        spec = self._logged_ee_spec()
+        if spec is not None:
             ee = self._obs_builder.get_ee_pose(
-                self._tf_buffer, self._log_ee_frame, first.source_frame
+                self._tf_buffer, self._log_ee_frame, spec.source_frame
             )
         self._episode_logger.log_step(
             joints=log_joints,
@@ -1450,6 +1921,20 @@ class LeRobotDeployNode(Node):
             ee_pose=ee.tolist() if ee is not None else None,
             joints_measured=log_joints_measured,
         )
+
+    def _logged_ee_spec(self):
+        """EE pose spec the step log follows: logging.ee_name, else the first arm."""
+        if not self._ee_poses:
+            return None
+        for spec in self._ee_poses:
+            if spec.name == self._log_ee_name:
+                return spec
+        if self._log_ee_name:
+            self.get_logger().warn(
+                f'logging.ee_name {self._log_ee_name!r} not in the descriptor ee poses '
+                f'{[e.name for e in self._ee_poses]} -- logging {self._ee_poses[0].name!r}.',
+                throttle_duration_sec=30.0)
+        return self._ee_poses[0]
 
 
 def main(args: Optional[List[str]] = None) -> None:

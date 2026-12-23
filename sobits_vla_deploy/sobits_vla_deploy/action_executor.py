@@ -92,6 +92,9 @@ class ActionExecutor:
                 point.positions = raw_positions
                 for feat, pos in zip(group.features, raw_positions):
                     cmd_vector[feat] = pos
+            remap = getattr(group, 'remap', None)
+            if remap is not None:  # one model gripper value -> this hand's joints
+                point.positions = remap.to_joints(point.positions[0])
             point.time_from_start = self.step_duration
             msg.points = [point]
             self.group_publishers[group.name].publish(msg)

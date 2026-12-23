@@ -1,0 +1,31 @@
+# Floating YUBI grippers in simulation, teleoperated from the Quest (sobits_teleop.launch.py robot_name:=yubi_floating record:=true).
+# Morphology comes from yubi_description/config/yubi_floating.robot.yaml via robot_descriptor_id: finger joints, the
+# wrist cameras and /tf for the gripper TCP poses (base_footprint -> TCP, converted to EE actions offline). The head
+# camera is inactive (robot_overrides): the headset view only, never recorded.
+/**:
+  ros__parameters:
+    robot_descriptor_id: "yubi_floating"
+    user_info:
+      name: ""
+      location: ""
+      email: ""
+    rosbag_config:
+      record_directory: ""
+      min_episode_duration: 1.0
+      max_episode_duration: 0.0
+      timestamp_jump_threshold: 1.0
+      min_disk_space_mb: 2048
+      expected_sensor_fps: 10
+      additional_topics:
+        - /yubi_floating/joy
+        - /yubi_floating/quest/teleop_input
+        - /tf
+        - /tf_static
+      additional_services:
+        - ""
+      additional_actions:
+        - ""
+      conversion_format: "mcap"
+      compression_mode: "none"
+      compression_format: "zstd"
+      rmw_serialization_format: "cdr"

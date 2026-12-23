@@ -92,6 +92,14 @@ void BagMetadataManager::createOrValidate(const CameraDimensionsMap & camera_dim
             existing_robot["version"].as<std::string>("") + "' vs '" + robot_info_.version + "'");
       }
 
+      std::vector<std::string> existing_args;
+      for (const auto & a : existing_robot["descriptor_args"]) {
+        existing_args.push_back(a.as<std::string>());
+      }
+      if (existing_args != robot_info_.descriptor_args) {
+        mismatches.push_back("robot_info.descriptor_args differ (another end effector / variant?)");
+      }
+
       auto existing_morph = existing_robot["morphology"];
       if (existing_morph["type"].as<std::string>("") != robot_info_.morphology) {
         mismatches.push_back("morphology.type: '" + existing_morph["type"].as<std::string>("") +
@@ -221,6 +229,10 @@ void BagMetadataManager::createOrValidate(const CameraDimensionsMap & camera_dim
 
   yaml_node["robot_info"]["name"] = robot_info_.name;
   yaml_node["robot_info"]["version"] = robot_info_.version;
+  yaml_node["robot_info"]["descriptor_args"] = YAML::Node(YAML::NodeType::Sequence);
+  for (const auto & a : robot_info_.descriptor_args) {
+    yaml_node["robot_info"]["descriptor_args"].push_back(a);
+  }
   yaml_node["robot_info"]["morphology"]["type"] = robot_info_.morphology;
   yaml_node["robot_info"]["morphology"]["joint_states_topic"] = robot_info_.joint_states_topic;
   yaml_node["robot_info"]["morphology"]["parts"] = YAML::Node(YAML::NodeType::Sequence);

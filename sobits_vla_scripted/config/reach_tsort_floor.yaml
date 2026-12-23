@@ -1,0 +1,56 @@
+complete: true
+cells:
+- level: 0.0
+  x:
+  - -2.7
+  - -2.6
+  y:
+  - 2.6
+  - 2.8000000000000003
+  group: arm_left
+  lift: 0.0
+- level: 0.0
+  x:
+  - -2.6
+  - -2.5
+  y:
+  - 2.6
+  - 2.8000000000000003
+  group: arm_left
+  lift: 0.0
+- level: 0.0
+  x:
+  - -2.5
+  - -2.4
+  y:
+  - 2.6
+  - 2.8000000000000003
+  group: arm_left
+  lift: 0.0
+- level: 0.0
+  x:
+  - -2.4
+  - -2.3
+  y:
+  - 2.6
+  - 2.8000000000000003
+  group: arm_left
+  lift: 0.0
+- level: 0.0
+  x:
+  - -2.3
+  - -2.2
+  y:
+  - 2.6
+  - 2.8000000000000003
+  group: arm_left
+  lift: 0.0
+- level: 0.0
+  x:
+  - -2.2
+  - -2.1
+  y:
+  - 2.6
+  - 2.8000000000000003
+  group: arm_left
+  lift: 0.0

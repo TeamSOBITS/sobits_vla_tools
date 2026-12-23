@@ -271,6 +271,18 @@ def test_2d_and_3d_shapes_agree(rotation):
     assert torch.allclose(abs2, to_absolute_ee(rel3, state, groups)[:, 0])
 
 
+@pytest.mark.parametrize('rotation', REPS)
+def test_time_stacked_state_uses_the_latest_observation(rotation):
+    # SmolVLA loads observation.state as (B, 1, S) (observation_delta_indices [0]).
+    _, groups, acts, state, _, _ = _random_case(rotation)
+    stacked = torch.stack([torch.zeros_like(state), state], dim=1)
+    rel = to_relative_ee(acts, state, groups)
+    assert torch.allclose(to_relative_ee(acts, state.unsqueeze(1), groups), rel)
+    assert torch.allclose(to_relative_ee(acts, stacked, groups), rel)
+    assert torch.allclose(to_absolute_ee(rel, state.unsqueeze(1), groups),
+                          to_absolute_ee(rel, state, groups))
+
+
 def test_dtype_and_device_follow_actions():
     _, groups, acts, state, _, _ = _random_case('rotvec')
     rel = to_relative_ee(acts.float(), state.double(), groups)

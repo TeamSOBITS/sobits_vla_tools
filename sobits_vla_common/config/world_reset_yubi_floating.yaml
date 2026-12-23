@@ -1,0 +1,32 @@
+# World reset for the floating YUBI rig (yubi_floating) on the shelf -> trash task (sobits_vla_scripted
+# ee_pick_tomato_can_shelf): can on a random bookshelf board, hands back to the scripted rest TCP poses
+# (0.35, +-0.2, 1.0) in base_footprint, fingers open. The roots are hand_<side>_end_effector_link 0.0524 m behind.
+/**:
+  ros__parameters:
+    world_reset:
+      task: "sobits_vla_common/tomato_can_shelf_trashbin"
+      settle_s: 1.0
+      joint_states_topic: "/yubi_floating/joint_states"
+      reset_pose:
+        time_from_start: 2.5
+        wait: true
+        wait_s: 6.0
+        groups: ["root_left", "root_right", "hand_left", "hand_right"]
+        root_left:
+          pose_topic: "/yubi_floating/hand_left/pose_target"
+          frame: "base_footprint"
+          root_frame: "left_mount_link"
+          pose: [0.2976, 0.2, 1.0015, 0.0, 0.0, 0.0]
+        root_right:
+          pose_topic: "/yubi_floating/hand_right/pose_target"
+          frame: "base_footprint"
+          root_frame: "right_mount_link"
+          pose: [0.2976, -0.2, 1.0015, 0.0, 0.0, 0.0]
+        hand_left:
+          topic: "/yubi_floating/hand_left_position_controller/joint_trajectory"
+          joints: ["left_right_finger_joint"]
+          positions: [0.77]
+        hand_right:
+          topic: "/yubi_floating/hand_right_position_controller/joint_trajectory"
+          joints: ["right_right_finger_joint"]
+          positions: [0.77]

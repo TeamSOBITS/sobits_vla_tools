@@ -28,7 +28,7 @@ setuptools = ">=71.0.0,<81.0.0"
 packaging = ">=24.2,<26.0"
 cmake = ">=3.29.0.1,<4.2.0"
 libstdcxx-ng = ">=13"      # avoid GLIBCXX skew vs system ROS libs
-pyyaml = "*"               # rclpy imports yaml; world_reset/gz_utils need it
+pyyaml = "*"               # rclpy imports yaml; the task / world_reset configs need it
 # apt ROS keeps its pure-python deps in /usr/lib/python3/dist-packages, which
 # the bridge deliberately does NOT expose; own them here instead.
 lark = ">=1.1.9,<2"        # ros launch frontend parser
@@ -95,6 +95,7 @@ bottleneck = ">=1.4.2"
 [feature.stack.pypi-dependencies]
 lerobot = { version = "~=0.6.0", extras = ["training", "transformers-dep", "pi", "smolvla", "peft-dep", "vla_jepa"] }
 rosbags = "*"              # sobits_vla_rosbag_conversion; pip-only
+rerun-sdk = "==0.47.*"     # sobits_vla_visualization inference viewer; pip-only
 
 # =============================================================================
 # ENVIRONMENTS — one stack, two accelerator variants. install.sh materializes

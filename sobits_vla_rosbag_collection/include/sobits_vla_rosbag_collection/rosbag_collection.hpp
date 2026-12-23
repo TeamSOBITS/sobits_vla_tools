@@ -47,9 +47,10 @@
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
 #include <sensor_msgs/msg/image.hpp>
+#include <simulation_interfaces/msg/result.hpp>
+#include <simulation_interfaces/srv/reset_simulation.hpp>
 #include <sobits_interfaces/msg/vla_status.hpp>
 #include <sobits_interfaces/srv/vla_command.hpp>
-#include <sobits_interfaces/srv/vla_reset_world.hpp>
 #include <sobits_interfaces/srv/vla_update_task.hpp>
 
 #include "rosbag2_storage/storage_options.hpp"
@@ -70,6 +71,8 @@ public:
   std::string name;
   std::string version;
   std::string morphology;
+  // Descriptor variant ("name=value" xacro args, e.g. hand=en02_op) the morphology was resolved with
+  std::vector<std::string> descriptor_args;
   std::vector<std::string> parts;
   std::map<std::string, bool> is_actionable;
   std::map<std::string, std::string> part_command_topic;  // joint_trajectory topic per part
@@ -207,10 +210,8 @@ private:
 
   void requestWorldReset();
 
-  rclcpp::Client<sobits_interfaces::srv::VlaResetWorld>::SharedPtr world_reset_client_;
+  rclcpp::Client<simulation_interfaces::srv::ResetSimulation>::SharedPtr world_reset_client_;
   std::string world_reset_service_;
-  // Empty -> reset node's world_reset.active_preset picks the scene.
-  std::string world_reset_preset_;
 
   std::unique_ptr<RecordingMonitor> recording_monitor_;
   std::unique_ptr<BagMetadataManager> bag_metadata_manager_;

@@ -1,0 +1,18 @@
+# Task (sobits_sim_worlds ADR 0003): AIRoA yubi-real2sim's SOBIT HOME cup -> plate run (pi05_cup run_01) in any
+# simulator, on the cup_floor world (sobits_sim_worlds config/worlds/cup_floor.yaml: the real2sim room and lights, and
+# for MuJoCo the run's solver settings). Its robot part (reset joints, topics) is an experiment world_reset config.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; radius is the clearance for overlap rejection.
+world: "cup_floor"
+models:
+  sobit_home:
+    pose: {x: 0.0, y: 0.0, z: 0.0, roll: 0.0, pitch: 0.0, yaw: 0.0}
+  # real2sim run_01's init state in the base frame (yaw -90 deg; both start just inside the floor and settle, the
+  # cup to a 3.2 deg tilt). Mass, inertia and contact: as real2sim compiled them (real2sim://).
+  cup:
+    uri: "real2sim://cup"
+    radius: 0.0366
+    pose: {x: 0.7674, y: -0.1693, z: -0.000602, yaw: -1.5708}
+  plate:
+    uri: "real2sim://plate"
+    radius: 0.090
+    pose: {x: 0.7723, y: 0.0683, z: -0.000348, yaw: -1.5708}

@@ -41,20 +41,54 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
-def world_reset_config_path(robot_name: str) -> str:
+def world_reset_config_path(robot_name: str, scene: str = '') -> str:
     """
-    Path to the world_reset scene YAML for *robot_name*.
+    Path to the world_reset config YAML for *robot_name*.
 
-    Same scene the reset node teleports to: the deploy node's episode logger
-    derives its lift/fall baselines from it so they cannot drift from the
-    reset targets.
+    Its world_reset.task is the task the reset node places: the deploy node's
+    episode logger derives its lift/fall baselines from that task so they
+    cannot drift from the reset targets. *scene* (the world_reset_scene
+    launch argument) picks another
+    file: a path, or a stem inside sobits_vla_common's config/.
     """
     from ament_index_python.packages import get_package_share_directory
-    return os.path.join(
-        get_package_share_directory('sobits_vla_common'),
-        'config',
-        'world_reset_' + robot_name + '.yaml',
-    )
+    from sobits_vla_common import layered_config
+    config_dir = os.path.join(get_package_share_directory('sobits_vla_common'), 'config')
+    if scene:
+        ref = os.path.expanduser(scene)
+        if not os.path.isfile(ref):
+            ref = os.path.join(config_dir, (scene if scene.endswith('.yaml') else scene + '.yaml'))
+    else:
+        ref = os.path.join(config_dir, 'world_reset_' + robot_name + '.yaml')
+    # A layered file (top-level `extends`) is merged first; plain files come back unchanged.
+    return layered_config.resolve(ref, 'sobits_vla_common') if os.path.isfile(ref) else ref
+
+
+def world_reset_scene_of(config_file: str, scene: str = '') -> str:
+    """
+    World_reset config a deploy run uses: *scene* (the world_reset_scene argument) when given.
+
+    Otherwise the deploy config's own reset.world_reset_scene (a config that needs one scene names
+    it, so its launch line cannot forget it), else '' (world_reset_<robot_name>).
+    """
+    if scene:
+        return scene
+    try:
+        import yaml
+        with open(config_file, 'r') as f:
+            data = yaml.safe_load(f) or {}
+    except (OSError, ValueError):
+        return ''
+    params = (data.get('/**') or {}).get('ros__parameters') or {}
+    return str((params.get('reset') or {}).get('world_reset_scene') or '').strip()
+
+
+WORLD_RESET_SCENE_DESCRIPTION = (
+    'world_reset config YAML (robot reset pose + world_reset.task): a path, '
+    'or a stem inside sobits_vla_common config/ (e.g. '
+    "world_reset_yubi_floating). Empty = the deploy config's "
+    'reset.world_reset_scene, else world_reset_<robot_name>.'
+)
 
 
 def world_reset_actions(
@@ -68,6 +102,8 @@ def world_reset_actions(
     """
     Bring up the shared world_reset_node, or log why it was skipped.
 
+    The node is sobits_sim_worlds' world_reset_node.py (~/reset_simulation: ResetSimulation).
+
     ``missing_scene_msg`` lets each caller keep its own wording for what
     won't happen without the scene (e.g. "STOP/RESET" vs "episode resets").
     Namespaced under ``robot_name`` so its relative service name resolves
@@ -77,8 +113,8 @@ def world_reset_actions(
         return []
     if os.path.isfile(world_reset_config):
         return [Node(
-            package='sobits_vla_common',
-            executable='world_reset_node',
+            package='sobits_sim_worlds',
+            executable='world_reset_node.py',
             name='world_reset_node',
             namespace=robot_name,
             output='screen',
@@ -171,14 +207,40 @@ def controller_and_teleop_actions(
     return actions
 
 
-def servo_backend_actions(context, robot_name: str, use_sim_time: bool) -> list:
+def servo_params_file(config_file: str) -> str:
+    """
+    ``ee_servo.servo_params_file`` of a deploy config as a path ('' when unset).
+
+    A bare name resolves next to the deploy config; the file is applied over
+    sobits_teleop's arm_backend_servo.yaml for this run's servo nodes only.
+    """
+    import yaml
+
+    if not config_file or not os.path.isfile(config_file):
+        return ''
+    with open(config_file) as f:
+        doc = yaml.safe_load(f) or {}
+    for block in doc.values():
+        params = (block or {}).get('ros__parameters', {}) if isinstance(block, dict) else {}
+        name = str((params.get('ee_servo') or {}).get('servo_params_file', '') or '').strip()
+        if name:
+            path = os.path.join(os.path.dirname(config_file), name)  # absolute name wins
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f'ee_servo.servo_params_file not found: {path}')
+            return path
+    return ''
+
+
+def servo_backend_actions(context, robot_name: str, use_sim_time: bool,
+                          config_file: str = '') -> list:
     """
     Bring up sobits_teleop's MoveIt Servo stack for EE action mode.
 
     No-op unless the ``enable_servo_backend`` launch argument is true. The
     included launch file itself waits up to 60 s for
     /<robot_name>/move_group's parameter services and aborts if they never
-    come up -- start move_group first.
+    come up -- start move_group first. The deploy config may name extra
+    servo params (``ee_servo.servo_params_file``).
     """
     if not str_to_bool(LaunchConfiguration('enable_servo_backend').perform(context)):
         return []
@@ -194,8 +256,27 @@ def servo_backend_actions(context, robot_name: str, use_sim_time: bool) -> list:
         launch_arguments={
             'robot_name': robot_name,
             'use_sim_time': 'true' if use_sim_time else 'false',
+            'servo_params_file': servo_params_file(config_file),
         }.items(),
     )]
+
+
+def node_prefix(context, fake_policy: bool, dream_env: str) -> str:
+    """
+    Pick the interpreter the deploy node runs on.
+
+    The fake dry run needs no ML stack (system python, no pixi); the Dream-1
+    backend runs on the dream library's venv, rclpy reaching it via the ROS
+    PYTHONPATH; everything else runs in the pixi env.
+    """
+    from sobits_vla_common.launch.utils import pixi_prefix, resolve_pixi_env
+
+    if fake_policy:
+        return ''
+    if dream_env:
+        return os.path.join(os.path.expanduser(dream_env), 'bin', 'python')
+    manifest = LaunchConfiguration('pixi_manifest').perform(context)
+    return pixi_prefix(resolve_pixi_env(context), manifest)
 
 
 def str_to_bool(value: str) -> bool:
@@ -205,16 +286,11 @@ def str_to_bool(value: str) -> bool:
 
 def resolve_deploy_config(deploy_config: str, fallback: str = 'deploy_config') -> str:
     """
-    Resolve a deploy_config filename stem to the package config/ path.
+    Resolve a deploy_config reference to a readable file.
 
-    Accepts the stem with or without .yaml; empty falls back to `fallback`.
+    A stem (with or without .yaml) lives in the package config/, a path is used as given; empty
+    falls back to `fallback`. A layered file (top-level `extends`) is merged first.
     """
-    from ament_index_python.packages import get_package_share_directory
-    cfg = deploy_config.strip() if deploy_config else ''
-    if not cfg:
-        cfg = fallback
-    if not cfg.endswith('.yaml'):
-        cfg += '.yaml'
-    return os.path.join(
-        get_package_share_directory('sobits_vla_deploy'), 'config', cfg
-    )
+    from sobits_vla_common import layered_config
+    cfg = os.path.expanduser(deploy_config.strip()) if deploy_config else ''
+    return layered_config.resolve(cfg or fallback, 'sobits_vla_deploy')

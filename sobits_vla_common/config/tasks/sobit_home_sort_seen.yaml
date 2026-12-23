@@ -1,0 +1,80 @@
+# Task (sobits_sim_worlds ADR 0003): the preset sort_seen of sobits_sim_worlds config/tasks/sobit_home.yaml until
+# 2026-12-08 (converted from config/world_reset_sobit_home.yaml); the robot part (reset pose, topics) is a
+# world_reset config of this package, which names its task with world_reset.task.
+# Poses: x / y / z in metres, roll / pitch / yaw in radians; randomize gives [lo, hi] offsets drawn per
+# reset; radius is the clearance for overlap rejection (optional: left out, it is the measured one of the uri in
+# sobits_sim_worlds config/object_catalog.yaml, else 0); a uri is spawned on first use (relative: under
+# the asset root, SOBITS_SIM_ASSET_ROOT or export/).
+world: "rcjo2026_arena"
+# T-sort on the rcjo2026_arena long_table (top 1.20 x 0.40 m, z 0.40); robot south facing +Y,
+# so left = -x: fruits left, packaged food right. Objects stay 2 cm inside walls and edges.
+# Seen (train) objects.
+# 3-4 objects per scene; undrawn ones are removed
+# (parked on the floor they cut gz RTF to ~0.25).
+pool_count: [3, 4]
+models:
+  # wrc_container_b 0.18 x 0.26 m, wall 0.11 m, at the table ends.
+  container_left:
+    uri: "model://wrc_container_b"
+    pose: {x: 1.50, y: -0.5, z: 0.40}
+  container_right:
+    uri: "model://wrc_container_b"
+    pose: {x: 2.50, y: -0.5, z: 0.40}
+pool:
+  apple:
+    uri: "model://ycb_013_apple"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.351, 0.351]
+      y: [-0.141, 0.141]
+      yaw: [-3.1416, 3.1416]
+  pear:
+    uri: "model://ycb_016_pear"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.34, 0.34]
+      y: [-0.13, 0.13]
+      yaw: [-3.1416, 3.1416]
+  orange:
+    uri: "model://ycb_017_orange"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.353, 0.353]
+      y: [-0.143, 0.143]
+      yaw: [-3.1416, 3.1416]
+  lemon:
+    uri: "model://ycb_014_lemon"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.354, 0.354]
+      y: [-0.144, 0.144]
+      yaw: [-3.1416, 3.1416]
+  tomato_soup_can:
+    uri: "model://ycb_010_tomato_soup_can"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.356, 0.356]
+      y: [-0.146, 0.146]
+      yaw: [-3.1416, 3.1416]
+  tuna_fish_can:
+    uri: "model://ycb_007_tuna_fish_can"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.347, 0.347]
+      y: [-0.137, 0.137]
+      yaw: [-3.1416, 3.1416]
+  pudding_box:
+    uri: "model://ycb_008_pudding_box"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.32, 0.32]
+      y: [-0.11, 0.11]
+      yaw: [-3.1416, 3.1416]
+  # tmc_wrs_gz numbers potted meat 005 and tomato soup 010 (standard YCB swaps them).
+  potted_meat_can:
+    uri: "model://ycb_005_spam"
+    pose: {x: 2.0, y: -0.5, z: 0.402}
+    randomize:
+      x: [-0.339, 0.339]
+      y: [-0.129, 0.129]
+      yaw: [-3.1416, 3.1416]

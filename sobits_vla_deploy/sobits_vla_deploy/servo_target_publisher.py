@@ -29,7 +29,7 @@ import math
 import threading
 from typing import Dict, List, Optional
 
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped
 import numpy as np
 from sobits_vla_common.geometry import rpy_to_quat, unwrap_rpy
 from sobits_vla_common.robot_descriptor import (
@@ -57,6 +57,9 @@ class ServoTargetPublisher:
         max_ang_step_rad: float,
         max_lag_m: float = 0.10,
         max_lag_rad: float = 0.5,
+        ramp_steps: int = 0,
+        ramp_lin_step_m: float = 0.0,
+        ramp_ang_step_rad: float = 0.0,
         rotation: str = EE_ROTATION_DEFAULT,
         logger=None,
     ):
@@ -70,6 +73,12 @@ class ServoTargetPublisher:
         # (collision, IK failure) must not accumulate a chunk's worth of lead.
         self.max_lag_m = max_lag_m
         self.max_lag_rad = max_lag_rad
+        # Start ramp: the first ramp_steps published steps after engage() use the (tighter)
+        # ramp caps, so the arm eases from its measured pose into the first chunk. 0 = off.
+        self.ramp_steps = max(int(ramp_steps), 0)
+        self.ramp_lin_step_m = min(ramp_lin_step_m, max_lin_step_m)
+        self.ramp_ang_step_rad = min(ramp_ang_step_rad, max_ang_step_rad)
+        self._ramp_left = 0
         self.logger = logger
         if rotation not in ('rotvec', 'rpy'):
             raise ValueError(
@@ -95,9 +104,13 @@ class ServoTargetPublisher:
     def _keys(self, spec: EEControlSpec) -> List[str]:
         return [f'ee.{spec.ee_pose}.{ax}' for ax in self._axes]
 
-    def engage(self, state_vector: Dict[str, float]) -> bool:
+    def engage(self, state_vector: Dict[str, float], now_msg=None) -> bool:
         """
         Seed each arm's last-target from state_vector and latch enable=true.
+
+        With now_msg the seed is also broadcast as the target, so the bridge
+        holds the measured pose until the first step (a slow first inference
+        otherwise leaves it chasing the previous episode's target frame).
 
         Seeding from the current measured EE pose prevents a first-step jump
         to whatever stale target a prior episode left behind. Returns whether
@@ -116,11 +129,14 @@ class ServoTargetPublisher:
                     )
                     continue
                 self._last_target[spec.ee_pose] = values
+                if now_msg is not None:
+                    self._broadcast(spec, values, now_msg)
 
                 pub = self.enable_publishers.get(spec.ee_pose)
                 if pub is not None:
                     pub.publish(Bool(data=True))
             self._engaged = bool(self._last_target)
+            self._ramp_left = self.ramp_steps
             return self._engaged
 
     def _pose_from(
@@ -153,6 +169,11 @@ class ServoTargetPublisher:
         with self._lock:
             if not self._engaged:
                 return
+            # Counted in published steps, not time: the first chunk may land seconds after PLAY.
+            ramping = self._ramp_left > 0
+            max_lin = self.ramp_lin_step_m if ramping else self.max_lin_step_m
+            max_ang = self.ramp_ang_step_rad if ramping else self.max_ang_step_rad
+            published = False
             for spec in self.arms:
                 keys = self._keys(spec)
                 if any(k not in step for k in keys):
@@ -169,12 +190,21 @@ class ServoTargetPublisher:
                         '-- step dropped.'.format(target, spec.ee_pose)
                     )
                     continue
-                clamped = self._limit(prev, target, self.max_lin_step_m, self.max_ang_step_rad)
+                clamped = self._limit(prev, target, max_lin, max_ang)
                 anchor = self._pose_from(spec, measured)
                 if anchor is not None:
                     clamped = self._limit(anchor, clamped, self.max_lag_m, self.max_lag_rad)
                 self._last_target[spec.ee_pose] = clamped
                 self._broadcast(spec, clamped, now_msg)
+                published = True
+            if published and ramping:
+                self._ramp_left -= 1
+
+    def sent_targets(self) -> Dict[str, float]:
+        """Last clamped target per arm as ee.<arm>.<axis> (what the robot was asked for)."""
+        with self._lock:
+            return {k: v for spec in self.arms if spec.ee_pose in self._last_target
+                    for k, v in zip(self._keys(spec), self._last_target[spec.ee_pose])}
 
     def _limit(
         self, anchor: List[float], target: List[float], max_lin: float, max_ang: float
@@ -245,3 +275,77 @@ class ServoTargetPublisher:
                     pub.publish(Bool(data=False))
             self._last_target = {}
             self._engaged = False
+
+
+class PoseTargetPublisher(ServoTargetPublisher):
+    """
+    Same targets for a floating rig (pose_action ee entries): no servo, the simulator's pose drive.
+
+    Each clamped TCP target becomes the hand root's target (root -> TCP from TF, the root
+    being the TCP's ancestor right below parent_frame) on that arm's PoseStamped topic in
+    parent_frame, as the teleop and sobits_vla_scripted's FloatingRig send it.
+    """
+
+    def __init__(self, arms: List[EEControlSpec], parent_frame: str, tf_buffer,
+                 pose_publishers: Dict[str, object], tcp_frames: Dict[str, str], **kw):
+        super().__init__(arms, parent_frame, tf_broadcaster=None, enable_publishers={}, **kw)
+        self.tf_buffer = tf_buffer
+        self.pose_publishers = pose_publishers
+        self.tcp_frames = tcp_frames
+        self._root_from_tcp: Dict[str, np.ndarray] = {}
+
+    def _root_tcp(self, ee_pose: str) -> Optional[np.ndarray]:
+        """Root -> TCP of one arm (fixed: the hand's URDF), looked up once."""
+        if ee_pose in self._root_from_tcp:
+            return self._root_from_tcp[ee_pose]
+        import yaml
+        from rclpy.time import Time
+
+        tcp = self.tcp_frames[ee_pose]
+        frames = yaml.safe_load(self.tf_buffer.all_frames_as_yaml()) or {}
+        parents = {k: v.get('parent') for k, v in frames.items()}
+        root, seen = tcp, set()
+        while parents.get(root) not in (None, self.parent_frame) and root not in seen:
+            seen.add(root)
+            root = parents[root]
+        if parents.get(root) != self.parent_frame:
+            self._warn(f'PoseTargetPublisher: no TF chain {self.parent_frame} -> {tcp} yet; '
+                       'target dropped.')
+            return None
+        try:
+            tr = self.tf_buffer.lookup_transform(root, tcp, Time()).transform
+        except Exception as ex:  # noqa: BLE001 -- tf2 raises several types
+            self._warn(f'PoseTargetPublisher: {root} -> {tcp}: {ex}')
+            return None
+        from scipy.spatial.transform import Rotation
+
+        T = np.eye(4)
+        q = tr.rotation
+        T[:3, :3] = Rotation.from_quat([q.x, q.y, q.z, q.w]).as_matrix()
+        T[:3, 3] = [tr.translation.x, tr.translation.y, tr.translation.z]
+        self._root_from_tcp[ee_pose] = T
+        return T
+
+    def _broadcast(self, spec: EEControlSpec, target: List[float], now_msg) -> None:
+        from scipy.spatial.transform import Rotation
+
+        T_rt = self._root_tcp(spec.ee_pose)
+        pub = self.pose_publishers.get(spec.ee_pose)
+        if T_rt is None or pub is None:
+            return
+        T = np.eye(4)
+        if self.rotation == 'rotvec':
+            T[:3, :3] = Rotation.from_rotvec(target[3:]).as_matrix()
+        else:
+            T[:3, :3] = Rotation.from_quat(rpy_to_quat(*target[3:])).as_matrix()
+        T[:3, 3] = target[:3]
+        T = T @ np.linalg.inv(T_rt)
+        qx, qy, qz, qw = Rotation.from_matrix(T[:3, :3]).as_quat()
+        msg = PoseStamped()
+        msg.header.stamp = now_msg
+        msg.header.frame_id = self.parent_frame
+        p = msg.pose.position
+        p.x, p.y, p.z = (float(v) for v in T[:3, 3])
+        msg.pose.orientation.x, msg.pose.orientation.y = float(qx), float(qy)
+        msg.pose.orientation.z, msg.pose.orientation.w = float(qz), float(qw)
+        pub.publish(msg)

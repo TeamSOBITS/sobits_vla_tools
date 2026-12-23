@@ -1,0 +1,18 @@
+# Overlay on task_tomato_s7.yaml for the YUBI gripper (run_pick --task-config a.yaml,b.yaml).
+# hand_left_end_effector_link sits at the grasp centre between the fingers (0.075 m ahead of the palm).
+grasp:
+  # [m] TCP beyond the can axis: the can sits 38 mm ahead of the palm, behind the ridge of the pads
+  # (65 mm from the finger pivot), which closes in front of it. With the can on the TCP (0.0) the
+  # pads form an open wedge and 7 of 10 grasps dropped.
+  tcp_offset: 0.017
+  # [m] TCP above the can base. The lens is 44 mm above the finger plane and then 8 mm behind the can
+  # wall: at 0.055 it looked into the can (near clip); at 0.075 it is 18 mm above the can top.
+  grasp_height: 0.075
+  grip: 0.346                         # 1 open (0.78 rad) .. 0 closed: target 0.27 rad, the pads meet the can at ~0.36
+release:
+  tcp_offset: 0.017
+  grasp_height: 0.075
+budgets:
+  release_move: 7.0                   # [s] 6.0 was missed by 0.03-0.05 s in 2 of 40 episodes with this gripper
+head_aim:
+  margin_steps: 3                     # head back-off margin (0.15 rad): head-body contact samples seen with 2

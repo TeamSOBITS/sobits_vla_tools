@@ -59,13 +59,19 @@ def synthesize_action(
     """
     Commanded joint action via zero-order hold.
 
-    Falls back to future measured state before the first command
-    arrives (see core.hold_dict).
+    Before a feature's first command arrives, the measured state holds: the set-point
+    in force then was commanded before the bag started (unknown), and the first
+    in-bag command is a later decision -- back-filling it labelled a gripper that
+    is opened before recording as closing from the first frame. Future measured
+    state when the feature has no command at all (see core.hold_dict).
     """
     action = []
     for feat in action_features:
         cmd_series_for_feat = cmd_series_by_feature[feat]
-        if cmd_series_for_feat and t_sec >= cmd_series_for_feat[0][0]:
+        if cmd_series_for_feat and t_sec < cmd_series_for_feat[0][0]:
+            action.append(interpolate_dict(
+                joint_pos_series, t_sec, [feat], times=joint_pos_times)[feat])
+        elif cmd_series_for_feat:
             cmd_val = hold_dict(
                 cmd_series_for_feat, t_sec, [feat],
                 times=cmd_series_by_feature_times[feat],

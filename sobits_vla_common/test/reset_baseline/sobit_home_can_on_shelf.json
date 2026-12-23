@@ -1,0 +1,627 @@
+{
+ "task": "sobit_home_can_on_shelf",
+ "seed": 0,
+ "resets": 20,
+ "runs": [
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "success": true,
+   "placed": [
+    "sobit_home",
+    "tomato_soup_can"
+   ],
+   "calls": [
+    [
+     "set_pose",
+     "sobit_home",
+     -3.5,
+     1.5,
+     0.0,
+     0.0,
+     0.0,
+     -0.706825181,
+     0.707388269
+    ],
+    [
+     "set_pose",
+     "tomato_soup_can",
+     -3.717,
+     0.321,
+     1.0584,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}

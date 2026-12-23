@@ -56,6 +56,7 @@ from sobits_vla_rosbag_conversion.pipeline.validator import (
     morphologies_match, resolve_cameras, sensors_match,
 )
 from sobits_vla_rosbag_conversion.progress import bar_mode, progress, TqdmLogger
+from sobits_vla_rosbag_conversion.sync.poses import pose_record_features
 import yaml
 
 
@@ -83,6 +84,9 @@ def _default_output_root() -> Path:
 _SCHEMA = {
     'rosbag_directory': P(''),
     'recorded_bags_meta_file': P(''),
+    # True: one of the two above must be given (no default rosbags/ root), e.g. a config
+    # for one recorded set whose location differs per machine.
+    'bag_source_required': P(False),
     'dataset_name': P('MyDataset'),
     'output_directory': P(''),
     'fps': P(10),
@@ -96,6 +100,10 @@ _SCHEMA = {
     # processor). Kept declared so an old yaml fails loudly instead of silently.
     'use_relative_actions': P(False),
     'skip_static_threshold': P(0.0),
+    # xacro arg overrides "name=value" (e.g. hand=en02_op) picking the descriptor's `requires`
+    # variants; [''] takes them from the recordings (robot_info.descriptor_args of
+    # recorded_bags_meta.yaml).
+    'descriptor_args': P(['']),
     # Per-config trim of the shared robot descriptor.
     'exclude': {
         'groups': P(['']),
@@ -134,6 +142,9 @@ _SCHEMA = {
         # A /tf sample older than this at a frame's stamp is a dropout (or the
         # end of the recording): the frame is skipped, not labelled zero-motion.
         'tf_max_age_s': P(0.5),
+        # Also each EE as yubi-sw (rebake) records: observation.pose.<ee>.{absolute,relative,
+        # absolute.is_fresh}, action.pose.<ee>.relative (one step ahead); state/action unchanged.
+        'pose_records': P(False),
     },
 }
 
@@ -168,6 +179,18 @@ class RosbagConversionNode(Node):
     def log(self) -> TqdmLogger:
         """Console output that respects a live progress bar (see progress.TqdmLogger)."""
         return TqdmLogger(self.get_logger())
+
+    @staticmethod
+    def _check_bag_source(params) -> None:
+        """Refuse an empty bag source when the config says it must be given."""
+        if params.bag_source_required and not (
+                params.rosbag_directory or params.recorded_bags_meta_file):
+            raise ValueError(
+                'this config needs its recordings: set rosbag_directory (and '
+                'recorded_bags_meta_file if the directory holds several metas), as launch '
+                'arguments rosbag_directory:=... recorded_bags_meta_file:=... or as '
+                '-p rosbag_directory:=...'
+            )
 
     @staticmethod
     def _check_deprecated_params(params) -> None:
@@ -214,6 +237,7 @@ class RosbagConversionNode(Node):
         declare_from_schema(self, _SCHEMA)
         params = read_schema(self, _SCHEMA)
         self._check_deprecated_params(params)
+        self._check_bag_source(params)
 
         self.rosbag_directory = params.rosbag_directory
         self.recorded_bags_meta_file = params.recorded_bags_meta_file
@@ -243,11 +267,15 @@ class RosbagConversionNode(Node):
         if not self.robot_descriptor_id:
             raise RuntimeError(
                 'robot_descriptor_id is required: set it to a descriptor in '
-                'sobits_vla_common/robots/<id>.robot.yaml.'
+                '<id>_description/config/<id>.robot.yaml.'
             )
 
         from sobits_vla_common.robot_descriptor import load_robot_descriptor
-        desc = load_robot_descriptor(self.robot_descriptor_id)
+        from sobits_vla_common.robot_overrides import robot_overrides_from_params
+        self.descriptor_args = self._descriptor_args(params.descriptor_args)
+        desc = load_robot_descriptor(
+            self.robot_descriptor_id, overrides=robot_overrides_from_params(
+                getattr(self, '_parameter_overrides', None) or {}), args=self.descriptor_args)
 
         # Per-config trim of the shared descriptor (e.g. left-arm-only runs),
         # so the descriptor keeps describing the whole robot.
@@ -265,6 +293,10 @@ class RosbagConversionNode(Node):
 
         self.ee_action_specs = self._resolve_ee_actions(desc, params)
         self.tf_max_age_s = float(params.ee_actions.tf_max_age_s)
+        self.ee_pose_records = bool(params.ee_actions.pose_records)
+        if self.ee_pose_records and not self.ee_action_specs:
+            raise ValueError(
+                'ee_actions.pose_records needs EE actions (none derived from the descriptor)')
 
         # Exclude every camera name for a state/action-only dataset.
         self.skip_cameras = False
@@ -378,6 +410,34 @@ class RosbagConversionNode(Node):
                 all_tasks.append((t_name, t_info))
 
         return all_tasks, all_users, robot_info, ref['sensors']
+
+    def _descriptor_args(self, given) -> dict:
+        """
+        Return the descriptor args from the parameter, else the ones the recorder wrote.
+
+        One dataset, one variant.
+        """
+        args = dict(item.split('=', 1) for item in given if '=' in item)
+        if args:
+            return args
+        found = {}
+        if not (self.recorded_bags_meta_file or os.path.isdir(self.rosbag_directory or '')):
+            return {}
+        for meta_file in self._discover_meta_files():
+            with open(meta_file) as f:
+                info = (yaml.safe_load(f) or {}).get('robot_info') or {}
+                recorded = info.get('descriptor_args') or []
+            found[meta_file] = dict(item.split('=', 1) for item in recorded if '=' in item)
+        variants = {tuple(sorted(a.items())) for a in found.values()}
+        if len(variants) > 1:
+            raise RuntimeError(
+                'recordings of different descriptor variants (e.g. end effectors) in one dataset: '
+                + '; '.join(f'{m}: {a}' for m, a in found.items())
+                + ' -- convert them separately or set descriptor_args')
+        args = dict(variants.pop()) if variants else {}
+        if args:
+            self.log.info(f'descriptor_args from the recordings: {args}')
+        return args
 
     def _discover_meta_files(self) -> list:
         if self.recorded_bags_meta_file:
@@ -553,6 +613,9 @@ class RosbagConversionNode(Node):
                 'dtype': 'float32', 'shape': (total_dim,), 'names': state_names,
             },
         }
+        if getattr(self, 'ee_pose_records', False):
+            for spec in self.ee_action_specs:
+                features.update(pose_record_features(spec[0]))
         if self.has_subtasks:
             features['subtask_index'] = {
                 'dtype': 'int64', 'shape': (1,), 'names': ['subtask_index'],
@@ -572,7 +635,15 @@ class RosbagConversionNode(Node):
         return features
 
     def _action_convention(self) -> dict:
-        return action_convention(self.ee_action_specs, self.ee_rotation)
+        convention = action_convention(self.ee_action_specs, self.ee_rotation)
+        if getattr(self, 'ee_pose_records', False):
+            convention['ee_pose_records'] = {
+                'layout': 'yubi-sw (rebake LeRobotV21 robot model)',
+                'delta': 'inv(T_a) @ T_b in frame a, quat w >= 0',
+                'observation_relative': 'a = row k-1, b = row k (identity at k = 0)',
+                'action_relative': 'a = row k, b = row k+1 (last row: t + 1/fps)',
+            }
+        return convention
 
     def _make_writer(self, features: dict, robot_info: dict, all_users: list) -> DatasetWriter:
         return DatasetWriter(
@@ -598,7 +669,8 @@ class RosbagConversionNode(Node):
             depth_camera_topics=self.depth_camera_topics,
             subtask_label_to_idx=self.subtask_label_to_idx,
             ee_action_specs=self.ee_action_specs, ee_rotation=self.ee_rotation,
-            tf_max_age_s=self.tf_max_age_s, logger=self.log,
+            tf_max_age_s=self.tf_max_age_s, ee_pose_records=self.ee_pose_records,
+            logger=self.log,
         )
 
     def _run_episodes(self, dirs: list, all_tasks: list, pipeline: EpisodePipeline) -> None:

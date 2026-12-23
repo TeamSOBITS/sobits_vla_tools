@@ -323,7 +323,35 @@ class TestRelativeTrainingSpec:
             {'robot.ee_relative_actions': True, 'robot.ee_rotation': 'rpy'},
             policy, self._info(), lambda m: None)
         assert spec == {
-            'ee_relative': True, 'joint_relative': True, 'joint_exclude': ['j1'],
-            'action_names': ['j1', 'ee.left.x'], 'state_names': ['j1', 'ee.left.x'],
-            'ee_rotation': 'rpy',
+            'ee_relative': True, 'ee_relative_state': False, 'joint_relative': True,
+            'joint_exclude': ['j1'], 'action_names': ['j1', 'ee.left.x'],
+            'state_names': ['j1', 'ee.left.x'], 'ee_rotation': 'rpy', 'fps': 0.0,
         }
+
+    def test_relative_state_needs_relative_actions_and_the_pose_records(self):
+        from sobits_vla_training.relative_training import relative_training_spec
+        policy = SimpleNamespace(use_relative_actions=False)
+        with pytest.raises(RuntimeError, match='needs robot.ee_relative_actions'):
+            relative_training_spec(
+                {'robot.ee_relative_state': True}, SimpleNamespace(use_relative_actions=True),
+                self._info(), lambda m: None)
+        params = {'robot.ee_relative_actions': True, 'robot.ee_relative_state': True}
+        with pytest.raises(RuntimeError, match='observation.pose.left.relative'):
+            relative_training_spec(params, policy, self._info(), lambda m: None)
+        info = self._info()
+        info['features']['observation.pose.left.relative'] = {'names': ['dx']}
+        assert relative_training_spec(params, policy, info, lambda m: None)['ee_relative_state']
+
+
+def test_pose_records_are_not_policy_features():
+    """Pose records (conversion ee_actions.pose_records) stay dataset-only after the patch."""
+    from sobits_vla_common import lerobot_compat
+
+    lerobot_compat.apply_training_patches()
+    assert lerobot_compat._pose_record_features_patched
+    feats = {k: None for k in (
+        'observation.state', 'action', 'observation.images.wrist',
+        'observation.pose.right.absolute', 'observation.pose.right.relative',
+        'observation.pose.right.absolute.is_fresh', 'action.pose.right.relative')}
+    assert set(lerobot_compat.without_pose_records(feats)) == {
+        'observation.state', 'action', 'observation.images.wrist'}

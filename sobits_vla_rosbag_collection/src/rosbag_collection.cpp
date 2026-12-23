@@ -696,18 +696,21 @@ void RosbagCollection::requestWorldReset()
     return;
   }
 
-  auto request = std::make_shared<sobits_interfaces::srv::VlaResetWorld::Request>();
-  request->preset = world_reset_preset_;
+  // SCOPE_STATE: the robot to its reset pose and the reset node's world_reset.task re-drawn.
+  auto request = std::make_shared<simulation_interfaces::srv::ResetSimulation::Request>();
+  request->scope = simulation_interfaces::srv::ResetSimulation::Request::SCOPE_STATE;
   // async_send_request + callback: spin_until_future_complete here would
   // deadlock, since this runs on the same executor that services the request.
   world_reset_client_->async_send_request(
     request,
-    [this](rclcpp::Client<sobits_interfaces::srv::VlaResetWorld>::SharedFuture future) {
+    [this](rclcpp::Client<simulation_interfaces::srv::ResetSimulation>::SharedFuture future) {
       auto response = future.get();
-      if (response->success) {
-        RCLCPP_INFO(this->get_logger(), "World reset succeeded: %s", response->message.c_str());
+      if (response->result.result == simulation_interfaces::msg::Result::RESULT_OK) {
+        RCLCPP_INFO(this->get_logger(), "World reset succeeded: %s",
+          response->result.error_message.c_str());
       } else {
-        RCLCPP_ERROR(this->get_logger(), "World reset failed: %s", response->message.c_str());
+        RCLCPP_ERROR(this->get_logger(), "World reset failed: %s",
+          response->result.error_message.c_str());
       }
     });
 }
@@ -772,13 +775,19 @@ void RosbagCollection::cameraInfoCallback(
   const sensor_msgs::msg::CameraInfo::SharedPtr msg,
   const std::string topic_name)
 {
-  // CameraInfo wins over an image-derived size captured earlier.
+  // CameraInfo wins over an image-derived size captured earlier. The image is its ROI (a crop) over the
+  // binning (REP 104), e.g. image_proc crop_decimate keeps the full sensor size in width / height.
+  const uint32_t bx = std::max<uint32_t>(msg->binning_x, 1);
+  const uint32_t by = std::max<uint32_t>(msg->binning_y, 1);
+  const bool roi = msg->roi.width > 0 && msg->roi.height > 0;
+  const uint32_t width = (roi ? msg->roi.width : msg->width) / bx;
+  const uint32_t height = (roi ? msg->roi.height : msg->height) / by;
   for (const auto & cam : info_topic_cameras_[topic_name]) {
-    camera_dimensions_[cam] = {msg->width, msg->height, topic_name, "camera_info"};
+    camera_dimensions_[cam] = {width, height, topic_name, "camera_info"};
     dropImageSizeSubs(cam);
   }
-  RCLCPP_INFO(this->get_logger(), "Captured dimensions for %s: %dx%d", topic_name.c_str(),
-      msg->width, msg->height);
+  RCLCPP_INFO(this->get_logger(), "Captured dimensions for %s: %ux%u", topic_name.c_str(),
+      width, height);
   camera_info_subs_.erase(topic_name);
 }
 

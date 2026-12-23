@@ -163,6 +163,10 @@ def test_conversion_golden(tmp_path):
     assert ep['skipped_tf'] == 0
     assert ep['skipped_img_decode'] == 0
     assert stats['action_convention'] == {'action_mode': 'absolute'}
+    # finalize() swaps lerobot's averaged quantiles for whole-dataset ones.
+    assert set(stats['quantile_stats']) == {'observation.state', 'action'}
+    ds_stats = json.loads((ds_root / 'meta' / 'stats.json').read_text())
+    assert 'q01' in ds_stats['action'] and 'mean' in ds_stats['action']
 
     sidecar = json.loads((ds_root / 'meta' / 'sobits_vla_info.json').read_text())
     assert sidecar['action_convention'] == {'action_mode': 'absolute'}

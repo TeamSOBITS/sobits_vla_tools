@@ -1,0 +1,25 @@
+# Overlay on sobit_home_isaac.yaml for MuJoCo (mujoco_ros2_control's mujoco_sim_server, world first):
+#   --robot-config sobit_home_isaac.yaml,sobit_home_mujoco.yaml
+# Bring up with sim_minimal.launch.py simulator:=mujoco world_model:=rcw2026_arena world_closed:=true world_task:=sobits_vla_common/tomato_can_trashbin:
+# the server runs the world (task objects are its free bodies) and the robot is spawned into it.
+# Only free bodies and spawned robots are entities: fixed ones answer from sim.static.
+base:
+  chassis_pose:
+    source: odometry_topic
+    topic: /sobit_home/mujoco/ground_truth    # world pose of base_footprint
+    child_frame: base_footprint
+    ref_file: /tmp/sobits_vla_scripted_chassis_ref_home_mujoco.json
+    teleport_keeps_offset: false   # MuJoCo sets the free body: the first reset landed past the start, in walls
+
+sim:
+  guard_prefixes: []
+  teleport_only: []
+  entities:
+    robot: {path: sobit_home}
+    robot_body: {path: sobit_home}
+  static:
+    # Same as sobit_light_mujoco.yaml (one world).
+    shelf:
+      pose: [-3.687, 0.309, 0.0, 0.0, 0.0, 3.1416]
+      bounds: [[-4.1147, 0.1583, 0.0], [-3.2596, 0.4553, 2.0196]]
+    bin: {local_bounds: [[-0.1537, -0.1295, 0.0], [0.1550, 0.1300, 0.4000]]}

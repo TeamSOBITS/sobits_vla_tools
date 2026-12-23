@@ -178,6 +178,20 @@ def _shapes_from_properties(topics, all_cam_props):
 CAMERA_INFO_MISS_LIMIT = 3
 
 
+def camera_info_image_size(msg) -> Tuple[int, int]:
+    """
+    Return (width, height) of the images a CameraInfo describes.
+
+    Its ROI (a crop) if set, over the binning (REP 104).
+    """
+    roi = getattr(msg, 'roi', None)
+    w, h = int(msg.width), int(msg.height)
+    if roi is not None and int(roi.width) > 0 and int(roi.height) > 0:
+        w, h = int(roi.width), int(roi.height)
+    return (w // max(int(getattr(msg, 'binning_x', 0)), 1),
+            h // max(int(getattr(msg, 'binning_y', 0)), 1))
+
+
 def _fill_shapes_from_camera_info(shapes, unresolved_set, info_topics, candidate_bag_dirs):
     # First pass over the bags: only runs when metadata lacks the shapes.
     misses = 0
@@ -203,7 +217,7 @@ def _fill_shapes_from_camera_info(shapes, unresolved_set, info_topics, candidate
                     if not cam_name or cam_name not in unresolved_set:
                         continue
                     msg = reader.deserialize(rawdata, connection.msgtype)
-                    shapes[cam_name] = (int(msg.width), int(msg.height))
+                    shapes[cam_name] = camera_info_image_size(msg)
                     unresolved_set.remove(cam_name)
                     if not unresolved_set:
                         break
