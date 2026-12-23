@@ -78,13 +78,15 @@ class InferenceEngine:
         ee_features: Optional[List[str]] = None,
         logger=None,
         predict_fn=None,
-        on_chunk=None, refill_due_fn=None, chunk_feed=None,
+        on_chunk=None, refill_due_fn=None, chunk_feed=None, anchor_fn=None,
     ):
         self.policy = policy
         self.predict_fn = predict_fn
         self.on_chunk = on_chunk
         # Optional ChunkFeed: every merged chunk, stamped at its observation, for the visualizer.
         self.chunk_feed = chunk_feed
+        # Called at each observation: returns the converter of the chunk that comes from it.
+        self.anchor_fn = anchor_fn
         # (rows executed since the chunk took over, rows left) -> ask now; replaces the threshold.
         self.refill_due_fn = refill_due_fn
         self.model_device = model_device
@@ -205,6 +207,10 @@ class InferenceEngine:
         if hasattr(self, 'thread') and self.thread.is_alive():
             self.thread.join(timeout=2.0)
 
+    def _anchor(self):
+        """Chunk converter for an observation taken now; None = not available yet."""
+        return (lambda steps: steps) if self.anchor_fn is None else self.anchor_fn()
+
     def _inference_worker(  # refactor-exempt: worker loop
         self,
         obs_builder,
@@ -221,12 +227,13 @@ class InferenceEngine:
                         continue
                     gen = self.session_gen
 
+                to_targets = self._anchor()
                 obs_frame = obs_builder.snapshot_observation(
                     tf_buffer,
                     self.expected_state_dim,
                     self.model_action_feature_names,
                 )
-                if obs_frame is None:
+                if obs_frame is None or to_targets is None:
                     with self.inference_cond:
                         self.inference_cond.wait(timeout=0.05)
                     continue
@@ -252,7 +259,7 @@ class InferenceEngine:
                                           'previous play session.')
                             continue
                     with self.single_step_lock:
-                        self.single_step_result = steps[0]
+                        self.single_step_result = to_targets(steps[:1])[0]
                     self._notify_chunk()
             return
 
@@ -278,13 +285,14 @@ class InferenceEngine:
             # Queue length and RTC prefix from one lock, aligned with the obs below.
             q_len_at_obs, rtc_prefix = chunk_buffer.left_over_snapshot()
             obs_ns = self.chunk_feed.stamp_ns() if self.chunk_feed is not None else 0
+            to_targets = self._anchor()
             obs_frame = obs_builder.snapshot_observation(
                 tf_buffer,
                 self.expected_state_dim,
                 self.model_action_feature_names,
             )
             obs_state = dict(obs_builder.state_vector) if self.chunk_feed is not None else None
-            if obs_frame is None:
+            if obs_frame is None or to_targets is None:
                 with self.inference_cond:
                     self.inference_cond.wait(timeout=0.1)
                 continue
@@ -311,13 +319,15 @@ class InferenceEngine:
                         self.log_info('Discarding stale chunk from a previous play '
                                       'session (episode was reset mid-inference).')
                         continue
+                targets = to_targets(chunk)
                 if self.rtc_enabled:
                     # used_delay is only the guidance forecast; drop what actually ran.
-                    executed = chunk_buffer.replace_executed(raw_model_chunk, chunk, q_len_at_obs)
+                    executed = chunk_buffer.replace_executed(
+                        raw_model_chunk, targets, q_len_at_obs)
                     self.log_info(f'RTC swap: executed {executed} steps, forecast {used_delay}')
                 else:
                     executed = max(0, q_len_at_obs - chunk_buffer.size())
-                    chunk_buffer.merge_aligned(chunk, q_len_at_obs)
+                    chunk_buffer.merge_aligned(targets, q_len_at_obs)
                 if self.chunk_feed is not None:
                     self.chunk_feed.publish(chunk, obs_ns, executed, obs_state)
                 self._notify_chunk()

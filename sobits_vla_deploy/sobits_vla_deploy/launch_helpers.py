@@ -231,10 +231,36 @@ def servo_params_file(config_file: str) -> str:
     return ''
 
 
+def _deploy_params(config_file: str) -> dict:
+    """ros__parameters of a deploy config ({} when there is none)."""
+    import yaml
+
+    if not config_file or not os.path.isfile(config_file):
+        return {}
+    with open(config_file) as f:
+        doc = yaml.safe_load(f) or {}
+    return (doc.get('/**') or {}).get('ros__parameters') or {}
+
+
+def wbc_launch_arguments(config_file: str) -> dict:
+    """Launch arguments of sobits_wbc for a deploy config, {} when its tracker is not wbc."""
+    params = _deploy_params(config_file)
+    servo, robot = params.get('ee_servo') or {}, params.get('robot') or {}
+    if str(servo.get('tracker', 'servo')).strip().lower() != 'wbc':
+        return {}
+    return {
+        'robot': str(robot.get('descriptor_id') or 'sobit_home'),
+        'mode': str(servo.get('wbc_mode') or 'whole_body'),
+        'xacro_args': ' '.join(
+            a.replace(':=', '=').replace('=', ':=', 1)
+            for a in robot.get('descriptor_args') or []),
+    }
+
+
 def servo_backend_actions(context, robot_name: str, use_sim_time: bool,
                           config_file: str = '') -> list:
     """
-    Bring up sobits_teleop's MoveIt Servo stack for EE action mode.
+    Bring up the EE tracker of the deploy config: MoveIt Servo, or sobits_wbc.
 
     No-op unless the ``enable_servo_backend`` launch argument is true. The
     included launch file itself waits up to 60 s for
@@ -248,6 +274,17 @@ def servo_backend_actions(context, robot_name: str, use_sim_time: bool,
     from ament_index_python.packages import get_package_share_directory
     from launch.actions import IncludeLaunchDescription
     from launch.launch_description_sources import PythonLaunchDescriptionSource
+
+    wbc = wbc_launch_arguments(config_file)
+    if wbc:
+        return [IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(
+                get_package_share_directory('sobits_wbc'), 'launch', 'wbc.launch.py')),
+            launch_arguments={
+                **wbc, 'robot_name': robot_name,
+                'use_sim_time': 'true' if use_sim_time else 'false',
+            }.items(),
+        )]
 
     return [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(

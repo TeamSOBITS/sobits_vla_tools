@@ -80,6 +80,7 @@ from sobits_vla_deploy.grip_remap import build_remaps, GripRemap  # noqa: E402
 from sobits_vla_deploy.inference_engine import InferenceEngine  # noqa: E402
 from sobits_vla_deploy.model_checks import check_action_space_matches_model  # noqa: E402
 from sobits_vla_deploy.obs_builder import ObsBuilder  # noqa: E402
+from sobits_vla_deploy.odom_targets import OdomTargets  # noqa: E402
 from sobits_vla_deploy.servo_target_publisher import (  # noqa: E402
     PoseTargetPublisher, ServoTargetPublisher,
 )
@@ -103,6 +104,15 @@ _SCHEMA = {
         'dataset_repo_id': P(''),
         # Dry run: hold-pose stand-in policy, no lerobot/torch needed.
         'fake_policy': P(False),
+        # With fake_policy: replay an episode of a local LeRobot dataset instead of holding still.
+        # The demo's frame (base_footprint) is put on the robot's at PLAY. '' = off.
+        'replay': {
+            'dataset': P(''),
+            'episode': P(0),
+            'speed': P(1.0),
+            'approach_s': P(4.0),  # from the measured pose to the demo's first
+            'latency_s': P(0.15),  # pretended inference time
+        },
         # Dream-1 (Dream Labs) over dream.DreamClient, no lerobot/torch. See README.
         'dream': {
             'enabled': P(False),
@@ -223,6 +233,12 @@ _SCHEMA = {
         'rate_hz': P(1.0),
     },
     'ee_servo': {
+        # servo: MoveIt Servo, targets in the EE reference frame. wbc: sobits_wbc, targets in
+        # odom_frame; it also moves the lift and the base, which the policy must not command.
+        'tracker': P('servo'),
+        'odom_frame': P('odom'),
+        # sobits_wbc mode, read by the launch: arm_only, arm_lift or whole_body.
+        'wbc_mode': P('whole_body'),
         # 0.3 m/s at the default 10 Hz control_hz -- caps how far one control
         # step may move a servo target, independent of the policy's own output.
         'max_lin_step_m': P(0.03),
@@ -402,7 +418,9 @@ class LeRobotDeployNode(Node):
 
     def _init_policy(self) -> None:
         action_keys = self._joint_features + self._mobile_base_features + self._ee_features
-        if self._model_fake_policy:
+        if self._model_fake_policy and self._replay.dataset:
+            self._apply_bundle(self._replay_bundle(action_keys))
+        elif self._model_fake_policy:
             self._apply_bundle(fake_bundle(action_keys, self._actions_per_chunk))
             self.get_logger().warning('model.fake_policy: holding pose, no real inference.')
         elif self._dream_enabled:
@@ -430,6 +448,64 @@ class LeRobotDeployNode(Node):
         else:
             self._apply_bundle(self._load_policy_bundle())
         self._check_model_flags()
+
+    def _replay_bundle(self, action_keys: List[str]) -> Any:
+        """model.replay.* -> a policy that plays one dataset episode."""
+        from sobits_vla_deploy.replay_policy import load_episode, replay_bundle, ReplayPolicy
+
+        if self._ee_tracker != 'wbc':
+            raise RuntimeError('model.replay needs ee_servo.tracker: wbc (it places the demo in '
+                               'the odometry frame).')
+        columns, fps, frame = load_episode(self._replay.dataset, self._replay.episode)
+        self.get_logger().warning('model.replay: episode {} of {}, no inference.'.format(
+            self._replay.episode, self._replay.dataset))
+        return replay_bundle(ReplayPolicy(
+            columns, fps, action_keys, self._actions_per_chunk, self._control_hz,
+            self._ee_rotation, now_fn=lambda: self.get_clock().now().nanoseconds * 1e-9,
+            pose_fn=lambda: self._odom_targets.reference_pose(),
+            origin_fn=lambda: self._odom_targets.reference_pose(frame),
+            speed=float(self._replay.speed), approach_s=float(self._replay.approach_s),
+            latency_s=float(self._replay.latency_s), logger=self.get_logger()))
+
+    def _init_odom_targets(self) -> None:
+        """With the whole-body controller, targets are fixed in the odometry frame."""
+        self._odom_targets: Optional[OdomTargets] = None
+        if self._ee_tracker != 'wbc':
+            return
+        self._check_wbc_setup()
+        frames = sorted({ref for _, _, ref in self._ee_state_specs})
+        if len(frames) != 1:
+            raise RuntimeError(f'EE control needs one reference_frame, got {frames}.')
+        self._odom_targets = OdomTargets(
+            [name for name, _, _ in self._ee_state_specs], frames[0], self._ee_odom_frame,
+            self._ee_rotation, self._tf_buffer)
+
+    def _check_wbc_setup(self) -> None:
+        """Refuse what the controller would fight or what assumes that the base stands still."""
+        problems = []
+        if self._action_space != 'ee' or any(s.is_pose_action for s in self._ee_control):
+            problems.append('it needs model.action_space: ee and a robot with arms')
+        if self._mobile_base_features:
+            problems.append('the controller drives the base: set robot.exclude.mobile_base: true')
+        both = sorted({g.name for g in self._joint_groups} & set(self._wbc_groups()))
+        if both:
+            problems.append(f'the controller drives {both}: add them to robot.exclude.groups')
+        if self._rtc_enabled:
+            problems.append('RTC mixes chunks from different base poses: set rtc.enabled: false')
+        if self._airoa0_enabled and str(self._airoa0.anchor) != 'measured':
+            problems.append('set model.airoa0.anchor: measured')
+        if problems:
+            raise RuntimeError('ee_servo.tracker is wbc: ' + '; '.join(problems) + '.')
+
+    def _wbc_groups(self) -> List[str]:
+        """Joint groups sobits_wbc moves on this robot, from its tuning file."""
+        from ament_index_python.packages import get_package_share_directory
+        import yaml
+
+        robot = str(self.get_parameter('robot.descriptor_id').value)
+        path = os.path.join(get_package_share_directory('sobits_wbc'), 'config', robot + '.yaml')
+        with open(path) as f:
+            return list(yaml.safe_load(f)['groups'])
 
     def _airoa0_config(self) -> Any:
         """model.airoa0.* -> Airoa0Config; both arms must go through the servo bridge."""
@@ -626,6 +702,7 @@ class LeRobotDeployNode(Node):
         self._tf_buffer = tf2_ros.Buffer()
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
         self._cmd_vector: Dict[str, float] = {}
+        self._init_odom_targets()
 
         self._chunk_feed = ChunkFeed(
             self, self._control_hz, self._camera_topics,
@@ -660,6 +737,7 @@ class LeRobotDeployNode(Node):
             ),
             on_chunk=self._status.chunk,
             chunk_feed=self._chunk_feed,
+            anchor_fn=self._odom_targets.anchor if self._odom_targets else None,
             # Dream-1: the client paces the calls (refill_due), not the chunk threshold.
             refill_due_fn=self._policy.refill_due if self._dream_enabled else None,
         )
@@ -866,7 +944,7 @@ class LeRobotDeployNode(Node):
 
         self._servo_targets = ServoTargetPublisher(
             arms=self._ee_control,
-            parent_frame=parent_frames[0],
+            parent_frame=self._ee_odom_frame if self._odom_targets else parent_frames[0],
             tf_broadcaster=tf_broadcaster,
             enable_publishers=enable_publishers,
             **caps,
@@ -888,7 +966,12 @@ class LeRobotDeployNode(Node):
             self._servo_targets.disable_tracking()
             return
         self._servo_targets.engage(
-            self._obs_builder.state_vector, now_msg=self.get_clock().now().to_msg())
+            self._measured_targets(), now_msg=self.get_clock().now().to_msg())
+
+    def _measured_targets(self) -> Dict[str, float]:
+        """Measured state with the ee poses in the frame of the targets; {} without TF."""
+        state = self._obs_builder.state_vector
+        return state if self._odom_targets is None else self._odom_targets.to_odom(state) or {}
 
     def _scene_pose_fn(self) -> Optional[Any]:
         """Pose source of the episode logger in any simulator (ScenePoses); None off sim."""
@@ -1028,6 +1111,12 @@ class LeRobotDeployNode(Node):
         self._ee_max_lag_rad = float(params.ee_servo.max_lag_rad)
         self._ee_pose_target_topic = str(params.ee_servo.pose_target_topic)
         self._ee_ramp_s = float(params.ee_servo.ramp_s)
+        self._ee_tracker = str(params.ee_servo.tracker).strip().lower()
+        if self._ee_tracker not in ('servo', 'wbc'):
+            raise RuntimeError(
+                f'ee_servo.tracker must be servo or wbc, got {self._ee_tracker!r}.')
+        self._ee_odom_frame = str(params.ee_servo.odom_frame)
+        self._replay = params.model.replay
         self._ee_ramp_lin_mps = float(params.ee_servo.ramp_max_lin_mps)
         self._ee_ramp_ang_radps = float(params.ee_servo.ramp_max_ang_radps)
 
@@ -1854,7 +1943,10 @@ class LeRobotDeployNode(Node):
         sent = {k: v for k, v in step.items() if not k.startswith('ee.')}
         sent.update({f: self._cmd_vector[f] for f in joints if f in self._cmd_vector})
         if self._servo_targets is not None:
-            sent.update(self._servo_targets.sent_targets())
+            targets = self._servo_targets.sent_targets()
+            if self._odom_targets is not None:  # the visualizer draws in the reference frame
+                targets = self._odom_targets.to_reference(targets) or {}
+            sent.update(targets)
         else:
             sent.update({k: v for k, v in step.items() if k.startswith('ee.')})
         state = self._obs_builder.state_vector
@@ -1864,7 +1956,7 @@ class LeRobotDeployNode(Node):
         """Servo targets for one step, their lead bounded by the EE pose measured now."""
         # ee.* in state_vector refresh only on inference snapshots: up to a chunk old in sync mode.
         self._obs_builder.refresh_ee_state(self._tf_buffer)
-        self._servo_targets.publish_step(step, now, measured=self._obs_builder.state_vector)
+        self._servo_targets.publish_step(step, now, measured=self._measured_targets())
 
     def _log_step(self, step, joint_log, base_log) -> None:
         log_joints: Dict[str, float] = {}

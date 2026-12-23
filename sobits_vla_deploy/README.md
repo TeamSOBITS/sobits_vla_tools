@@ -32,7 +32,7 @@ Schema-driven (`_SCHEMA` in `deploy_node.py`; see
 | Group | Covers |
 |---|---|
 | `model.*` | `repo_id`, `policy_class`, `device`, `use_amp`, `use_relative_actions`, `fake_policy` (hold-pose stand-in, no lerobot/torch; see "Dry run"), `action_space` (`joint` or `ee`), `ee_rotation` (`rotvec` or `rpy`, must match the checkpoint's `ee.*` names). |
-| `ee_servo.*` | `max_lin_step_m`, `max_ang_step_rad` -- per-step clamp on EE servo targets in `action_space: ee` mode. |
+| `ee_servo.*` | `max_lin_step_m`, `max_ang_step_rad` -- per-step clamp on EE servo targets in `action_space: ee` mode. `tracker` (`servo` or `wbc`), `odom_frame`, `wbc_mode`: see "Whole-body tracking". |
 | `runtime.*` | `control_hz`, `actions_per_chunk`, `async_enabled`, `action_interpolation_multiplier`. |
 | `rtc.*` | Real-Time Chunking guidance knobs. |
 | `status.*` | `rate_hz` (default `1.0`) -- heartbeat rate of `~/status`. |
@@ -299,11 +299,33 @@ to be set in the deploy config; the loader re-pairs the steps and refuses:
 - `rtc.enabled` with any relative model — the RTC prefix from the previous
   chunk is anchored on the previous observation and is not re-anchored yet.
 
+#### Whole-body tracking (`ee_servo.tracker: wbc`)
+
+[sobits_wbc](../../sobits_wbc) follows the hand targets with the arms, the lift and the base instead
+of MoveIt Servo with the arms alone. The policy still predicts hand poses in the EE reference frame.
+The node converts each chunk to `ee_servo.odom_frame` once, with the robot pose of its observation, so
+the targets stay put in the room while the base drives. `enable_servo_backend:=true` starts the
+controller; move_group is not needed.
+
+```yaml
+ee_servo: {tracker: wbc, wbc_mode: whole_body}   # or arm_lift, arm_only
+robot:
+  exclude: {groups: [arm_left, arm_right, body], mobile_base: true}   # moved by the controller
+```
+
+The node refuses to start when the policy also commands the base, the arms or the lift, or with RTC.
+The controller does not know the furniture: keep the robot clear of it.
+
+`model.fake_policy: true` with `model.replay: {dataset: <local LeRobot dataset>, episode: 2, speed: 0.5}`
+plays a recorded demo instead of a policy, as chunks relative to the moving robot. It needs pyarrow:
+start it with `pixi_manifest:=`, not with the `fake_policy` launch argument.
+
 ### Limitations
 
 Composed targets are absolute in the descriptor's EE `reference_frame`
 (`body_lift_link` on sobit_home); if the base drives during a chunk they go
-stale (same as absolute mode). `ee_servo.max_lag_m` / `max_lag_rad` bound how
+stale (same as absolute mode), except with
+`tracker: wbc`. `ee_servo.max_lag_m` / `max_lag_rad` bound how
 far a target may lead the measured pose, so a stalled arm does not bank a
 chunk's worth of steps; non-finite targets are dropped. RTC is unavailable with
 relative models until the prefix is re-anchored.
