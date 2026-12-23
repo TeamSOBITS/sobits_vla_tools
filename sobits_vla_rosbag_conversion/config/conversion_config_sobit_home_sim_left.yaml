@@ -14,10 +14,11 @@
     overwrite: true
     use_relative_actions: false
     skip_static_threshold: 0.0
-    robot_descriptor_id: sobit_home_sim_left
+    # sim/left-arm-only trim of the real SOBIT HOME descriptor (sobit_home_description).
+    robot_descriptor_id: sobit_home
     exclude:
-      groups: []
-      cameras: []
-      ee: ["left"]
+      groups: ["arm_right", "hand_right"]
+      cameras: ["hand_right_camera"]
+      ee: ["left", "right"]  # joint-space task, no EE/servo action path
     cameras:
       primary: "head_camera"

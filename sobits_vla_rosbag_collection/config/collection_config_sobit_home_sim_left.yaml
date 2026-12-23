@@ -1,7 +1,15 @@
 /**:
   ros__parameters:
     # Gazebo cup-pick task: SOBIT HOME left arm, compressed cameras only.
-    robot_descriptor_id: "sobit_home_sim_left"
+    # sim/left-arm-only trim of the real SOBIT HOME descriptor (sobit_home_description).
+    robot_descriptor_id: "sobit_home"
+    robot_overrides:
+      groups:
+        arm_right: {active: false}
+        hand_right: {active: false}
+      mobile_base: {active: false}
+      cameras:
+        hand_right_camera: {active: false}
 
     user_info:
       name: "sim"

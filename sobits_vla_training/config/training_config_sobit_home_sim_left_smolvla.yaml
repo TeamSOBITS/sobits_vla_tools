@@ -13,11 +13,13 @@
     policy: smolvla
 
     robot:
-      descriptor_id: sobit_home_sim_left
+      # sim/left-arm-only trim of the real SOBIT HOME descriptor (sobit_home_description).
+      descriptor_id: sobit_home
       exclude:
-        groups: []
-        cameras: []
-        mobile_base: false
+        groups: ["arm_right", "hand_right"]
+        cameras: ["hand_right_camera"]
+        ee: ["left", "right"]  # joint-space task, no EE/servo action path
+        mobile_base: true
 
     dataset:
       repo_id: "team-sobits/sobit_home_sim_left-pick_cup_return-abs"
