@@ -1,0 +1,99 @@
+/**:
+  ros__parameters:
+    # =========================================================================
+    # SOBIT HOME Gazebo "pick up the cup and return" (left arm) — PI0.5
+    #
+    # Launch  : HF_HUB_OFFLINE=1 HF_LEROBOT_HOME=<src>/sobits_vla_rosbag_conversion/lerobotdataset \
+    #           ros2 launch sobits_vla_training sobits_vla_training.launch.py robot:=sobit_home_sim_left_pi05
+    # Recipe  : LoRA r16 on gemma_expert + language_model q/v (+ action/time
+    #           projections trained fully), SigLIP vision encoder frozen,
+    #           bf16 + gradient checkpointing, batch 16 — sized for a 16 GB GPU.
+    #           Same dataset/steps/batch/chunk as the SmolVLA comparison run.
+    # =========================================================================
+
+    policy: pi05
+
+    robot:
+      # sim/left-arm-only trim of the real SOBIT HOME descriptor (sobit_home_description).
+      descriptor_id: sobit_home
+      exclude:
+        groups: ["arm_right", "hand_right"]
+        cameras: ["hand_right_camera"]
+        ee: ["left", "right"]  # joint-space task, no EE/servo action path
+        mobile_base: true
+
+    dataset:
+      repo_id: "team-sobits/sobit_home_sim_left-pick_cup_return-abs"
+      num_workers: 6
+      rename_map: []
+
+    checkpoint:
+      output_dir: ""
+      resume: false
+      overwrite: true
+      pretrained_path: "lerobot/pi05_base"
+      save_freq: 5000
+      save_checkpoint: true
+
+    training:
+      steps: 10000
+      batch_size: 16
+      seed: 1000
+      use_policy_training_preset: true
+      log_freq: 100
+      eval_steps: 0
+
+    num_gpus: 1
+
+    wandb:
+      project: "sobits_vla_training"
+      entity: ""
+      run_name: "sobit_home_sim_left-pick_cup_return-pi05"
+      run_id: ""
+      mode: "disabled"
+      notes: ""
+      disable_artifact: true
+
+    hub:
+      push_to_hub: false
+      repo_id: "team-sobits/sobit_home_sim_left_pick_cup_return_pi05"
+      private: true
+
+    peft:
+      method_type: "LORA"
+      r: 16
+      lora_alpha: 32
+      lora_dropout: 0.05
+      target_modules: "(.*\\.gemma_expert\\..*\\.self_attn\\.(q|v)_proj|.*\\.language_model\\..*\\.self_attn\\.(q|v)_proj|model\\.(action_in_proj|action_out_proj|time_mlp_in|time_mlp_out))"
+      full_training_modules: []
+
+    policy_overrides:
+      # Base/torso/head joints never move in this task (q01 == q99), so
+      # QUANTILES divides by ~0; MEAN_STD matches the SmolVLA run.
+      normalization_mapping:
+        STATE: "MEAN_STD"
+        ACTION: "MEAN_STD"
+      chunk_size: 50
+      n_action_steps: 10
+      n_obs_steps: 1
+      paligemma_variant: "gemma_2b"
+      action_expert_variant: "gemma_300m"
+      dtype: "bfloat16"
+      num_inference_steps: 10
+      image_resolution:
+        - 224
+        - 224
+      empty_cameras: 0
+      freeze_vision_encoder: true
+      gradient_checkpointing: true
+      train_expert_only: false
+      use_peft: false
+      tokenizer_max_length: 200
+      use_relative_actions: false
+      optimizer_lr: 1.0e-4
+      optimizer_weight_decay: 0.01
+      optimizer_grad_clip_norm: 1.0
+      scheduler_warmup_steps: 500
+      scheduler_decay_steps: 10000
+      scheduler_decay_lr: 1.0e-5
+      compile_model: false
