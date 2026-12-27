@@ -25,7 +25,10 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#include <utility>
+
 #include "sobits_vla_common/gamepad_clt.hpp"
+#include "sobits_vla_common/joy_button.hpp"
 #include "sobits_vla_common/status_topic.hpp"
 
 namespace sobits_vla
@@ -131,6 +134,9 @@ void GamepadClient::timerCallback()
     return;
   }
 
+  // Taken before the early returns below, so a press never waits for a later moment.
+  const std::set<int> presses = std::exchange(new_presses_, {});
+
   if (!service_client_->wait_for_service(std::chrono::seconds(1))) {
     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
         "Service server not available, cannot process commands");
@@ -149,15 +155,7 @@ void GamepadClient::timerCallback()
 
   bool button_pressed = false;
 
-  // Negative index → axes, non-negative → buttons
-  auto pressed = [&](int idx) -> bool {
-      if (idx < 0) {
-        const size_t ax = static_cast<size_t>(std::abs(idx));
-        return ax < last_joy_msg_->axes.size() && last_joy_msg_->axes[ax] > 0.5f;
-      }
-      return static_cast<int>(idx) < static_cast<int>(last_joy_msg_->buttons.size()) &&
-             last_joy_msg_->buttons[idx] != 0;
-    };
+  auto pressed = [&](int idx) {return presses.count(idx) > 0;};
 
   if (deploy_mode_) {
     // Reset: force a fresh episode — STOP in any state (the deploy node
@@ -245,6 +243,17 @@ void GamepadClient::timerCallback()
 
 void GamepadClient::joyCallback(const sensor_msgs::msg::Joy::SharedPtr msg)
 {
+  // Only a new press counts: with save and delete on one button, a held button would save the
+  // episode and then delete it.
+  if (last_joy_msg_) {
+    for (const int idx : {record_button_, pause_button_, save_button_, delete_button_,
+        play_button_, reset_button_})
+    {
+      if (joyPressed(*msg, idx) && !joyPressed(*last_joy_msg_, idx)) {
+        new_presses_.insert(idx);
+      }
+    }
+  }
   last_joy_msg_ = msg;
 }
 

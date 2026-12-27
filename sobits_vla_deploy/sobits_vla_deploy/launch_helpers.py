@@ -163,6 +163,9 @@ def controller_and_teleop_actions(
                 'robot_name': robot_name,
                 'device': controller,
                 'ros_ip': LaunchConfiguration('ros_ip').perform(context),
+                'keyboard_config': os.path.join(
+                    get_package_share_directory('sobits_vla_common'),
+                    'config', 'keyboard_joy.yaml'),
                 'use_sim_time': 'true' if use_sim_time else 'false',
             }.items(),
         ),

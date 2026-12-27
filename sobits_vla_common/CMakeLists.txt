@@ -83,6 +83,9 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_gamepad_status_topic test/test_gamepad_status_topic.cpp)
   target_include_directories(test_gamepad_status_topic PRIVATE include)
+  ament_add_gtest(test_joy_button test/test_joy_button.cpp)
+  target_include_directories(test_joy_button PRIVATE include)
+  ament_target_dependencies(test_joy_button sensor_msgs)
 
   # lerobot seam smoke-test suite — the pass/fail gate for lerobot upgrades.
   # lerobot lives in the repo's pixi environments (not system python), so
@@ -175,6 +178,12 @@ if(BUILD_TESTING)
       # Sweeps sibling packages' config YAMLs against their node _SCHEMAs, so
       # it only runs from a source tree where those packages sit next to us.
       ament_add_pytest_test(test_config_schemas test/test_config_schemas.py
+        PYTHON_EXECUTABLE "${_wr_python}"
+        APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+        TIMEOUT 60
+      )
+      ament_add_pytest_test(test_keyboard_keys test/test_keyboard_keys.py
         PYTHON_EXECUTABLE "${_wr_python}"
         APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
           PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
