@@ -46,7 +46,8 @@
               # Default ON: real-robot deploy must require a held deadman.
               # Set false explicitly for hands-off sim runs.
               enabled: true
-              trigger_index: -4       # L2 axis
+              # L2 as a button. Not its axis (2): joy_linux reports 1.0 there while released.
+              trigger_index: 6
               # Counts as released when no Joy arrives within this window
               # (controller unplugged / driver died).
               joy_timeout_s: 0.5
