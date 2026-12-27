@@ -105,3 +105,38 @@ def test_rejects_joint_mask_over_ee_dims():
 def test_no_valid_chunks_raises():
     with pytest.raises(RuntimeError):
         compute_relative_action_stats(ACTIONS, STATES, EPISODES, 9, JOINT_MASK, GROUPS)
+
+
+def test_near_constant_dim_takes_episode_envelope():
+    # Dim 1 sits at -1.5707 (2-finger mcp) except 10% of one episode: under 1% overall.
+    rng = np.random.default_rng(0)
+    n_ep, n = 20, 400
+    episodes = np.repeat(np.arange(n_ep), n)
+    acts = np.stack([rng.normal(size=n_ep * n), np.full(n_ep * n, -1.5707)], 1)
+    acts[3 * n:3 * n + 40, 1] = -1.40
+    stats = compute_relative_action_stats(acts, acts.copy(), episodes, 2, [True, False], [])
+    span = stats['q99'][1] - stats['q01'][1]
+    assert span >= 0.1
+    assert np.abs(2 * (acts[:, 1] - stats['q01'][1]) / span - 1).max() < 5
+
+
+def test_replace_action_stats_keeps_dataset_stats_on_absolute_dims():
+    from types import SimpleNamespace
+    from sobits_vla_common.lerobot_compat import _replace_action_stats
+
+    rng = np.random.default_rng(1)
+    episodes = np.repeat(np.arange(4), 50)
+    acts = rng.normal(size=(200, 2)).astype(np.float32)
+    orig = {'mean': np.array([9.0, 9.0]), 'std': np.array([7.0, 7.0]), 'q01': np.array([-5.0, -5.0]),
+            'q99': np.array([5.0, 5.0]), 'count': np.array([200])}
+    meta = SimpleNamespace(stats={'action': dict(orig)})
+    ds = SimpleNamespace(meta=meta, hf_dataset={
+        'action': acts, 'observation.state': acts.copy(), 'episode_index': episodes})
+    spec = dict(ee_relative=False, joint_relative=True, joint_exclude=['b'], action_names=['a', 'b'],
+                state_names=['a', 'b'], ee_rotation='')
+    cfg = SimpleNamespace(policy=SimpleNamespace(action_delta_indices=list(range(5))))
+    _replace_action_stats((ds, None), cfg, spec)
+    out = meta.stats['action']
+    for k in ('mean', 'std', 'q01', 'q99'):
+        assert out[k][1] == orig[k][1]
+        assert out[k][0] != orig[k][0]
