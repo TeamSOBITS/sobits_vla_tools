@@ -183,6 +183,12 @@ if(BUILD_TESTING)
           PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
         TIMEOUT 60
       )
+      ament_add_pytest_test(test_keyboard_keys test/test_keyboard_keys.py
+        PYTHON_EXECUTABLE "${_wr_python}"
+        APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+        TIMEOUT 60
+      )
     endif()
   endif()
 endif()

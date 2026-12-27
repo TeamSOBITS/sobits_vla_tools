@@ -62,6 +62,15 @@ nodes:
   per-controller `gamepad.<controller>.button_mapping.*` tree. DualShock 4 uses
   the D-pad: up record / pause / resume (deploy: play / stop), down save, or
   delete once stopped, left reset. Holding a button does not repeat it.
+- `config/keyboard_joy.yaml` — key map of `keyboard_joy` for recording: the robot keys of `sobits_teleop` plus
+  t record / pause / resume (deploy: play / stop), g save or delete, b reset. It uses the `dualshock4` mapping, so set
+  `gamepad.controller: dualshock4`. The deploy launches load it; for recording, pass it to teleop:
+
+  ```bash
+  ros2 launch sobits_teleop sobits_teleop.launch.py robot_name:=sobit_home device:=keyboard \
+    keyboard_config:=$(ros2 pkg prefix --share sobits_vla_common)/config/keyboard_joy.yaml
+  ```
+
 - `config/world_reset_<robot>.yaml` — parameters of sobits_sim_worlds' `world_reset_node.py` (schema in
   `sobits_sim_worlds/randomization/world_reset_node.py`): the robot side (joint reset poses, wheel straightening,
   backend) and `world_reset.task`, the task it places: a sobits_sim_worlds `config/tasks/` name, or

@@ -1,0 +1,37 @@
+# Key map of keyboard_joy: the robot keys of sobits_teleop's config/keyboard_joy.yaml, plus t / g / b for recording and
+# policy runs (the dualshock4 mapping of gamepad_config.yaml). test_keyboard_keys.py checks that the robot keys agree.
+# <key>: [<axis>, <value>, <mode>]; mode normal: back to 0 on release
+axes:
+  i: [1, 1.0, 'normal']           # left stick
+  k: [1, -1.0, 'normal']
+  j: [0, 1.0, 'normal']
+  l: [0, -1.0, 'normal']
+  u: [3, 1.0, 'normal']           # right stick
+  o: [3, -1.0, 'normal']
+  p: [4, 1.0, 'normal']
+  ';': [4, -1.0, 'normal']
+  ':': [4, -1.0, 'normal']         # ; with Shift (US keyboard)
+  '+': [4, -1.0, 'normal']         # ; with Shift (Japanese keyboard)
+  t: [7, 1.0, 'normal']           # D-pad up: record / pause, play / stop
+  g: [7, -1.0, 'normal']          # D-pad down: save, delete
+  b: [6, 1.0, 'normal']           # D-pad left: reset
+  Key.left: [3, 1.0, 'normal']    # right stick as well
+  Key.right: [3, -1.0, 'normal']
+  Key.up: [4, 1.0, 'normal']
+  Key.down: [4, -1.0, 'normal']
+parameters:
+  axis_increment_rate: 0.01
+  axis_increment_step: 0.1
+buttons:
+  q: 2    # triangle: head
+  w: 1    # o: shoulder
+  e: 0    # x: elbow
+  r: 3    # square: wrist
+  a: 7    # R2: body, with d: turn the hand
+  s: 4    # L1: open / close the gripper step by step
+  d: 6    # L2: hand in a straight line (Servo)
+  f: 5    # R1: base
+  z: 8    # SHARE: stored poses, with q w e r
+  x: 9    # OPTIONS: next arm (Servo)
+  c: 11   # L3: gripper open <-> close
+  v: 12   # R3: right gripper open <-> close
