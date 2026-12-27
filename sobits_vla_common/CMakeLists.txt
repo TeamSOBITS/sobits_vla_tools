@@ -83,6 +83,9 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_gamepad_status_topic test/test_gamepad_status_topic.cpp)
   target_include_directories(test_gamepad_status_topic PRIVATE include)
+  ament_add_gtest(test_joy_button test/test_joy_button.cpp)
+  target_include_directories(test_joy_button PRIVATE include)
+  ament_target_dependencies(test_joy_button sensor_msgs)
 
   # lerobot seam smoke-test suite — the pass/fail gate for lerobot upgrades.
   # lerobot lives in the repo's pixi environments (not system python), so

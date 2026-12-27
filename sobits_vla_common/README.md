@@ -59,7 +59,9 @@ nodes:
 - `gamepad_clt.cpp` — hand-declared (C++, no schema loader yet):
   `gamepad.command_service`, `gamepad.controller`,
   `gamepad.button_cooldown_duration`, `gamepad.deploy_service_match`, plus a
-  per-controller `gamepad.<controller>.button_mapping.*` tree.
+  per-controller `gamepad.<controller>.button_mapping.*` tree. DualShock 4 uses
+  the D-pad: up record / pause / resume (deploy: play / stop), down save, or
+  delete once stopped, left reset. Holding a button does not repeat it.
 - `config/world_reset_<robot>.yaml` — parameters of sobits_sim_worlds' `world_reset_node.py` (schema in
   `sobits_sim_worlds/randomization/world_reset_node.py`): the robot side (joint reset poses, wheel straightening,
   backend) and `world_reset.task`, the task it places: a sobits_sim_worlds `config/tasks/` name, or

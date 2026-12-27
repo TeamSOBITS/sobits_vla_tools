@@ -27,19 +27,21 @@
       # block also holds the deadman safety trigger, since the control differs
       # per controller. Only sobits_vla_deploy reads safety.*; rosbag
       # collection ignores it, so it cannot gate teleop recording.
-      # trigger_index convention: negative = axis index (pressed when > 0.5),
-      # non-negative = button index.
+      # Index convention: non-negative = button n; -n = axis n, pressed when > 0.5;
+      # -(100 + n) = axis n, pressed when < -0.5 (button_mapping only, not trigger_index).
+      # Each command needs a new press; holding a button does not repeat it.
+      # D-pad only: sobits_teleop uses all other controls to move the robot.
       dualshock4:
         button_mapping:
           collection:
-            record: 7      # toggles record -> pause -> resume
-            pause: 7
-            save: 6        # save while recording/paused, delete once stopped
-            delete: 6
-            reset: 6
+            record: -7     # up: toggles record -> pause -> resume
+            pause: -7
+            save: -107     # down: save while recording/paused, delete once stopped
+            delete: -107
+            reset: -6      # left: only while stopped
           deploy:
-            play: 7        # toggles PLAY/STOP
-            reset: 6
+            play: -7       # up: toggles PLAY/STOP
+            reset: -6      # left
             safety:
               # Default ON: real-robot deploy must require a held deadman.
               # Set false explicitly for hands-off sim runs.

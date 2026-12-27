@@ -29,6 +29,7 @@
 #define SOBITS_VLA_COMMON__GAMEPAD_CLT_HPP_
 
 #include <chrono>
+#include <set>
 #include <string>
 
 #include <sensor_msgs/msg/joy.hpp>
@@ -62,6 +63,7 @@ private:
   rclcpp::TimerBase::SharedPtr timer_;
 
   sensor_msgs::msg::Joy::SharedPtr last_joy_msg_;
+  std::set<int> new_presses_;  // mapped controls pressed since the last timer tick
 
   uint8_t current_state_;
   uint8_t previous_state_;
