@@ -469,36 +469,9 @@ class PolicyLoader:
         except Exception:
             return False
 
-    def _processor_kwargs(self) -> Dict[str, Any]:
-        """Return extra make_pre_post_processors arguments."""
-        # The checkpoint's pipeline was saved on cuda and would refuse a CPU-only host.
-        if self.model_device != 'cpu':
-            return {}
-        return {'preprocessor_overrides': {'device_processor': {'device': 'cpu'}}}
-
     # refactor-exempt: ordered checkpoint load with per-policy branches; split is a follow-up
-    def load_policy(
-        self,
-        joint_features: List[str],
-        mobile_base_features: List[str],
-        ee_features: Optional[List[str]] = None,
-    ) -> PolicyBundle:
-        module_path, class_name = self.policy_class_path.rsplit('.', 1)
-        policy_module = import_module(module_path)
-        policy_cls = getattr(policy_module, class_name)
-
-        # Register the policy's custom processor steps (sibling processor_<pkg> module
-        # nothing else imports) or a serialized pipeline falls back to NO postprocessor.
-        if module_path.startswith('lerobot.policies.'):
-            pkg = module_path.split('.')[2]
-            try:
-                import_module(f'lerobot.policies.{pkg}.processor_{pkg}')
-            except ImportError:
-                pass
-
-        rtc_cfg = self._build_rtc_config()
-        cfg = self._build_policy_config(rtc_cfg)
-
+    def _create_policy(self, policy_cls, cfg: Optional[Any]) -> Any:
+        """Load the weights (LoRA merged) onto the model device; backends override it."""
         load_device = self.model_device
         if cfg is not None and hasattr(cfg, 'device'):
             cfg.device = 'cpu'
@@ -627,6 +600,40 @@ class PolicyLoader:
                             _restored
                         )
                     )
+
+        return policy
+
+    def _processor_kwargs(self) -> Dict[str, Any]:
+        """Return extra make_pre_post_processors arguments."""
+        # The checkpoint's pipeline was saved on cuda and would refuse a CPU-only host.
+        if self.model_device != 'cpu':
+            return {}
+        return {'preprocessor_overrides': {'device_processor': {'device': 'cpu'}}}
+
+    # refactor-exempt: ordered checkpoint load with per-policy branches; split is a follow-up
+    def load_policy(
+        self,
+        joint_features: List[str],
+        mobile_base_features: List[str],
+        ee_features: Optional[List[str]] = None,
+    ) -> PolicyBundle:
+        module_path, class_name = self.policy_class_path.rsplit('.', 1)
+        policy_module = import_module(module_path)
+        policy_cls = getattr(policy_module, class_name)
+
+        # Register the policy's custom processor steps (sibling processor_<pkg> module
+        # nothing else imports) or a serialized pipeline falls back to NO postprocessor.
+        if module_path.startswith('lerobot.policies.'):
+            pkg = module_path.split('.')[2]
+            try:
+                import_module(f'lerobot.policies.{pkg}.processor_{pkg}')
+            except ImportError:
+                pass
+
+        rtc_cfg = self._build_rtc_config()
+        cfg = self._build_policy_config(rtc_cfg)
+
+        policy = self._create_policy(policy_cls, cfg)
 
         if hasattr(policy, 'reset'):
             policy.reset()

@@ -110,6 +110,36 @@ The `fake_policy` launch arg runs the node on the system python
 "Configs") with `model.fake_policy: true`; excluding the right arm and the hand
 cameras leaves only `head_camera` to stream.
 
+## vla.cpp backend (`model.vlacpp`)
+
+`model.vlacpp.enabled: true` runs the configured LeRobot checkpoint's forward in
+[vla.cpp](https://github.com/VinRobotics/vla.cpp)'s `vla-server` (C++/ggml) instead of PyTorch. LeRobot
+stays the default; the same deploy config serves both.
+
+- Served: `smolvla`, `pi0`, `pi05`. Anything else is refused. LoRA adapters are merged at export.
+- Only the network forward moves. The checkpoint's own processors still tokenize, normalize and compose
+  relative / EE-relative actions, on the CPU; LeRobot's own method resizes the images. RTC runs in the server.
+- So the GGUF **must** come from `vla_vlacpp export`, which bakes identity stats. A GGUF made with vla.cpp's
+  converters alone normalizes twice.
+- The protocol carries no model name. Set `probe_file`: at start the node replays a recorded LeRobot
+  prediction and refuses a server whose mean action error exceeds `probe_tol` (normalized units).
+- `vla-server` has no authentication: bind it to `127.0.0.1`, not its default `*`.
+- `SOBITS_PIN_PAD_DIMS=1` (pi0/pi05) has no effect on this backend.
+
+```
+sudo apt install libzmq5 && scripts/install_vlacpp.sh          # prints the two paths used below
+R=<hf_user>/<checkpoint>                                       # run vla_vlacpp in the pixi gpu env
+vla_vlacpp export --repo-id $R --vlacpp-src ~/vla.cpp/src-v1.0.0 --out ~/vla.cpp/model.gguf
+vla_vlacpp record --repo-id $R --device cuda --out ~/vla.cpp/model.npz   # LeRobot latency + peak VRAM
+LD_LIBRARY_PATH=<server dir> <server dir>/vla-server ~/vla.cpp/model.gguf --bind tcp://127.0.0.1:5555
+vla_vlacpp check --probe ~/vla.cpp/model.npz                   # error + latency; exit 1 when it differs
+ros2 launch sobits_vla_deploy vla_experiment.launch.py deploy_config:=<config> \
+  vlacpp_server:=tcp://127.0.0.1:5555 vlacpp_probe:=~/vla.cpp/model.npz
+```
+
+`vlacpp_server` / `vlacpp_probe` override the config, so an A/B run changes only the launch line. The
+server log must say `backend = CUDA`; it falls back to the CPU silently otherwise (seconds per chunk).
+
 ## Dream-1 backend (`model.dream`)
 
 `model.dream.enabled: true` runs [Dream Labs](https://platform.dreamlabs.ai/api-documentation/control-loop/)'

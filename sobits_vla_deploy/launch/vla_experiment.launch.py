@@ -63,8 +63,8 @@ from sobits_vla_common.launch.utils import (
 )
 from sobits_vla_deploy.launch_helpers import (
     controller_and_teleop_actions, resolve_deploy_config, servo_backend_actions, str_to_bool,
-    world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
-    world_reset_scene_of,
+    vlacpp_launch_arguments, vlacpp_overrides, world_reset_actions, world_reset_config_path,
+    WORLD_RESET_SCENE_DESCRIPTION, world_reset_scene_of,
 )
 import yaml
 
@@ -136,6 +136,7 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
         'use_sim_time': use_sim_time,
         'logging.enabled': True,
         'logging.log_dir': episode_log_dir,
+        **vlacpp_overrides(context),
     }
     # The runner needs the effective timeout for its wait budget even when the
     # deploy config owns it, so resolve arg -> config -> node default here.
@@ -227,6 +228,7 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
 # refactor-exempt: launch description, declarative
 def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
+        *vlacpp_launch_arguments(),
         DeclareLaunchArgument(
             'controller',
             default_value='',

@@ -36,7 +36,7 @@ real-hardware controller.
 
 import os
 
-from launch.actions import LogInfo
+from launch.actions import DeclareLaunchArgument, LogInfo
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -280,6 +280,31 @@ def node_prefix(context, fake_policy: bool, dream_env: str) -> str:
         return os.path.join(os.path.expanduser(dream_env), 'bin', 'python')
     manifest = LaunchConfiguration('pixi_manifest').perform(context)
     return pixi_prefix(resolve_pixi_env(context), manifest)
+
+
+def vlacpp_launch_arguments() -> list:
+    """Declare the arguments that switch a deploy config to the vla.cpp backend."""
+    return [
+        DeclareLaunchArgument(
+            'vlacpp_server', default_value='',
+            description='vla-server address (tcp://127.0.0.1:5555): runs the checkpoint '
+                        'through vla.cpp instead of LeRobot. Empty = the deploy config decides.'),
+        DeclareLaunchArgument(
+            'vlacpp_probe', default_value='',
+            description='Override model.vlacpp.probe_file when non-empty.'),
+    ]
+
+
+def vlacpp_overrides(context) -> dict:
+    """Turn the vlacpp_* launch arguments into parameter overrides."""
+    server = LaunchConfiguration('vlacpp_server').perform(context).strip()
+    probe = LaunchConfiguration('vlacpp_probe').perform(context).strip()
+    overrides = {}
+    if server:
+        overrides.update({'model.vlacpp.enabled': True, 'model.vlacpp.server_url': server})
+    if probe:
+        overrides['model.vlacpp.probe_file'] = os.path.abspath(os.path.expanduser(probe))
+    return overrides
 
 
 def str_to_bool(value: str) -> bool:

@@ -94,6 +94,8 @@ bottleneck = ">=1.4.2"
 
 [feature.stack.pypi-dependencies]
 lerobot = { version = "~=0.6.0", extras = ["training", "transformers-dep", "pi", "smolvla", "peft-dep", "vla_jepa"] }
+pyzmq = ">=26"            # sobits_vla_deploy vla.cpp backend: vla-server transport
+gguf = ">=0.17"            # vla_vlacpp export runs vla.cpp's converters in this env
 rosbags = "*"              # sobits_vla_rosbag_conversion; pip-only
 rerun-sdk = "==0.47.*"     # sobits_vla_visualization inference viewer; pip-only
 

@@ -37,7 +37,8 @@ from launch_ros.substitutions import FindPackageShare
 from sobits_vla_common.launch.utils import default_pixi_manifest, pixi_launch_arguments
 from sobits_vla_deploy.launch_helpers import (
     controller_and_teleop_actions, node_prefix, resolve_deploy_config, servo_backend_actions,
-    str_to_bool, world_reset_actions, world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
+    str_to_bool, vlacpp_launch_arguments, vlacpp_overrides, world_reset_actions,
+    world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION,
     world_reset_scene_of,
 )
 
@@ -86,7 +87,7 @@ def _create_deploy_node(context, *args, **kwargs):
         robot_name, world_reset_scene_of(
             config_file, LaunchConfiguration('world_reset_scene').perform(context).strip()))
 
-    overrides = {'use_sim_time': use_sim_time}
+    overrides = {'use_sim_time': use_sim_time, **vlacpp_overrides(context)}
     if os.path.isfile(world_reset_config):
         overrides['logging.scene_config'] = world_reset_config
     if model_repo_id:
@@ -234,6 +235,7 @@ def generate_launch_description() -> LaunchDescription:
                     'or torch. Pair with a deploy config whose model is the fake policy.'
                 ),
             ),
+            *vlacpp_launch_arguments(),
             DeclareLaunchArgument(
                 'dream_env',
                 default_value='',
