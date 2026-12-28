@@ -25,7 +25,7 @@ SOBITS VLA Toolsは，SOBITSが開発したロボットをVision-Language-Action
 | `sobits_vla_rosbag_collection` | ゲームパッド駆動のrosbag記録（C++） | [README](sobits_vla_rosbag_collection/README.md) |
 | `sobits_vla_rosbag_conversion` | rosbag → [LeRobot](https://github.com/huggingface/lerobot)データセット変換 | [README](sobits_vla_rosbag_conversion/README.md) |
 | `sobits_vla_training` | lerobot経由でVLAポリシーを学習/ファインチューン | [README](sobits_vla_training/README.md) |
-| `sobits_vla_deploy` | リアルタイムVLA推論 + オフライン評価 | [README](sobits_vla_deploy/README.md) |
+| `sobits_vla_deploy` | リアルタイムVLA推論（LeRobot，オプションでvla.cpp） + オフライン評価 | [README](sobits_vla_deploy/README.md) |
 | `sobits_vla_scripted` | スクリプトによるピックのエピソード（MoveIt 2のアーム，フローティングリグ`<hand>_floating`）をMuJoCo / Isaac Sim / Gazeboで実行，任意で記録 | [README](sobits_vla_scripted/README.md) |
 | `sobits_vla_visualization` | Rerunによる推論の可視化: デプロイ中の予測チャンクとロボットの実際の動き | [README](sobits_vla_visualization/README.md) |
 
