@@ -15,6 +15,7 @@ topics, runs inference, and executes actions on the real/sim robot; the
 | `sobits_vla_deploy` | `deploy_node.py`, class `LeRobotDeployNode` (node name `sobits_vla_deploy`) | Loads the policy, runs the control loop, exposes PLAY/STOP/RESET. |
 | `vla_experiment_runner` | `experiment_runner.py` (node name `vla_experiment_runner`) | Drives N episodes unattended against a running deploy node. |
 | `vla_eval` | `eval/cli.py:main` | Offline analysis of episode logs — tables + figures, no ROS. |
+| `vla_vlacpp` | `vlacpp_tools.py:main` | `export` / `record` / `check` a checkpoint for the vla.cpp backend, no ROS. |
 
 `deploy_node.py` is a thin wrapper; runtime collaborators are
 `policy_loader.py`, `obs_builder.py`, `inference_engine.py`,
@@ -31,7 +32,7 @@ Schema-driven (`_SCHEMA` in `deploy_node.py`; see
 
 | Group | Covers |
 |---|---|
-| `model.*` | `repo_id`, `policy_class`, `device`, `use_amp`, `use_relative_actions`, `fake_policy` (hold-pose stand-in, no lerobot/torch; see "Dry run"), `action_space` (`joint` or `ee`), `ee_rotation` (`rotvec` or `rpy`, must match the checkpoint's `ee.*` names). |
+| `model.*` | `repo_id`, `policy_class`, `device`, `use_amp`, `use_relative_actions`, `fake_policy` (hold-pose stand-in, no lerobot/torch; see "Dry run"), `action_space` (`joint` or `ee`), `ee_rotation` (`rotvec` or `rpy`, must match the checkpoint's `ee.*` names), `vlacpp.*` (`enabled`, `server_url`, `timeout_s`, `probe_file`, `probe_tol`; see "vla.cpp backend"). |
 | `ee_servo.*` | `max_lin_step_m`, `max_ang_step_rad` -- per-step clamp on EE servo targets in `action_space: ee` mode. |
 | `runtime.*` | `control_hz`, `actions_per_chunk`, `async_enabled`, `action_interpolation_multiplier`. |
 | `rtc.*` | Real-Time Chunking guidance knobs. |
@@ -109,6 +110,98 @@ The `fake_policy` launch arg runs the node on the system python
 (`PYTHONNOUSERSITE=1`, no pixi prefix). `<fake.yaml>` is a layered config (see
 "Configs") with `model.fake_policy: true`; excluding the right arm and the hand
 cameras leaves only `head_camera` to stream.
+
+## vla.cpp backend (`model.vlacpp`)
+
+`model.vlacpp.enabled: true` runs the configured LeRobot checkpoint's forward in
+[vla.cpp](https://github.com/VinRobotics/vla.cpp)'s `vla-server` (C++/ggml) instead of PyTorch. LeRobot
+stays the default; the same deploy config serves both.
+
+Measured on an RTX 3080 Ti with RTC, median per chunk, without and with Gazebo running:
+
+| Model | LeRobot | vla.cpp | LeRobot, Gazebo | vla.cpp, Gazebo | GPU memory, LeRobot / `vla-server` |
+|---|---|---|---|---|---|
+| SmolVLA | 149 ms | 57 ms | 180 ms | 74 ms | 1.7 / 1.7 GB |
+| pi0 | 160 ms | 90 ms | 213 ms | 107 ms | 9.2 / 5.7 GB |
+| pi0.5 | 193 ms | 95 ms | 232 ms | 108 ms | 9.7 / 5.7 GB |
+
+The LeRobot times are the forward only; the vla.cpp times include pre- and postprocessing. 85 to 91 ms of the
+pi0 / pi0.5 time is the network itself, so the Python side costs about 4 ms per chunk (SmolVLA 12 ms). In
+the running deploy node LeRobot is slower than this benchmark: about 310 to 375 ms per chunk in Gazebo.
+The deploy node adds 80 to 210 MiB on top of `vla-server`.
+
+Actions on real dataset frames match LeRobot about as closely as LeRobot matches itself under +-1 level pixel
+noise. The real robot is untested.
+
+Task success in Gazebo (tomato can into the bin, 10-episode blocks alternating between the backends):
+
+| Checkpoint | LeRobot | vla.cpp |
+|---|---|---|
+| SmolVLA | 48/60 | 49/60 |
+| pi0 | 17/20 | 19/20 |
+| pi0.5 | 19/20 | 18/20 |
+| pi0, relative actions | 19/20 | 19/20 |
+| pi0.5, relative actions | 18/20 | 17/20 |
+| All | 121/140 | 122/140 |
+
+No difference was found. The 95 % interval of the difference is -7 to +9 points over all episodes, but about
++-15 points for SmolVLA and +-20 for each other checkpoint, so a smaller difference per model is not excluded.
+
+### Setup
+
+```
+sudo apt install libzmq5
+scripts/install_vlacpp.sh            # from the repo root; `cpu` for a host without an NVIDIA GPU
+```
+
+It installs the pinned release into `~/vla.cpp` and prints the server command (`~/vla.cpp/vla-server`) and the
+converter path. The CUDA build needs driver >= 580. `pyzmq`, `protobuf` and `gguf` come with the pixi env: run
+`pixi install -e gpu` after updating an older checkout, and rebuild the package for the `vla_vlacpp` command.
+
+### Run
+
+Run `vla_vlacpp` in the pixi `gpu` env, once per checkpoint:
+
+```
+R=<hf_user>/<checkpoint>             # or a local pretrained_model folder
+vla_vlacpp export --repo-id $R --vlacpp-src ~/vla.cpp/src-v1.0.0 --out ~/vla.cpp/model.gguf
+vla_vlacpp record --repo-id $R --out ~/vla.cpp/model.npz       # LeRobot's reference, latency, peak VRAM
+```
+
+Then deploy. `vlacpp_gguf` starts the server with the node, which waits until the model is loaded; when the
+server exits, the launch ends:
+
+```
+ros2 launch sobits_vla_deploy vla_experiment.launch.py deploy_config:=<config> \
+  vlacpp_gguf:=~/vla.cpp/model.gguf vlacpp_probe:=~/vla.cpp/model.npz
+```
+
+For a server started by hand (another PC, or to keep it loaded between launches), give `vlacpp_server`
+instead of `vlacpp_gguf`:
+
+```
+~/vla.cpp/vla-server ~/vla.cpp/model.gguf --bind tcp://127.0.0.1:5555
+vla_vlacpp check --probe ~/vla.cpp/model.npz                   # error + latency; exit 1 when it differs
+ros2 launch ... vlacpp_server:=tcp://127.0.0.1:5555 vlacpp_probe:=~/vla.cpp/model.npz
+```
+
+The `vlacpp_*` arguments override the config (both launch files), so an A/B run changes only the launch line.
+The server log must say `backend = CUDA`: without a usable GPU it runs on the CPU, at seconds
+per chunk.
+
+### Rules
+
+- Served: `smolvla`, `pi0`, `pi05`. Anything else is refused. LoRA adapters are merged at export.
+- Only the network forward moves. The checkpoint's own processors still tokenize, normalize and compose
+  relative / EE-relative actions, on the CPU; LeRobot's own method resizes the images. RTC runs in the server.
+- So the GGUF **must** come from `vla_vlacpp export`, which bakes identity stats. A GGUF made with vla.cpp's
+  converters alone normalizes twice.
+- The protocol carries no model name. Set `probe_file`: at start the node replays the recorded LeRobot
+  prediction and refuses a server whose median action error exceeds `probe_tol` (0.015, normalized units).
+  Measured: right model up to 0.007, wrong checkpoint from 0.087. The mean is no use: one grey level of image
+  noise makes a finger close a step earlier in LeRobot too. Empty only logs a warning.
+- `vla-server` has no authentication: bind it to `127.0.0.1`, not its default `*`.
+- `SOBITS_PIN_PAD_DIMS=1` (pi0/pi05) has no effect on this backend.
 
 ## Dream-1 backend (`model.dream`)
 
@@ -255,8 +348,8 @@ runs under the `gpu` pixi env — needed for torch/lerobot), `pixi_env`,
 (`deploy_config`/`config_file`, `controller`, `model_*`, `fake_policy`,
 `dream_env` for the first; `model_label`, `log_dir`, `num_episodes`,
 `episode_timeout_s`, `done_wait_margin_s`, `lift_success_m`, `fall_z_drop_m`
-for the second; `world_reset_scene`, `enable_servo_backend`, `use_sim_time`
-for both).
+for the second; `world_reset_scene`, `enable_servo_backend`, `use_sim_time`,
+`vlacpp_gguf`, `vlacpp_server`, `vlacpp_probe`, `vlacpp_bin` for both).
 
 ### EE action mode (`model.action_space: ee`)
 
@@ -329,3 +422,6 @@ checks the `VlaStatus` constants and `to_msg` mapping against the built message.
 episode-logger termination logic; `test_eval_metrics.py` /
 `test_eval_resample_context.py` cover `eval/metrics.py` against synthetic
 episode logs with hand-computed expected values.
+
+`test_vlacpp_policy.py` covers the vla.cpp client, RTC request, probe and
+export stats against a stand-in server.

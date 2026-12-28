@@ -470,28 +470,8 @@ class PolicyLoader:
             return False
 
     # refactor-exempt: ordered checkpoint load with per-policy branches; split is a follow-up
-    def load_policy(
-        self,
-        joint_features: List[str],
-        mobile_base_features: List[str],
-        ee_features: Optional[List[str]] = None,
-    ) -> PolicyBundle:
-        module_path, class_name = self.policy_class_path.rsplit('.', 1)
-        policy_module = import_module(module_path)
-        policy_cls = getattr(policy_module, class_name)
-
-        # Register the policy's custom processor steps (sibling processor_<pkg> module
-        # nothing else imports) or a serialized pipeline falls back to NO postprocessor.
-        if module_path.startswith('lerobot.policies.'):
-            pkg = module_path.split('.')[2]
-            try:
-                import_module(f'lerobot.policies.{pkg}.processor_{pkg}')
-            except ImportError:
-                pass
-
-        rtc_cfg = self._build_rtc_config()
-        cfg = self._build_policy_config(rtc_cfg)
-
+    def _create_policy(self, policy_cls, cfg: Optional[Any]) -> Any:
+        """Load the weights (LoRA merged) onto the model device; backends override it."""
         load_device = self.model_device
         if cfg is not None and hasattr(cfg, 'device'):
             cfg.device = 'cpu'
@@ -621,6 +601,38 @@ class PolicyLoader:
                         )
                     )
 
+        return policy
+
+    # refactor-exempt: ordered checkpoint load with per-policy branches; split is a follow-up
+    def load_policy(
+        self,
+        joint_features: List[str],
+        mobile_base_features: List[str],
+        ee_features: Optional[List[str]] = None,
+    ) -> PolicyBundle:
+        module_path, class_name = self.policy_class_path.rsplit('.', 1)
+        policy_module = import_module(module_path)
+        policy_cls = getattr(policy_module, class_name)
+
+        # Register the policy's custom processor steps (sibling processor_<pkg> module
+        # nothing else imports) or a serialized pipeline falls back to NO postprocessor.
+        if module_path.startswith('lerobot.policies.'):
+            pkg = module_path.split('.')[2]
+            try:
+                import_module(f'lerobot.policies.{pkg}.processor_{pkg}')
+            except ImportError:
+                pass
+
+        rtc_cfg = self._build_rtc_config()
+        cfg = self._build_policy_config(rtc_cfg)
+
+        policy = self._create_policy(policy_cls, cfg)
+
+        if hasattr(policy, 'requires_grad_'):
+            # LeRobot's RTC runs the network under enable_grad but differentiates only past it:
+            # trainable weights build a graph nobody uses (SmolVLA 196 -> 149 ms, same actions).
+            policy.requires_grad_(False)
+
         if hasattr(policy, 'reset'):
             policy.reset()
 
@@ -687,6 +699,10 @@ class PolicyLoader:
         _ds_meta = None
         if _LEROBOT_AVAILABLE:
             processor_kwargs: Dict[str, Any] = {}
+            if self.model_device == 'cpu':
+                # The checkpoint's pipeline was saved on cuda and would refuse a CPU-only host.
+                processor_kwargs['preprocessor_overrides'] = {
+                    'device_processor': {'device': 'cpu'}}
             is_groot = 'groot' in self.policy_class_path.lower()
             if self.model_dataset_repo_id:
                 try:

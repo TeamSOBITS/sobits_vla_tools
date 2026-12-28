@@ -103,6 +103,16 @@ _SCHEMA = {
         'dataset_repo_id': P(''),
         # Dry run: hold-pose stand-in policy, no lerobot/torch needed.
         'fake_policy': P(False),
+        # vla.cpp: the same checkpoint, its forward in a vla-server process. See README.
+        'vlacpp': {
+            'enabled': P(False),
+            'server_url': P('tcp://127.0.0.1:5555'),
+            'timeout_s': P(5.0),
+            # .npz of `vla_vlacpp record`, replayed at start; '' starts unverified.
+            'probe_file': P(''),
+            # Median action error against LeRobot, normalized units.
+            'probe_tol': P(0.015),
+        },
         # Dream-1 (Dream Labs) over dream.DreamClient, no lerobot/torch. See README.
         'dream': {
             'enabled': P(False),
@@ -368,6 +378,7 @@ class LeRobotDeployNode(Node):
                 'lerobot': 'pip install lerobot[training]~=0.6.0',
                 'huggingface_hub': 'pip install huggingface_hub',
                 'safetensors': 'pip install lerobot[training]~=0.6.0',
+                **({'zmq': 'pip install pyzmq'} if self._vlacpp_enabled else {}),
             })
 
         from sobits_vla_common.lerobot_adapter import describe
@@ -529,8 +540,13 @@ class LeRobotDeployNode(Node):
 
     def _load_policy_bundle(self):
         # Imported here: policy_loader pulls torch, absent in the fake dry run.
-        from sobits_vla_deploy.policy_loader import PolicyLoader
-        loader = PolicyLoader(
+        backend: Dict[str, Any] = {}
+        if self._vlacpp_enabled:
+            from sobits_vla_deploy.vlacpp_policy import VlaCppLoader as Loader
+            backend['vlacpp'] = self._vlacpp
+        else:
+            from sobits_vla_deploy.policy_loader import PolicyLoader as Loader
+        loader = Loader(
             model_repo_id=self._model_repo_id,
             policy_class_path=self._policy_class_path,
             model_device=self._model_device,
@@ -544,6 +560,7 @@ class LeRobotDeployNode(Node):
             rtc_debug=self._rtc_debug,
             control_hz=self._control_hz,
             logger=self.get_logger(),
+            **backend,
         )
         return loader.load_policy(
             self._joint_features, self._mobile_base_features, self._ee_features
@@ -1001,6 +1018,13 @@ class LeRobotDeployNode(Node):
         if self._airoa0_enabled and (self._dream_enabled or self._model_fake_policy):
             raise RuntimeError(
                 'model.airoa0.enabled excludes model.dream.enabled and model.fake_policy.')
+        self._vlacpp = params.model.vlacpp
+        self._vlacpp_enabled = bool(self._vlacpp.enabled)
+        if self._vlacpp_enabled:
+            if self._airoa0_enabled or self._dream_enabled or self._model_fake_policy:
+                raise RuntimeError('model.vlacpp.enabled excludes the other policy backends.')
+            # The GPU belongs to vla-server; this process only tokenizes and normalizes.
+            self._model_device = 'cpu'
         self._status_rate_hz = float(params.status.rate_hz)
         self._model_use_relative_actions_param = bool(params.model.use_relative_actions)
         # Only enforce when the config explicitly set this key -- otherwise

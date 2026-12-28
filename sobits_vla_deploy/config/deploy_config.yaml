@@ -34,6 +34,12 @@
       # Enable automatic mixed precision (pi0/pi05/pi0_fast ignore this; SmolVLA uses it).
       use_amp: true
       use_relative_actions: false
+      # Run this same checkpoint through vla.cpp's vla-server (README, "vla.cpp backend").
+      vlacpp:
+        enabled: false
+        server_url: "tcp://127.0.0.1:5555"
+        # .npz from `vla_vlacpp record`; the node refuses a server that answers differently.
+        probe_file: ""
 
     runtime:
       # Control publish frequency [Hz]. Must be <= policy chunk_size * 1/action_horizon.

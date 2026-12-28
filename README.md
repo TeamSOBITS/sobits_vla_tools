@@ -26,7 +26,7 @@ must follow.
 | `sobits_vla_rosbag_collection` | Gamepad-triggered rosbag recording (C++) | [README](sobits_vla_rosbag_collection/README.md) |
 | `sobits_vla_rosbag_conversion` | Rosbags → [LeRobot](https://github.com/huggingface/lerobot) dataset | [README](sobits_vla_rosbag_conversion/README.md) |
 | `sobits_vla_training` | Trains/fine-tunes VLA policies via lerobot | [README](sobits_vla_training/README.md) |
-| `sobits_vla_deploy` | Real-time VLA inference + offline eval | [README](sobits_vla_deploy/README.md) |
+| `sobits_vla_deploy` | Real-time VLA inference (LeRobot, optionally vla.cpp) + offline eval | [README](sobits_vla_deploy/README.md) |
 | `sobits_vla_scripted` | Scripted pick episodes (MoveIt 2 arms, floating `<hand>_floating` rigs) in MuJoCo / Isaac Sim / Gazebo, optionally recorded | [README](sobits_vla_scripted/README.md) |
 | `sobits_vla_visualization` | Rerun inference visualizer: predicted chunks vs the robot's motion during deploy | [README](sobits_vla_visualization/README.md) |
 

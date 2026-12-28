@@ -36,7 +36,8 @@ real-hardware controller.
 
 import os
 
-from launch.actions import LogInfo
+from launch.actions import DeclareLaunchArgument, EmitEvent, ExecuteProcess, LogInfo
+from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -117,7 +118,8 @@ def world_reset_actions(
             name='world_reset_node',
             namespace=robot_name,
             output='screen',
-            # System python, never the pixi env: the gz backend needs the gz-transport bindings it lacks.
+            # System python, never the pixi env: the gz backend needs the gz-transport
+            # bindings it lacks.
             additional_env={'PYTHONNOUSERSITE': '1'},
             parameters=[
                 world_reset_config,
@@ -279,6 +281,62 @@ def node_prefix(context, fake_policy: bool, dream_env: str) -> str:
         return os.path.join(os.path.expanduser(dream_env), 'bin', 'python')
     manifest = LaunchConfiguration('pixi_manifest').perform(context)
     return pixi_prefix(resolve_pixi_env(context), manifest)
+
+
+def vlacpp_launch_arguments() -> list:
+    """Declare the arguments that switch a deploy config to the vla.cpp backend."""
+    return [
+        DeclareLaunchArgument(
+            'vlacpp_server', default_value='',
+            description='vla-server address (tcp://127.0.0.1:5555): runs the checkpoint '
+                        'through vla.cpp instead of LeRobot. Empty = the deploy config decides.'),
+        DeclareLaunchArgument(
+            'vlacpp_probe', default_value='',
+            description='Override model.vlacpp.probe_file when non-empty.'),
+        DeclareLaunchArgument(
+            'vlacpp_gguf', default_value='',
+            description='GGUF of `vla_vlacpp export`: also start vla-server with it, at '
+                        'vlacpp_server or tcp://127.0.0.1:5555. Empty = the server is started '
+                        'by hand.'),
+        DeclareLaunchArgument(
+            'vlacpp_bin', default_value='~/vla.cpp/vla-server',
+            description='vla-server command that vlacpp_gguf starts (scripts/install_vlacpp.sh).'),
+    ]
+
+
+def _vlacpp_gguf_and_server(context) -> tuple:
+    gguf = LaunchConfiguration('vlacpp_gguf').perform(context).strip()
+    server = LaunchConfiguration('vlacpp_server').perform(context).strip()
+    if gguf and not server:
+        server = 'tcp://127.0.0.1:5555'
+    return gguf, server
+
+
+def vlacpp_server_actions(context) -> list:
+    """Start vla-server for vlacpp_gguf; the launch ends when the server does."""
+    gguf, server = _vlacpp_gguf_and_server(context)
+    if not gguf:
+        return []
+    files = [os.path.abspath(os.path.expanduser(p)) for p in (
+        LaunchConfiguration('vlacpp_bin').perform(context).strip(), gguf)]
+    for path in files:
+        if not os.path.isfile(path):
+            raise RuntimeError(f'vla.cpp backend: {path} does not exist (see the README).')
+    return [ExecuteProcess(
+        cmd=[*files, '--bind', server], name='vla_server', output='screen',
+        on_exit=[EmitEvent(event=Shutdown(reason='vla-server exited'))])]
+
+
+def vlacpp_overrides(context) -> dict:
+    """Turn the vlacpp_* launch arguments into parameter overrides."""
+    _, server = _vlacpp_gguf_and_server(context)
+    probe = LaunchConfiguration('vlacpp_probe').perform(context).strip()
+    overrides = {}
+    if server:
+        overrides.update({'model.vlacpp.enabled': True, 'model.vlacpp.server_url': server})
+    if probe:
+        overrides['model.vlacpp.probe_file'] = os.path.abspath(os.path.expanduser(probe))
+    return overrides
 
 
 def str_to_bool(value: str) -> bool:
