@@ -259,6 +259,17 @@ def _import_config_class(policy_type: str):
     return getattr(mod, entry.config_class)
 
 
+def _pop_normalization_modes(overrides: dict[str, Any],
+                             yaml_defaults: dict[str, Any]) -> dict[str, str]:
+    """Collect flat normalization_mapping.<TYPE> keys into {TYPE: mode}."""
+    prefix = 'normalization_mapping.'
+    modes: dict[str, str] = {}
+    for src in (yaml_defaults, overrides):
+        for k in [k for k in src if k.startswith(prefix)]:
+            modes[k[len(prefix):].upper()] = str(src.pop(k)).upper()
+    return modes
+
+
 def make_policy_config(
     policy_type: str,
     overrides: dict[str, Any] | None = None,
@@ -273,6 +284,7 @@ def make_policy_config(
     valid_fields = {f.name for f in fields(ConfigClass)}
 
     clean_overrides = {}
+    norm_modes = _pop_normalization_modes(overrides or {}, yaml_defaults)
     if overrides:
         for k, v in overrides.items():
             if k not in valid_fields:
@@ -296,6 +308,12 @@ def make_policy_config(
         filtered.setdefault('device', device)
 
     cfg = ConfigClass(**filtered)
+    if norm_modes:
+        from sobits_vla_common.lerobot_adapter import NormalizationMode
+        cfg.normalization_mapping = {
+            **cfg.normalization_mapping,
+            **{k: NormalizationMode(v) for k, v in norm_modes.items()},
+        }
     if hasattr(cfg, 'device'):
         cfg.device = device
 
