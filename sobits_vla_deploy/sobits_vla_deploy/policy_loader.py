@@ -628,6 +628,11 @@ class PolicyLoader:
 
         policy = self._create_policy(policy_cls, cfg)
 
+        if hasattr(policy, 'requires_grad_'):
+            # LeRobot's RTC runs the network under enable_grad but differentiates only past it:
+            # trainable weights build a graph nobody uses (SmolVLA 196 -> 149 ms, same actions).
+            policy.requires_grad_(False)
+
         if hasattr(policy, 'reset'):
             policy.reset()
 
