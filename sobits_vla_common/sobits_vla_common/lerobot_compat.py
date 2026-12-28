@@ -536,6 +536,16 @@ def _replace_action_stats(datasets, cfg, spec: dict) -> None:
         np.array(hf['observation.state'], dtype=np.float32),
         np.array(hf['episode_index']),
         chunk_size, mask, groups)
+    # Dims the preprocessor leaves absolute keep the dataset's stats (same scaling as an absolute run).
+    ee_dims = {i for g in groups for i in g.action_idx}
+    dim = len(stats['mean'])
+    keep = [i for i in range(dim) if not (i < len(mask) and mask[i]) and i not in ee_dims]
+    orig = dataset.meta.stats.get('action', {})
+    for k, v in stats.items():
+        if keep and k in orig and np.shape(orig[k]) == np.shape(v) == (dim,):
+            v = np.array(v, copy=True)
+            v[keep] = np.asarray(orig[k])[keep]
+            stats[k] = v
     metas = {id(d.meta): d.meta for d in datasets if d is not None}
     for meta in metas.values():
         meta.stats['action'] = {k: np.asarray(v) for k, v in stats.items()}
