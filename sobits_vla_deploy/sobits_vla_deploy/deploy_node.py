@@ -541,16 +541,11 @@ class LeRobotDeployNode(Node):
     def _load_policy_bundle(self):
         # Imported here: policy_loader pulls torch, absent in the fake dry run.
         backend: Dict[str, Any] = {}
-        if not self._vlacpp_enabled:
-            from sobits_vla_deploy.policy_loader import PolicyLoader as Loader
-        else:
+        if self._vlacpp_enabled:
             from sobits_vla_deploy.vlacpp_policy import VlaCppLoader as Loader
-            backend = {
-                'server_url': str(self._vlacpp.server_url),
-                'timeout_s': float(self._vlacpp.timeout_s),
-                'probe_file': os.path.expanduser(str(self._vlacpp.probe_file)),
-                'probe_tol': float(self._vlacpp.probe_tol),
-            }
+            backend['vlacpp'] = self._vlacpp
+        else:
+            from sobits_vla_deploy.policy_loader import PolicyLoader as Loader
         loader = Loader(
             model_repo_id=self._model_repo_id,
             policy_class_path=self._policy_class_path,
@@ -1024,7 +1019,7 @@ class LeRobotDeployNode(Node):
             raise RuntimeError(
                 'model.airoa0.enabled excludes model.dream.enabled and model.fake_policy.')
         self._vlacpp = params.model.vlacpp
-        self._vlacpp_enabled = bool(params.model.vlacpp.enabled)
+        self._vlacpp_enabled = bool(self._vlacpp.enabled)
         if self._vlacpp_enabled:
             if self._airoa0_enabled or self._dream_enabled or self._model_fake_policy:
                 raise RuntimeError('model.vlacpp.enabled excludes the other policy backends.')

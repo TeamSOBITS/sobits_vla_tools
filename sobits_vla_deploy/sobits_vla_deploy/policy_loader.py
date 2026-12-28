@@ -603,13 +603,6 @@ class PolicyLoader:
 
         return policy
 
-    def _processor_kwargs(self) -> Dict[str, Any]:
-        """Return extra make_pre_post_processors arguments."""
-        # The checkpoint's pipeline was saved on cuda and would refuse a CPU-only host.
-        if self.model_device != 'cpu':
-            return {}
-        return {'preprocessor_overrides': {'device_processor': {'device': 'cpu'}}}
-
     # refactor-exempt: ordered checkpoint load with per-policy branches; split is a follow-up
     def load_policy(
         self,
@@ -700,7 +693,11 @@ class PolicyLoader:
         postprocessor = None
         _ds_meta = None
         if _LEROBOT_AVAILABLE:
-            processor_kwargs: Dict[str, Any] = self._processor_kwargs()
+            processor_kwargs: Dict[str, Any] = {}
+            if self.model_device == 'cpu':
+                # The checkpoint's pipeline was saved on cuda and would refuse a CPU-only host.
+                processor_kwargs['preprocessor_overrides'] = {
+                    'device_processor': {'device': 'cpu'}}
             is_groot = 'groot' in self.policy_class_path.lower()
             if self.model_dataset_repo_id:
                 try:

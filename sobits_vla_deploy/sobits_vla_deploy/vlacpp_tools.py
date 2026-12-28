@@ -36,6 +36,7 @@ record and check are separate runs, so the two models never share the GPU.
 """
 
 import argparse
+from importlib import import_module
 import json
 from pathlib import Path
 import subprocess
@@ -53,6 +54,8 @@ from sobits_vla_deploy.vlacpp_policy import supported_policy_id, VlaCppPolicy
 import torch
 
 RTC_DELAY, RTC_EXECUTED = 3, 5
+# Guidance used by both record and check.
+RTC = {'execution_horizon': 10, 'max_guidance_weight': 10.0, 'schedule': 'EXP'}
 
 
 def _loader(repo_id: str, device: str = 'cpu', rtc: bool = False) -> PolicyLoader:
@@ -61,8 +64,10 @@ def _loader(repo_id: str, device: str = 'cpu', rtc: bool = False) -> PolicyLoade
     supported_policy_id(class_path)
     return PolicyLoader(
         model_repo_id=repo_id, policy_class_path=class_path, model_device=device,
-        model_use_amp=False, model_dataset_repo_id='', rtc_enabled=rtc, rtc_execution_horizon=10,
-        rtc_max_guidance_weight=10.0, rtc_prefix_attention_schedule='EXP', rtc_inference_delay=4,
+        model_use_amp=False, model_dataset_repo_id='', rtc_enabled=rtc,
+        rtc_execution_horizon=RTC['execution_horizon'],
+        rtc_max_guidance_weight=RTC['max_guidance_weight'],
+        rtc_prefix_attention_schedule=RTC['schedule'], rtc_inference_delay=RTC_DELAY,
         rtc_debug=False, control_hz=10.0)
 
 
@@ -85,7 +90,6 @@ def _stage_checkpoint(repo_id: str, stage: Path) -> dict:
     """Put model.safetensors (LoRA merged) and an identity config.json in `stage`."""
     loader = _loader(repo_id)
     if loader._is_peft_adapter_repo(repo_id):
-        from importlib import import_module
         module, name = loader.policy_class_path.rsplit('.', 1)
         loader._create_policy(getattr(import_module(module), name), None).save_pretrained(stage)
         config = json.loads((stage / 'config.json').read_text())
@@ -187,8 +191,7 @@ def check(args: argparse.Namespace) -> int:
     dims = probe.expected.shape[1]
     prefix = np.zeros((len(probe.prefix), int(probe.max_action_dim)), np.float32)
     prefix[:, :dims] = probe.prefix
-    rtc = {'prev_chunk': prefix, 'inference_delay': RTC_DELAY, 'execution_horizon': 10,
-           'max_guidance_weight': 10.0, 'schedule': 'EXP'}
+    rtc = {'prev_chunk': prefix, 'inference_delay': RTC_DELAY, **RTC}
     worst = 0.0
     for name, guidance, expected, lerobot_ms in (
             ('plain', None, probe.expected, probe.lerobot_ms),

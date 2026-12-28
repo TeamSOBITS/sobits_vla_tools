@@ -117,7 +117,8 @@ def world_reset_actions(
             name='world_reset_node',
             namespace=robot_name,
             output='screen',
-            # System python, never the pixi env: the gz backend needs the gz-transport bindings it lacks.
+            # System python, never the pixi env: the gz backend needs the gz-transport
+            # bindings it lacks.
             additional_env={'PYTHONNOUSERSITE': '1'},
             parameters=[
                 world_reset_config,

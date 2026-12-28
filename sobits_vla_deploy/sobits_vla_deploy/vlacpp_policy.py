@@ -35,6 +35,7 @@ normalize and compose relative actions, so the GGUF must carry identity stats
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, Iterator, Optional
 
 import numpy as np
@@ -110,17 +111,18 @@ class VlaCppPolicy:
     def predict_action_chunk(self, batch: Dict[str, Any], inference_delay: Optional[int] = None,
                              prev_chunk_left_over: Any = None, noise: Any = None) -> torch.Tensor:
         """[1, chunk_size, action_dim] in model space, like the LeRobot policy it stands for."""
-        chunk = self.client.predict(
-            **self.request(batch), noise=noise, rtc=self._rtc(prev_chunk_left_over,
-                                                              inference_delay))
-        self._check_shape(chunk)
-        return torch.from_numpy(chunk[:, :self.action_dim].copy()).unsqueeze(0)
+        chunk = self._predict(**self.request(batch), noise=noise,
+                              rtc=self._rtc(prev_chunk_left_over, inference_delay))
+        return torch.from_numpy(chunk).unsqueeze(0)
 
-    def _check_shape(self, chunk: np.ndarray) -> None:
+    def _predict(self, **inputs: Any) -> np.ndarray:
+        """[chunk_size, action_dim] without the padding; refuse another model's chunk shape."""
+        chunk = self.client.predict(**inputs)
         expected = (int(self.config.chunk_size), int(self.config.max_action_dim))
         if chunk.shape != expected:
             raise RuntimeError('vla-server runs another model: it sends {} chunks, the '
                                'checkpoint makes {}'.format(chunk.shape, expected))
+        return chunk[:, :self.action_dim].copy()
 
     def verify(self, probe_file: str, tolerance: float, model_repo_id: str) -> float:
         """
@@ -134,10 +136,9 @@ class VlaCppPolicy:
             if str(probe['repo_id']) != model_repo_id:
                 raise RuntimeError('model.vlacpp.probe_file was recorded for {!r}, not {!r}'
                                    .format(str(probe['repo_id']), model_repo_id))
-            chunk = self.client.predict(list(probe['images']), probe['lang_tokens'],
-                                        probe['state'], noise=probe['noise'])
-            self._check_shape(chunk)
-            error = float(np.abs(chunk[:, :self.action_dim] - probe['expected']).mean())
+            chunk = self._predict(images=list(probe['images']), lang_tokens=probe['lang_tokens'],
+                                  state=probe['state'], noise=probe['noise'])
+            error = float(np.abs(chunk - probe['expected']).mean())
         if error > tolerance:
             raise RuntimeError('vla-server does not reproduce {!r}: mean action error {:.3g} > '
                                '{:.3g} (normalized)'.format(model_repo_id, error, tolerance))
@@ -147,13 +148,13 @@ class VlaCppPolicy:
 class VlaCppLoader(PolicyLoader):
     """PolicyLoader that builds the config and processors only; no weights are loaded."""
 
-    def __init__(self, *args: Any, server_url: str, timeout_s: float, probe_file: str = '',
-                 probe_tol: float = 0.03, client: Any = None, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self.model_device = 'cpu'
+    def __init__(self, vlacpp: Any, **kwargs: Any) -> None:
+        """`vlacpp` is the node's `model.vlacpp` parameter group."""
+        super().__init__(**kwargs)
         self.policy_id = supported_policy_id(self.policy_class_path)
-        self.probe_file, self.probe_tol = probe_file, probe_tol
-        self.client = client or VlaCppClient(server_url, timeout_s)
+        self.probe_file = os.path.expanduser(str(vlacpp.probe_file))
+        self.probe_tol = float(vlacpp.probe_tol)
+        self.client = VlaCppClient(str(vlacpp.server_url), float(vlacpp.timeout_s))
 
     def _create_policy(self, policy_cls: Any, cfg: Optional[Any]) -> VlaCppPolicy:
         config = self._build_cfg_from_repo_json(policy_cls)
@@ -165,5 +166,5 @@ class VlaCppLoader(PolicyLoader):
             self.log_info(f'vla-server reproduces the checkpoint: mean action error {error:.2g}.')
         else:
             self.log_warn('model.vlacpp.probe_file is empty: nothing checks that vla-server runs '
-                          'this checkpoint. Record one with `vla_vlacpp check`.')
+                          'this checkpoint. Record one with `vla_vlacpp record`.')
         return policy
