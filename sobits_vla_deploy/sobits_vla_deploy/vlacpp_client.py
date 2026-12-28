@@ -96,10 +96,18 @@ class VlaCppClient:
         self._socket = zmq.Context.instance().socket(zmq.REQ)
         # RELAXED + CORRELATE: after a timeout the next send works and a late reply is dropped.
         for option, value in ((zmq.LINGER, 0), (zmq.REQ_RELAXED, 1), (zmq.REQ_CORRELATE, 1),
+                              # Queue only to a connected server, so wait_ready can tell.
+                              (zmq.IMMEDIATE, 1),
                               (zmq.RCVTIMEO, int(timeout_s * 1000)),
                               (zmq.SNDTIMEO, int(timeout_s * 1000))):
             self._socket.setsockopt(option, value)
         self._socket.connect(server_url)
+
+    def wait_ready(self, seconds: float) -> None:
+        """Block until the server accepts the connection: it binds after loading the GGUF."""
+        if not self._socket.poll(int(seconds * 1000), self._zmq.POLLOUT):
+            raise VlaCppError('no vla-server at {} after {:.0f} s'.format(
+                self.server_url, seconds))
 
     def close(self) -> None:
         self._socket.close(0)

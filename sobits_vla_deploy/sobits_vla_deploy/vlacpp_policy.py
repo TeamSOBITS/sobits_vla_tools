@@ -47,6 +47,8 @@ import torch
 # policy id -> LeRobot method that resizes, pads and masks the camera views.
 IMAGE_METHODS = {'smolvla': 'prepare_images', 'pi0': '_preprocess_images',
                  'pi05': '_preprocess_images'}
+# Loading pi0's 7 GB from a cold disk takes a while; the server binds when it is ready.
+SERVER_START_S = 120.0
 TOKENS, TOKEN_MASK = 'observation.language.tokens', 'observation.language.attention_mask'
 
 
@@ -129,8 +131,9 @@ class VlaCppPolicy:
         Replay the recorded LeRobot prediction; refuse a server that answers differently.
 
         The wire carries no model name: a wrong GGUF, or one with baked-in stats, would
-        otherwise send plausible, wrong joint targets. The mean is compared, not the max: a hand
-        flipping one step later is a full-range error that bf16 rounding alone causes.
+        otherwise send plausible, wrong joint targets. The median is compared: a finger closing one
+        step later is a full-range error that one grey level of image noise causes in LeRobot
+        too. Medians measured: right model <= 0.007, other noise >= 0.02, wrong model >= 0.08.
         """
         with np.load(probe_file) as probe:
             if str(probe['repo_id']) != model_repo_id:
@@ -138,9 +141,9 @@ class VlaCppPolicy:
                                    .format(str(probe['repo_id']), model_repo_id))
             chunk = self._predict(images=list(probe['images']), lang_tokens=probe['lang_tokens'],
                                   state=probe['state'], noise=probe['noise'])
-            error = float(np.abs(chunk - probe['expected']).mean())
+            error = float(np.median(np.abs(chunk - probe['expected'])))
         if error > tolerance:
-            raise RuntimeError('vla-server does not reproduce {!r}: mean action error {:.3g} > '
+            raise RuntimeError('vla-server does not reproduce {!r}: median action error {:.3g} > '
                                '{:.3g} (normalized)'.format(model_repo_id, error, tolerance))
         return error
 
@@ -151,6 +154,9 @@ class VlaCppLoader(PolicyLoader):
     def __init__(self, vlacpp: Any, **kwargs: Any) -> None:
         """`vlacpp` is the node's `model.vlacpp` parameter group."""
         super().__init__(**kwargs)
+        # Only the small image resize is left on the CPU: more threads gain nothing and wait for
+        # each other on a busy PC (pi0.5 at load 44: 245 -> 106 ms).
+        torch.set_num_threads(1)
         self.policy_id = supported_policy_id(self.policy_class_path)
         self.probe_file = os.path.expanduser(str(vlacpp.probe_file))
         self.probe_tol = float(vlacpp.probe_tol)
@@ -160,10 +166,12 @@ class VlaCppLoader(PolicyLoader):
         config = self._build_cfg_from_repo_json(policy_cls)
         if config is None:
             raise RuntimeError(f'No usable config.json in {self.model_repo_id!r}.')
+        self.client.wait_ready(SERVER_START_S)
         policy = VlaCppPolicy(policy_cls, self.policy_id, config, self.client)
         if self.probe_file:
             error = policy.verify(self.probe_file, self.probe_tol, self.model_repo_id)
-            self.log_info(f'vla-server reproduces the checkpoint: mean action error {error:.2g}.')
+            self.log_info('vla-server reproduces the checkpoint: median action error '
+                          f'{error:.2g}.')
         else:
             self.log_warn('model.vlacpp.probe_file is empty: nothing checks that vla-server runs '
                           'this checkpoint. Record one with `vla_vlacpp record`.')

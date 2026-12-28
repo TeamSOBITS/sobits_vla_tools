@@ -43,5 +43,11 @@ if LD_LIBRARY_PATH="$(dirname "${SERVER}")" ldd "${SERVER}" | grep 'not found'; 
     echo "vla-server has unresolved libraries (above)" >&2
     exit 1
 fi
-echo "vla-server: LD_LIBRARY_PATH=$(dirname "${SERVER}") ${SERVER}"
+# The launch files start this wrapper (vlacpp_gguf:=...).
+cat > "${PREFIX}/vla-server" <<EOF
+#!/bin/sh
+LD_LIBRARY_PATH="$(dirname "${SERVER}")" exec "${SERVER}" "\$@"
+EOF
+chmod +x "${PREFIX}/vla-server"
+echo "vla-server: ${PREFIX}/vla-server"
 echo "converters: --vlacpp-src ${PREFIX}/src-${TAG}"

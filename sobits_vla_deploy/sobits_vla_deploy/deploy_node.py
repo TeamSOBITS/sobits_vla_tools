@@ -110,8 +110,8 @@ _SCHEMA = {
             'timeout_s': P(5.0),
             # .npz of `vla_vlacpp record`, replayed at start; '' starts unverified.
             'probe_file': P(''),
-            # Mean action error against LeRobot, normalized units.
-            'probe_tol': P(0.03),
+            # Median action error against LeRobot, normalized units.
+            'probe_tol': P(0.015),
         },
         # Dream-1 (Dream Labs) over dream.DreamClient, no lerobot/torch. See README.
         'dream': {

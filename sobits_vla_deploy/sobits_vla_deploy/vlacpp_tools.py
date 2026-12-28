@@ -198,8 +198,9 @@ def check(args: argparse.Namespace) -> int:
             ('RTC', rtc, probe.expected_rtc, probe.lerobot_rtc_ms)):
         chunk, ms = _timed(lambda: client.predict(**inputs, rtc=guidance), args.repeats, False)
         error = np.abs(chunk[:, :dims] - expected)
-        worst = max(worst, float(error.mean()))
-        print(f'{name:5} max error {error.max():.2e}, mean {error.mean():.2e} (normalized units); '
+        worst = max(worst, float(np.median(error)))
+        print(f'{name:5} error median {np.median(error):.4f}, mean {error.mean():.4f}, max '
+              f'{error.max():.2f} (normalized units); '
               f'round trip {ms:.1f} ms, engine {client.last_latency_ms:.1f} ms, '
               f'LeRobot {float(lerobot_ms):.1f} ms')
     passed = worst <= args.tolerance
@@ -229,7 +230,7 @@ def main() -> int:
     p.add_argument('--probe', required=True)
     p.add_argument('--server-url', default='tcp://127.0.0.1:5555')
     p.add_argument('--timeout-s', type=float, default=60.0)
-    p.add_argument('--tolerance', type=float, default=0.03, help='mean error, normalized units')
+    p.add_argument('--tolerance', type=float, default=0.015, help='median error, normalized units')
     p.add_argument('--repeats', type=int, default=10)
     p.set_defaults(run=check)
     args = parser.parse_args()

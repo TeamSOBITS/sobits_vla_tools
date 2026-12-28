@@ -117,17 +117,21 @@ cameras leaves only `head_camera` to stream.
 [vla.cpp](https://github.com/VinRobotics/vla.cpp)'s `vla-server` (C++/ggml) instead of PyTorch. LeRobot
 stays the default; the same deploy config serves both.
 
-Measured on an RTX 3080 Ti with RTC (preprocess + predict + postprocess, median):
+Measured on an RTX 3080 Ti with RTC, no simulator running, median per chunk:
 
 | Model | LeRobot | vla.cpp | GPU memory, LeRobot / `vla-server` |
 |---|---|---|---|
-| SmolVLA | 184 ms | 64 ms | 2.1 / 1.7 GB |
-| pi0 | 164 ms | 99 ms | 9.2 / 5.7 GB |
-| pi0.5 | 199 ms | 100 ms | 9.7 / 5.7 GB |
+| SmolVLA | 149 ms | 57 ms | 2.1 / 1.7 GB |
+| pi0 | 160 ms | 90 ms | 9.2 / 5.7 GB |
+| pi0.5 | 193 ms | 95 ms | 9.7 / 5.7 GB |
 
-The deploy node adds 80 to 210 MiB on top of `vla-server`. Actions on real dataset frames match LeRobot about
-as closely as LeRobot matches itself under +-1 level pixel noise. Task success is not compared yet, and the
-real robot, pi0 / pi0.5 in simulation and relative-action checkpoints are untested.
+The LeRobot times are the forward only; the vla.cpp times include pre- and postprocessing. 85 to 91 ms of the
+pi0 / pi0.5 time is the network itself, so the Python side costs about 4 ms per chunk (SmolVLA 12 ms). The
+LeRobot memory of SmolVLA was measured before its unused RTC gradients were turned off (about 0.5 GB less now).
+The deploy node adds 80 to 210 MiB on top of `vla-server`.
+
+Actions on real dataset frames match LeRobot about as closely as LeRobot matches itself under +-1 level pixel
+noise. Task success is not compared yet and the real robot is untested.
 
 ### Setup
 
@@ -136,8 +140,8 @@ sudo apt install libzmq5
 scripts/install_vlacpp.sh            # from the repo root; `cpu` for a host without an NVIDIA GPU
 ```
 
-It installs the pinned release into `~/vla.cpp` and prints the server command and the converter path. The CUDA
-build needs driver >= 580. `pyzmq`, `protobuf` and `gguf` come with the pixi env: run
+It installs the pinned release into `~/vla.cpp` and prints the server command (`~/vla.cpp/vla-server`) and the
+converter path. The CUDA build needs driver >= 580. `pyzmq`, `protobuf` and `gguf` come with the pixi env: run
 `pixi install -e gpu` after updating an older checkout, and rebuild the package for the `vla_vlacpp` command.
 
 ### Run
@@ -150,17 +154,25 @@ vla_vlacpp export --repo-id $R --vlacpp-src ~/vla.cpp/src-v1.0.0 --out ~/vla.cpp
 vla_vlacpp record --repo-id $R --out ~/vla.cpp/model.npz       # LeRobot's reference, latency, peak VRAM
 ```
 
-Then start the server, check it, and deploy:
+Then deploy. `vlacpp_gguf` starts the server with the node, which waits until the model is loaded; when the
+server exits, the launch ends:
 
 ```
-LD_LIBRARY_PATH=<server dir> <server dir>/vla-server ~/vla.cpp/model.gguf --bind tcp://127.0.0.1:5555
-vla_vlacpp check --probe ~/vla.cpp/model.npz                   # error + latency; exit 1 when it differs
 ros2 launch sobits_vla_deploy vla_experiment.launch.py deploy_config:=<config> \
-  vlacpp_server:=tcp://127.0.0.1:5555 vlacpp_probe:=~/vla.cpp/model.npz
+  vlacpp_gguf:=~/vla.cpp/model.gguf vlacpp_probe:=~/vla.cpp/model.npz
 ```
 
-`vlacpp_server` / `vlacpp_probe` override the config (both launch files), so an A/B run changes only the
-launch line. The server log must say `backend = CUDA`: without a usable GPU it runs on the CPU, at seconds
+For a server started by hand (another PC, or to keep it loaded between launches), give `vlacpp_server`
+instead of `vlacpp_gguf`:
+
+```
+~/vla.cpp/vla-server ~/vla.cpp/model.gguf --bind tcp://127.0.0.1:5555
+vla_vlacpp check --probe ~/vla.cpp/model.npz                   # error + latency; exit 1 when it differs
+ros2 launch ... vlacpp_server:=tcp://127.0.0.1:5555 vlacpp_probe:=~/vla.cpp/model.npz
+```
+
+The `vlacpp_*` arguments override the config (both launch files), so an A/B run changes only the launch line.
+The server log must say `backend = CUDA`: without a usable GPU it runs on the CPU, at seconds
 per chunk.
 
 ### Rules
@@ -171,8 +183,9 @@ per chunk.
 - So the GGUF **must** come from `vla_vlacpp export`, which bakes identity stats. A GGUF made with vla.cpp's
   converters alone normalizes twice.
 - The protocol carries no model name. Set `probe_file`: at start the node replays the recorded LeRobot
-  prediction and refuses a server whose mean action error exceeds `probe_tol` (0.03, normalized units). Empty
-  only logs a warning. pi0 with RTC reached 0.029 in `check`, close to the limit.
+  prediction and refuses a server whose median action error exceeds `probe_tol` (0.015, normalized units).
+  Measured: right model up to 0.007, wrong checkpoint from 0.087. The mean is no use: one grey level of image
+  noise makes a finger close a step earlier in LeRobot too. Empty only logs a warning.
 - `vla-server` has no authentication: bind it to `127.0.0.1`, not its default `*`.
 - `SOBITS_PIN_PAD_DIMS=1` (pi0/pi05) has no effect on this backend.
 
@@ -322,7 +335,7 @@ runs under the `gpu` pixi env — needed for torch/lerobot), `pixi_env`,
 `dream_env` for the first; `model_label`, `log_dir`, `num_episodes`,
 `episode_timeout_s`, `done_wait_margin_s`, `lift_success_m`, `fall_z_drop_m`
 for the second; `world_reset_scene`, `enable_servo_backend`, `use_sim_time`,
-`vlacpp_server`, `vlacpp_probe` for both).
+`vlacpp_gguf`, `vlacpp_server`, `vlacpp_probe`, `vlacpp_bin` for both).
 
 ### EE action mode (`model.action_space: ee`)
 

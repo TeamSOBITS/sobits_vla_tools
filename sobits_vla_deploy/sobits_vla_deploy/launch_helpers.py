@@ -36,7 +36,8 @@ real-hardware controller.
 
 import os
 
-from launch.actions import DeclareLaunchArgument, LogInfo
+from launch.actions import DeclareLaunchArgument, EmitEvent, ExecuteProcess, LogInfo
+from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -292,12 +293,43 @@ def vlacpp_launch_arguments() -> list:
         DeclareLaunchArgument(
             'vlacpp_probe', default_value='',
             description='Override model.vlacpp.probe_file when non-empty.'),
+        DeclareLaunchArgument(
+            'vlacpp_gguf', default_value='',
+            description='GGUF of `vla_vlacpp export`: also start vla-server with it, at '
+                        'vlacpp_server or tcp://127.0.0.1:5555. Empty = the server is started '
+                        'by hand.'),
+        DeclareLaunchArgument(
+            'vlacpp_bin', default_value='~/vla.cpp/vla-server',
+            description='vla-server command that vlacpp_gguf starts (scripts/install_vlacpp.sh).'),
     ]
+
+
+def _vlacpp_gguf_and_server(context) -> tuple:
+    gguf = LaunchConfiguration('vlacpp_gguf').perform(context).strip()
+    server = LaunchConfiguration('vlacpp_server').perform(context).strip()
+    if gguf and not server:
+        server = 'tcp://127.0.0.1:5555'
+    return gguf, server
+
+
+def vlacpp_server_actions(context) -> list:
+    """Start vla-server for vlacpp_gguf; the launch ends when the server does."""
+    gguf, server = _vlacpp_gguf_and_server(context)
+    if not gguf:
+        return []
+    files = [os.path.abspath(os.path.expanduser(p)) for p in (
+        LaunchConfiguration('vlacpp_bin').perform(context).strip(), gguf)]
+    for path in files:
+        if not os.path.isfile(path):
+            raise RuntimeError(f'vla.cpp backend: {path} does not exist (see the README).')
+    return [ExecuteProcess(
+        cmd=[*files, '--bind', server], name='vla_server', output='screen',
+        on_exit=[EmitEvent(event=Shutdown(reason='vla-server exited'))])]
 
 
 def vlacpp_overrides(context) -> dict:
     """Turn the vlacpp_* launch arguments into parameter overrides."""
-    server = LaunchConfiguration('vlacpp_server').perform(context).strip()
+    _, server = _vlacpp_gguf_and_server(context)
     probe = LaunchConfiguration('vlacpp_probe').perform(context).strip()
     overrides = {}
     if server:

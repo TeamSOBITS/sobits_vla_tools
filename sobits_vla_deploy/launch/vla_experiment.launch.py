@@ -63,8 +63,8 @@ from sobits_vla_common.launch.utils import (
 )
 from sobits_vla_deploy.launch_helpers import (
     controller_and_teleop_actions, resolve_deploy_config, servo_backend_actions, str_to_bool,
-    vlacpp_launch_arguments, vlacpp_overrides, world_reset_actions, world_reset_config_path,
-    WORLD_RESET_SCENE_DESCRIPTION, world_reset_scene_of,
+    vlacpp_launch_arguments, vlacpp_overrides, vlacpp_server_actions, world_reset_actions,
+    world_reset_config_path, WORLD_RESET_SCENE_DESCRIPTION, world_reset_scene_of,
 )
 import yaml
 
@@ -208,7 +208,8 @@ def _setup(context, *args, **kwargs):  # refactor-exempt: launch description, de
         )
     )
 
-    actions = [deploy_node, runner_node, shutdown_on_runner_exit]
+    actions = [*vlacpp_server_actions(context), deploy_node, runner_node,
+               shutdown_on_runner_exit]
 
     enable_world_reset = str_to_bool(
         LaunchConfiguration('enable_world_reset').perform(context)

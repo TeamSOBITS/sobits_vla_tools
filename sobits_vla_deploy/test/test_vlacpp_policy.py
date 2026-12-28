@@ -190,6 +190,34 @@ def test_client_recovers_after_a_timeout(serve):
     assert make_policy(client).predict_action_chunk(make_batch()).shape == (1, CHUNK, DIM)
 
 
+def test_wait_ready_needs_a_bound_server(serve):
+    _, client = serve()
+    client.wait_ready(2.0)
+    absent = VlaCppClient('tcp://127.0.0.1:9', 0.1)
+    with pytest.raises(VlaCppError, match='no vla-server'):
+        absent.wait_ready(0.1)
+    absent.close()
+
+
+def test_launch_starts_the_server_only_for_a_gguf(tmp_path):
+    launch = pytest.importorskip('launch')
+    from sobits_vla_deploy import launch_helpers
+    gguf, binary = tmp_path / 'm.gguf', tmp_path / 'vla-server'
+    gguf.touch()
+    context = launch.LaunchContext()
+    context.launch_configurations.update(
+        vlacpp_server='', vlacpp_probe='', vlacpp_gguf='', vlacpp_bin=str(binary))
+    assert launch_helpers.vlacpp_server_actions(context) == []
+    assert launch_helpers.vlacpp_overrides(context) == {}
+    context.launch_configurations['vlacpp_gguf'] = str(gguf)
+    with pytest.raises(RuntimeError, match='does not exist'):
+        launch_helpers.vlacpp_server_actions(context)
+    binary.touch()
+    assert len(launch_helpers.vlacpp_server_actions(context)) == 1
+    assert launch_helpers.vlacpp_overrides(context) == {
+        'model.vlacpp.enabled': True, 'model.vlacpp.server_url': 'tcp://127.0.0.1:5555'}
+
+
 def write_probe(path, offset=0.0):
     expected = np.arange(CHUNK * MAX_DIM, dtype=np.float32).reshape(CHUNK, MAX_DIM)[:, :DIM]
     np.savez(path, repo_id='org/model', images=np.zeros((1, 4, 4, 3), np.float32),
