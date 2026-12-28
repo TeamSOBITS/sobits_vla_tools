@@ -117,21 +117,35 @@ cameras leaves only `head_camera` to stream.
 [vla.cpp](https://github.com/VinRobotics/vla.cpp)'s `vla-server` (C++/ggml) instead of PyTorch. LeRobot
 stays the default; the same deploy config serves both.
 
-Measured on an RTX 3080 Ti with RTC, no simulator running, median per chunk:
+Measured on an RTX 3080 Ti with RTC, median per chunk, without and with Gazebo running:
 
-| Model | LeRobot | vla.cpp | GPU memory, LeRobot / `vla-server` |
-|---|---|---|---|
-| SmolVLA | 149 ms | 57 ms | 2.1 / 1.7 GB |
-| pi0 | 160 ms | 90 ms | 9.2 / 5.7 GB |
-| pi0.5 | 193 ms | 95 ms | 9.7 / 5.7 GB |
+| Model | LeRobot | vla.cpp | LeRobot, Gazebo | vla.cpp, Gazebo | GPU memory, LeRobot / `vla-server` |
+|---|---|---|---|---|---|
+| SmolVLA | 149 ms | 57 ms | 180 ms | 74 ms | 1.7 / 1.7 GB |
+| pi0 | 160 ms | 90 ms | 213 ms | 107 ms | 9.2 / 5.7 GB |
+| pi0.5 | 193 ms | 95 ms | 232 ms | 108 ms | 9.7 / 5.7 GB |
 
 The LeRobot times are the forward only; the vla.cpp times include pre- and postprocessing. 85 to 91 ms of the
-pi0 / pi0.5 time is the network itself, so the Python side costs about 4 ms per chunk (SmolVLA 12 ms). The
-LeRobot memory of SmolVLA was measured before its unused RTC gradients were turned off (about 0.5 GB less now).
+pi0 / pi0.5 time is the network itself, so the Python side costs about 4 ms per chunk (SmolVLA 12 ms). In
+the running deploy node LeRobot is slower than this benchmark: about 310 to 375 ms per chunk in Gazebo.
 The deploy node adds 80 to 210 MiB on top of `vla-server`.
 
 Actions on real dataset frames match LeRobot about as closely as LeRobot matches itself under +-1 level pixel
-noise. Task success is not compared yet and the real robot is untested.
+noise. The real robot is untested.
+
+Task success in Gazebo (tomato can into the bin, 10-episode blocks alternating between the backends):
+
+| Checkpoint | LeRobot | vla.cpp |
+|---|---|---|
+| SmolVLA | 48/60 | 49/60 |
+| pi0 | 17/20 | 19/20 |
+| pi0.5 | 19/20 | 18/20 |
+| pi0, relative actions | 19/20 | 19/20 |
+| pi0.5, relative actions | 18/20 | 17/20 |
+| All | 121/140 | 122/140 |
+
+No difference was found. The 95 % interval of the difference is -7 to +9 points over all episodes, but about
++-15 points for SmolVLA and +-20 for each other checkpoint, so a smaller difference per model is not excluded.
 
 ### Setup
 
